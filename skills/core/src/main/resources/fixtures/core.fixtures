@@ -1,0 +1,12 @@
+# lang | utterance | intent | slots
+it | stop | core.cancel
+it | basta così | core.cancel
+it | lascia stare | core.cancel
+it | Ciao! | core.greeting
+it | ciao come stai | core.greeting
+it | che cosa sai fare? | core.help
+en | never mind | core.cancel
+en | Hello | core.greeting
+en | good morning | core.greeting
+en | what can you do | core.help
+en | stop the music now | -

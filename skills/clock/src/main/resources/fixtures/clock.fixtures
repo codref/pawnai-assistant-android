@@ -1,0 +1,14 @@
+it | che ore sono | clock.time
+it | Che ora è? | clock.time
+it | mi dici che ore sono per favore | clock.time
+it | che ore sonno | clock.time
+it | che giorno è oggi | clock.date
+it | oggi che giorno è | clock.date
+it | quanti ne abbiamo | clock.date
+it | che tempo fa | -
+en | what time is it | clock.time
+en | what's the time | clock.time
+en | tell me the time please | clock.time
+en | what day is it today | clock.date
+en | what's today's date | clock.date
+en | what's the weather | -

@@ -1,0 +1,12 @@
+it | metti un timer di 5 minuti | timer.set | duration=300
+it | imposta un timer da dieci minuti | timer.set | duration=600
+it | timer di un'ora e mezza | timer.set | duration=5400
+it | avvisami tra mezz'ora | timer.set | duration=1800
+it | fai partire un timer di 2 minuti e 30 secondi | timer.set | duration=150
+it | metti un timer di 30 ore | -
+it | metti un timer | -
+en | set a timer for 5 minutes | timer.set | duration=300
+en | start a 10 minute timer | timer.set | duration=600
+en | timer for an hour and a half | timer.set | duration=5400
+en | remind me in twenty five minutes | timer.set | duration=1500
+en | set a timer | -

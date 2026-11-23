@@ -46,6 +46,8 @@ class MainActivity : ComponentActivity() {
         engine = AssistantEngine(this)
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             askMic.launch(Manifest.permission.RECORD_AUDIO)
+        } else if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            askMic.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         setContent {
             PawnTheme {
@@ -79,6 +81,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun runProbe(which: String) {
+        if (which == "battery" || which == "battery-stop") {
+            val i = Intent(this, com.pawnai.assistant.spike.WakeBatteryService::class.java)
+            if (which == "battery-stop") i.action = com.pawnai.assistant.spike.WakeBatteryService.ACTION_STOP
+            i.putExtra("minutes", intent?.getIntExtra("minutes", 60) ?: 60)
+            i.putExtra("phase", intent?.getIntExtra("phase", 4) ?: 4)
+            startForegroundService(i)
+            return
+        }
         if (probeRunning) return
         probeRunning = true
         lifecycleScope.launch {
@@ -88,6 +98,8 @@ class MainActivity : ComponentActivity() {
             try {
                 if (which == "stt" || which == "all") runCatching { SttProbe(this@MainActivity).run(tts) }
                     .onFailure { SpikeLog.i("STT probe crashed: $it") }
+                if (which == "wakefile") runCatching { com.pawnai.assistant.spike.WakeFileProbe(this@MainActivity).run() }
+                    .onFailure { SpikeLog.i("Wake file probe crashed: $it") }
                 if (which == "bargein") runCatching { com.pawnai.assistant.spike.BargeInProbe(this@MainActivity).run(tts) }
                     .onFailure { SpikeLog.i("Barge-in probe crashed: $it") }
                 if (which == "echo" || which == "all") runCatching { EchoProbe(this@MainActivity).run(tts) }

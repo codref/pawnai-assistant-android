@@ -14,7 +14,9 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
+    androidResources { noCompress += "onnx" }
 
     buildTypes {
         release {
@@ -40,6 +42,7 @@ dependencies {
     implementation(project(":skills:timer"))
 
     implementation(libs.coroutines.android)
+    implementation(libs.onnxruntime.android)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime)

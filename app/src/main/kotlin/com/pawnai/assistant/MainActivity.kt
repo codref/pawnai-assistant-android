@@ -1,27 +1,99 @@
 package com.pawnai.assistant
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.Text
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
+import com.pawnai.assistant.spike.EchoProbe
+import com.pawnai.assistant.spike.SpikeLog
+import com.pawnai.assistant.spike.SpikeScreen
+import com.pawnai.assistant.spike.SttProbe
+import com.pawnai.assistant.spike.SuspendingTts
 import com.pawnai.assistant.ui.ConsoleScreen
+import com.pawnai.assistant.ui.Pawn
 import com.pawnai.assistant.ui.PawnTheme
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private lateinit var engine: AssistantEngine
+    private var probeRunning by mutableStateOf(false)
+    private var tab by mutableIntStateOf(0)
+
+    private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         engine = AssistantEngine(this)
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            askMic.launch(Manifest.permission.RECORD_AUDIO)
+        }
         setContent {
             PawnTheme {
-                val turns by engine.turns.collectAsState()
-                ConsoleScreen(turns) { text, lang -> lifecycleScope.launch { engine.submit(text, lang) } }
+                Column(Modifier.fillMaxSize().background(Pawn.Void).safeDrawingPadding()) {
+                    TabRow(selectedTabIndex = tab, containerColor = Pawn.Void) {
+                        listOf("Console", "Spike").forEachIndexed { i, t ->
+                            Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) })
+                        }
+                    }
+                    when (tab) {
+                        0 -> {
+                            val turns by engine.turns.collectAsState()
+                            ConsoleScreen(turns) { text, lang -> lifecycleScope.launch { engine.submit(text, lang) } }
+                        }
+                        else -> SpikeScreen(probeRunning, ::runProbe)
+                    }
+                }
+            }
+        }
+        handleIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIntent(intent)
+    }
+
+    /** `adb shell am start -n com.pawnai.assistant/.MainActivity --es probe all` */
+    private fun handleIntent(intent: Intent?) {
+        intent?.getStringExtra("probe")?.let { tab = 1; runProbe(it) }
+    }
+
+    private fun runProbe(which: String) {
+        if (probeRunning) return
+        probeRunning = true
+        lifecycleScope.launch {
+            val tts = runCatching { SuspendingTts.create(this@MainActivity) }.getOrElse {
+                SpikeLog.i("TTS init failed: ${it.message}"); probeRunning = false; return@launch
+            }
+            try {
+                if (which == "stt" || which == "all") runCatching { SttProbe(this@MainActivity).run(tts) }
+                    .onFailure { SpikeLog.i("STT probe crashed: $it") }
+                if (which == "echo" || which == "all") runCatching { EchoProbe(this@MainActivity).run(tts) }
+                    .onFailure { SpikeLog.i("Echo probe crashed: $it") }
+                SpikeLog.i("== done ==")
+            } finally {
+                tts.shutdown()
+                probeRunning = false
             }
         }
     }

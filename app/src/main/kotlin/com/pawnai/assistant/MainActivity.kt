@@ -88,6 +88,8 @@ class MainActivity : ComponentActivity() {
             try {
                 if (which == "stt" || which == "all") runCatching { SttProbe(this@MainActivity).run(tts) }
                     .onFailure { SpikeLog.i("STT probe crashed: $it") }
+                if (which == "bargein") runCatching { com.pawnai.assistant.spike.BargeInProbe(this@MainActivity).run(tts) }
+                    .onFailure { SpikeLog.i("Barge-in probe crashed: $it") }
                 if (which == "echo" || which == "all") runCatching { EchoProbe(this@MainActivity).run(tts) }
                     .onFailure { SpikeLog.i("Echo probe crashed: $it") }
                 SpikeLog.i("== done ==")

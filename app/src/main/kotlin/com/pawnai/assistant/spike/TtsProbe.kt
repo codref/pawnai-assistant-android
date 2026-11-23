@@ -22,6 +22,7 @@ class SuspendingTts private constructor(private val tts: TextToSpeech) {
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String) {}
             override fun onDone(id: String) { synchronized(pending) { pending.remove(id) }?.complete(Unit) }
+            override fun onStop(id: String, interrupted: Boolean) { synchronized(pending) { pending.remove(id) }?.complete(Unit) }
             @Deprecated("Deprecated in Java")
             override fun onError(id: String) { synchronized(pending) { pending.remove(id) }?.completeExceptionally(IllegalStateException("TTS error")) }
             override fun onError(id: String, code: Int) { synchronized(pending) { pending.remove(id) }?.completeExceptionally(IllegalStateException("TTS error $code")) }
@@ -49,6 +50,15 @@ class SuspendingTts private constructor(private val tts: TextToSpeech) {
         tts.speak(text, TextToSpeech.QUEUE_FLUSH, Bundle(), id)
         withTimeout(20_000) { d.await() }
     }
+
+    /** Start speaking and return immediately; the Deferred completes when done or stopped. */
+    fun speakAsync(text: String): kotlinx.coroutines.Deferred<Unit> {
+        val (id, d) = track()
+        tts.speak(text, TextToSpeech.QUEUE_FLUSH, Bundle(), id)
+        return d
+    }
+
+    fun stop() = tts.stop()
 
     suspend fun synthesize(text: String, out: File) {
         val (id, d) = track()

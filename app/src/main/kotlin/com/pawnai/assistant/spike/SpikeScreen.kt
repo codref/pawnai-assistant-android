@@ -25,7 +25,7 @@ fun SpikeScreen(running: Boolean, onRun: (String) -> Unit) {
     val lines by SpikeLog.lines.collectAsState()
     Column(Modifier.fillMaxSize().background(Pawn.Void).padding(16.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("stt", "echo", "all").forEach { p ->
+            listOf("stt", "echo", "bargein", "all").forEach { p ->
                 OutlinedButton(onClick = { onRun(p) }, enabled = !running) { Text(p.uppercase()) }
             }
         }

@@ -121,5 +121,35 @@ Probes live in `app/src/main/kotlin/com/pawnai/assistant/spike/`. Run them from 
 - **Rephrasing replies** with Gemma is possible (1.2 s to the first token) but adds latency to every turn.
   It stays off by default.
 
+## Reply voice (November 2026)
+
+Same Italian sample sentence, Redmi Note 11 Pro+ (Dimensity 920). RTF = synthesis time / audio length.
+
+| Engine | Result |
+|---|---|
+| pawn-server Kokoro (`POST /v1/audio/speech`), voice `im_nicola` | Warm: first words after 0.36 s (sentence by sentence). The first call after the server unloads Kokoro takes ~12 s, so sessions prewarm it. Concurrent requests get HTTP 500, so requests go one at a time. |
+| Kokoro v1.0 on-device, sherpa-onnx, fp32, 4 CPU threads | RTF ~1.25 (first words ~4 s for a short sentence, model load 1.5 s). Too slow for live replies; kept as the no-server fallback. |
+| Same, int8 | RTF ~1.6 (int8 is slower than fp32 on this CPU) |
+| Same, 2 threads / XNNPACK / NNAPI | No gain; this sherpa-onnx build has neither XNNPACK nor NNAPI and falls back to CPU |
+| Google TTS (rendered to file, sentence by sentence) | 0.1–1 s per sentence, offline |
+
+Notes:
+- sherpa-onnx 2.x dropped espeak-ng: Kokoro then only reads words in a lexicon (en/zh). We pin
+  **1.13.8**, whose espeak-ng reads any Italian word (`lang = "it"`). espeak-ng is GPL-3.
+- Use the `static-link-onnxruntime` AAR: it carries its own onnxruntime, so it does not clash with
+  onnxruntime-android (wake word). Its x86 `libonnxruntime.so` still collides at merge time, so
+  x86/armeabi-v7a are excluded in packaging.
+- sherpa-onnx's JNI looks up `invoke([F)Ljava/lang/Integer;` on the callback: Kotlin 2.x lambdas
+  (invokedynamic) don't have it and abort the VM. Use plain `generate()` or a real class.
+- The Speaker-mode call path (`USAGE_VOICE_COMMUNICATION`) may sound duller than the assistant path;
+  the Voice tab plays either for comparison.
+
+## Decision: user-ordered voice chain
+
+Voice tab: three engines (pawn-server Kokoro, Google, on-device Kokoro), each with a chosen voice,
+speed (and pitch for Google), switchable on or off and ordered by the user. Each sentence is spoken by the first
+engine that can; a failure falls to the next one for that sentence. An unreachable server is skipped
+for 60 s, and a failing one for 20 s. Default order: server → Google → on-device Kokoro.
+
 ## Still to measure
 - Headphones mode: microphone quality over Bluetooth (SCO vs LE Audio).

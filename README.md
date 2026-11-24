@@ -17,7 +17,13 @@ phases) is in [docs/PLAN.md](docs/PLAN.md).
     on-device recognizer is fed our own audio.
   - Requests go to the fast path, then to Gemma 4 E2B (with a warm conversation) when the model is in
     `files/models`.
-  - Replies are spoken with Android TTS, with follow-up turns and a thinking cue.
+  - Replies are spoken with follow-up turns and a thinking cue.
+- **Voice:** the Voice tab orders three engines, each with its own voice and tuning:
+  - pawn-server Kokoro.
+  - Google TTS.
+  - Kokoro on the phone (sherpa-onnx). Run `scripts/fetch-voice.sh` to download it and push the model.
+
+  Pawn uses the first engine that can speak and falls back to the next when it can't.
 
 **Next**
 - **Phase 4:** a hands-free "hey pawn" toggle.

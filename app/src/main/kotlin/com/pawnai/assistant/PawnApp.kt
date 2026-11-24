@@ -9,5 +9,7 @@ import kotlinx.coroutines.SupervisorJob
 class PawnApp : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val brain by lazy { AssistantBrain(this) }
+    val voiceSettings by lazy { com.pawnai.assistant.voice.VoiceSettings(this) }
+    val voices by lazy { com.pawnai.assistant.voice.VoiceEngines(this, brain.server) }
     val session by lazy { AssistantSession(this, brain, scope) }
 }

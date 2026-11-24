@@ -11,3 +11,4 @@ captures/
 .models/
 battery_*.csv
 llm-probe-*.log
+app/libs/*.aar

@@ -57,7 +57,7 @@ class MainActivity : ComponentActivity() {
             PawnTheme {
                 Column(Modifier.fillMaxSize().background(Pawn.Void).safeDrawingPadding()) {
                     TabRow(selectedTabIndex = tab, containerColor = Pawn.Void) {
-                        listOf("Console", "Server", "Spike").forEachIndexed { i, t ->
+                        listOf("Console", "Server", "Voice", "Spike").forEachIndexed { i, t ->
                             Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) })
                         }
                     }
@@ -81,6 +81,7 @@ class MainActivity : ComponentActivity() {
                             onSave = { u, t -> app.brain.server.save(u, t); serverStatus = "saved" },
                             onTest = ::testServer,
                         )
+                        2 -> com.pawnai.assistant.voice.VoiceSetupScreen(app)
                         else -> SpikeScreen(probeRunning, ::runProbe)
                     }
                 }
@@ -109,7 +110,7 @@ class MainActivity : ComponentActivity() {
 
     /** `adb shell am start -n com.pawnai.assistant/.MainActivity --es probe all` */
     private fun handleIntent(intent: Intent?) {
-        intent?.getStringExtra("probe")?.let { tab = 2; runProbe(it) }
+        intent?.getStringExtra("probe")?.let { tab = 3; runProbe(it) }
         // adb provisioning of the server URL (the token is typed in the Server tab)
         intent?.getStringExtra("server_url")?.let { app.brain.server.save(it, null); tab = 1 }
         if (intent?.getBooleanExtra("talk", false) == true) toggleSession(com.pawnai.assistant.sdk.Lang.IT)

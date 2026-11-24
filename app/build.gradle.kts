@@ -30,7 +30,11 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true }
-    packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
+    packaging {
+        resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+        // only arm64-v8a/x86_64 ship (abiFilters); sherpa-onnx and onnxruntime-android both carry an x86 libonnxruntime.so
+        jniLibs { excludes += setOf("lib/x86/**", "lib/armeabi-v7a/**") }
+    }
 }
 
 kotlin { jvmToolchain(17) }
@@ -46,6 +50,8 @@ dependencies {
     implementation(libs.coroutines.android)
     implementation(libs.onnxruntime.android)
     implementation(libs.litertlm.android)
+    // sherpa-onnx (on-device Kokoro voice): fetched by scripts/fetch-voice.sh, not committed
+    implementation(files("libs/sherpa-onnx-static-link-onnxruntime-1.13.8.aar"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime)

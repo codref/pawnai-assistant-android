@@ -12,7 +12,6 @@ import com.pawnai.assistant.sdk.BuiltinIntents
 import com.pawnai.assistant.sdk.Lang
 import com.pawnai.assistant.sdk.Speech
 import com.pawnai.assistant.speech.stt.StreamingStt
-import com.pawnai.assistant.speech.tts.SessionTts
 import com.pawnai.assistant.speech.vad.Endpointer
 import com.pawnai.assistant.speech.vad.SileroVad
 import kotlinx.coroutines.CompletableDeferred
@@ -48,7 +47,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
     private val route = SpeakerRoute(app)
     private val capture = MicCapture()
     private val stt = StreamingStt(app)
-    private val tts = SessionTts(app)
+    private val tts = com.pawnai.assistant.voice.VoiceOutput((app.applicationContext as com.pawnai.assistant.PawnApp).voices, (app.applicationContext as com.pawnai.assistant.PawnApp).voiceSettings, com.pawnai.assistant.audio.SpeakerRoute.attributes)
     private val vad by lazy { SileroVad(app) }
     private val endpointer = Endpointer()
     private var job: Job? = null
@@ -92,6 +91,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
     private suspend fun run(lang: Lang) {
         proximity?.let { proximityArmedAt = System.currentTimeMillis(); sensors.registerListener(wave, it, android.hardware.SensorManager.SENSOR_DELAY_NORMAL) }
         route.enter()
+        tts.prewarm(lang)
         debugPcm = java.io.ByteArrayOutputStream()
         capture.start()
         try {

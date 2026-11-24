@@ -9,16 +9,25 @@ import com.pawnai.assistant.sdk.SkillContext
 import com.pawnai.assistant.sdk.SkillRegistry
 import com.pawnai.assistant.sdk.SkillResult
 
+/** What a [ToolSelector] decided for an utterance. */
+sealed interface Selection {
+    /** A validated tool call (see [com.pawnai.assistant.sdk.ToolSchemas.decode]). */
+    data class Call(val invocation: Invocation) : Selection
+    /** No tool fits; the model answered in words (used only when no fallback skill is configured). */
+    data class Reply(val text: String) : Selection
+}
+
 /**
  * Picks a tool for utterances the fast path did not understand. Implemented by the on-device LLM
  * (function calling over [com.pawnai.assistant.sdk.ToolSchemas]) or by pawn-server.
+ * Null = no opinion (model unavailable, invalid call).
  */
 fun interface ToolSelector {
-    suspend fun select(utterance: String, lang: Lang, registry: SkillRegistry): Invocation?
+    suspend fun select(utterance: String, lang: Lang, registry: SkillRegistry): Selection?
 }
 
 /** How a turn was resolved: useful for the HUD, logs and latency metrics. */
-enum class Route { FLOOR_INTENT, FLOOR_CONVERSE, FAST_PATH, FUZZY, TOOL_CALL, FALLBACK, UNKNOWN, EMPTY }
+enum class Route { FLOOR_INTENT, FLOOR_CONVERSE, FAST_PATH, FUZZY, TOOL_CALL, LLM_REPLY, FALLBACK, UNKNOWN, EMPTY }
 
 data class Turn(
     val route: Route,
@@ -32,9 +41,10 @@ data class Turn(
  * 1. a skill holding the floor (conversation mode) gets its own intents, then [Skill.converse];
  *    a generic "stop" always works and releases the floor;
  * 2. the deterministic fast path over every skill;
- * 3. the [ToolSelector] (LLM), if configured;
+ * 3. the [ToolSelector] (LLM), if configured: a tool call runs the skill;
  * 4. the fallback skill's [Skill.converse] (e.g. the pawn-server conversation);
- * 5. "I didn't understand".
+ * 5. the selector's own words, if it answered without a tool;
+ * 6. "I didn't understand".
  *
  * Not thread-safe: the assistant handles one turn at a time.
  */
@@ -69,10 +79,15 @@ class Router(
             return run(if (m.fuzzy) Route.FUZZY else Route.FAST_PATH, m.toInvocation(lang, utterance), ctx)
         }
 
-        selector?.select(utterance, lang, registry)?.let { return run(Route.TOOL_CALL, it, ctx) }
+        val selection = selector?.select(utterance, lang, registry)
+        if (selection is Selection.Call) return run(Route.TOOL_CALL, selection.invocation, ctx)
 
         fallbackSkillId?.let(registry::skill)?.let { fb ->
             return apply(Route.FALLBACK, fb, null, fb.converse(utterance, ctx))
+        }
+
+        if (selection is Selection.Reply && selection.text.isNotBlank()) {
+            return Turn(Route.LLM_REPLY, null, null, SkillResult.say(selection.text))
         }
 
         val msg = if (lang == Lang.IT) "Scusa, non ho capito." else "Sorry, I didn't get that."

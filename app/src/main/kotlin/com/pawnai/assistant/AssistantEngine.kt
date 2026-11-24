@@ -3,14 +3,14 @@ package com.pawnai.assistant
 import android.content.Context
 import com.pawnai.assistant.brain.Route
 import com.pawnai.assistant.brain.Router
+import com.pawnai.assistant.brain.Turn
+import com.pawnai.assistant.llm.GemmaToolSelector
 import com.pawnai.assistant.platform.AndroidTimerService
-import com.pawnai.assistant.platform.Speaker
 import com.pawnai.assistant.sdk.Card
 import com.pawnai.assistant.sdk.Lang
 import com.pawnai.assistant.sdk.Services
 import com.pawnai.assistant.sdk.SkillContext
 import com.pawnai.assistant.sdk.SkillRegistry
-import com.pawnai.assistant.sdk.Speech
 import com.pawnai.assistant.sdk.TimerService
 import com.pawnai.assistant.skills.clock.ClockSkill
 import com.pawnai.assistant.skills.core.CoreSkill
@@ -30,46 +30,39 @@ data class TurnEntry(
     val reply: String,
     val card: Card?,
     val millis: Long,
+    val voice: Boolean = false,
 )
 
 /**
- * Text-in / speech-out assistant core. The audio pipeline (wake, VAD, STT) will feed [submit]
- * exactly like the console does today.
+ * Process-wide assistant brain: skills, router (fast path → Gemma → fallback) and the turn log.
+ * Shared by the text console and the voice session; speech output is the caller's job.
  */
-class AssistantEngine(context: Context) {
+class AssistantBrain(context: Context) {
     private val app = context.applicationContext
-    private val speaker = Speaker(app)
     private val services = Services.of(TimerService::class to AndroidTimerService(app))
     val registry = SkillRegistry(listOf(CoreSkill(), ClockSkill(), TimerSkill()))
-    private val router = Router(registry)
+    val llm: GemmaToolSelector? = GemmaToolSelector.modelFile(app).takeIf { it.exists() }
+        ?.let { GemmaToolSelector(app, it, registry) }
+    private val router = Router(registry, llm)
     private val mutex = Mutex()
 
     private val _turns = MutableStateFlow<List<TurnEntry>>(emptyList())
     val turns: StateFlow<List<TurnEntry>> = _turns
 
-    private fun context(lang: Lang) = object : SkillContext {
+    val floorHolder: String? get() = router.floorHolder
+    val floorListenMs: Long get() = router.floorListenMs
+    fun floorTimedOut() = router.floorTimedOut()
+
+    fun context(lang: Lang, announce: (String) -> Unit) = object : SkillContext {
         override val lang = lang
         override val clock: Clock = Clock.systemDefaultZone()
-        override val services = this@AssistantEngine.services
+        override val services = this@AssistantBrain.services
         override fun skills() = registry.manifests()
-        override fun announce(text: String) = speaker.speak(text, lang)
+        override fun announce(text: String) = announce(text)
     }
 
-    suspend fun submit(utterance: String, lang: Lang) = mutex.withLock {
-        val start = System.nanoTime()
-        val turn = router.handle(utterance, context(lang))
-        val reply = StringBuilder()
-        when (val s = turn.result.speech) {
-            is Speech.Text -> { reply.append(s.text); speaker.speak(s.text, lang, interrupt = true) }
-            is Speech.Stream -> s.sentences.collect { reply.append(it).append(' '); speaker.speak(it, lang) }
-            null -> {}
-        }
-        val entry = TurnEntry(
-            utterance, turn.route, turn.skillId, turn.invocation?.intentId, reply.toString().trim(),
-            turn.result.card, (System.nanoTime() - start) / 1_000_000,
-        )
-        _turns.update { it + entry }
-    }
+    suspend fun handle(utterance: String, lang: Lang, announce: (String) -> Unit = {}): Turn =
+        mutex.withLock { router.handle(utterance, context(lang, announce)) }
 
-    fun close() = speaker.shutdown()
+    fun record(entry: TurnEntry) = _turns.update { it + entry }
 }

@@ -1,0 +1,216 @@
+package com.pawnai.assistant.session
+
+import android.content.Context
+import android.util.Log
+import com.pawnai.assistant.AssistantBrain
+import com.pawnai.assistant.TurnEntry
+import com.pawnai.assistant.audio.Earcons
+import com.pawnai.assistant.audio.MicCapture
+import com.pawnai.assistant.audio.SpeakerRoute
+import com.pawnai.assistant.brain.Turn
+import com.pawnai.assistant.sdk.BuiltinIntents
+import com.pawnai.assistant.sdk.Lang
+import com.pawnai.assistant.sdk.Speech
+import com.pawnai.assistant.speech.stt.StreamingStt
+import com.pawnai.assistant.speech.tts.SessionTts
+import com.pawnai.assistant.speech.vad.Endpointer
+import com.pawnai.assistant.speech.vad.SileroVad
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+sealed interface SessionState {
+    data object Idle : SessionState
+    /** [hearing] = the VAD currently detects speech; [followUp] = no wake word needed. */
+    data class Listening(val partial: String = "", val hearing: Boolean = false, val followUp: Boolean = false) : SessionState
+    data class Thinking(val text: String) : SessionState
+    data class Speaking(val text: String) : SessionState
+}
+
+/**
+ * One Speaker-mode voice session: listen → think → speak, with barge-in and follow-up turns.
+ *
+ * Audio design (docs/SPIKE-RESULTS.md): a single echo-cancelled capture (VOICE_COMMUNICATION in
+ * communication mode on the loudspeaker) feeds Silero VAD for endpointing and barge-in, and the
+ * on-device recognizer through a pipe. The VAD, not the recognizer, decides when speech starts
+ * and ends.
+ */
+class AssistantSession(context: Context, private val brain: AssistantBrain, private val scope: CoroutineScope) {
+    private val app = context.applicationContext
+    private val route = SpeakerRoute(app)
+    private val capture = MicCapture()
+    private val stt = StreamingStt(app)
+    private val tts = SessionTts(app)
+    private val vad by lazy { SileroVad(app) }
+    private val endpointer = Endpointer()
+    private var job: Job? = null
+
+    private val _state = MutableStateFlow<SessionState>(SessionState.Idle)
+    val state: StateFlow<SessionState> = _state
+
+    val running get() = job?.isActive == true
+
+    fun start(lang: Lang) {
+        if (running) return
+        brain.llm?.prewarm()
+        job = scope.launch(Dispatchers.Default) { run(lang) }
+    }
+
+    fun stop() {
+        tts.stop()
+        job?.cancel()
+    }
+
+    private suspend fun run(lang: Lang) {
+        route.enter()
+        capture.start()
+        try {
+            withContext(Dispatchers.IO) { Earcons.listen() }
+            drain()
+            var noSpeechMs = FIRST_TURN_MS
+            var followUp = false
+            var preroll = emptyList<ShortArray>()
+            while (true) {
+                val heard = listen(lang, noSpeechMs, followUp, preroll) ?: break
+                preroll = emptyList()
+                _state.value = SessionState.Thinking(heard.text)
+                val t0 = System.nanoTime()
+                val turn = brain.handle(heard.text, lang)
+                val thinkMs = (System.nanoTime() - t0) / 1_000_000
+                val spoken = speak(turn, lang)
+                brain.record(
+                    TurnEntry(
+                        heard.text, turn.route, turn.skillId, turn.invocation?.intentId, spoken.text, turn.result.card,
+                        heard.endToTextMs + thinkMs, voice = true,
+                    ),
+                )
+                Log.i(TAG, "turn: \"${heard.text}\" stt ${heard.endToTextMs} ms, brain $thinkMs ms, ${turn.route}")
+                if (turn.invocation?.intentId == BuiltinIntents.CANCEL) break
+                if (spoken.bargeIn != null) {
+                    preroll = spoken.bargeIn
+                    noSpeechMs = FOLLOW_UP_MS
+                    followUp = true
+                    continue
+                }
+                noSpeechMs = if (brain.floorHolder != null) brain.floorListenMs else FOLLOW_UP_MS
+                followUp = true
+                withContext(Dispatchers.IO) { Earcons.followUp() }
+                drain()
+            }
+            brain.floorTimedOut()
+        } finally {
+            withContext(kotlinx.coroutines.NonCancellable) {
+                stt.cancel()
+                tts.stop()
+                capture.stop()
+                runCatching { withContext(Dispatchers.IO) { Earcons.close() } }
+                route.exit()
+                _state.value = SessionState.Idle
+            }
+        }
+    }
+
+    private class Heard(val text: String, val endToTextMs: Long)
+
+    /** Listen for one utterance. Null = nothing said before [noSpeechMs]. */
+    private suspend fun listen(lang: Lang, noSpeechMs: Long, followUp: Boolean, preroll: List<ShortArray>): Heard? {
+        var attempts = 0
+        while (attempts++ < 2) {
+            _state.value = SessionState.Listening(followUp = followUp)
+            endpointer.reset()
+            vad.reset()
+            stt.begin(lang)
+            val partialJob = scope.launch { stt.partial.collect { p -> (_state.value as? SessionState.Listening)?.let { _state.value = it.copy(partial = p) } } }
+            preroll.forEach { stt.write(it) }
+            var started = preroll.isNotEmpty()
+            val deadline = System.currentTimeMillis() + noSpeechMs
+            try {
+                while (true) {
+                    val frame = withTimeoutOrNull(200) { capture.frames.receive() }
+                    if (frame == null) {
+                        if (!started && System.currentTimeMillis() > deadline) return null
+                        continue
+                    }
+                    stt.write(frame)
+                    when (endpointer.push(vad.prob(frame))) {
+                        Endpointer.Event.SPEECH_START -> {
+                            started = true
+                            (_state.value as? SessionState.Listening)?.let { _state.value = it.copy(hearing = true) }
+                        }
+                        Endpointer.Event.SPEECH_END, Endpointer.Event.MAX_LENGTH -> {
+                            val t0 = System.nanoTime()
+                            val text = stt.finish()
+                            if (text.isNotBlank()) return Heard(text, (System.nanoTime() - t0) / 1_000_000)
+                            break // noise: try once more
+                        }
+                        Endpointer.Event.NONE -> if (!started && System.currentTimeMillis() > deadline) return null
+                    }
+                }
+            } finally {
+                partialJob.cancel()
+            }
+            stt.cancel()
+        }
+        return null
+    }
+
+    private class Spoken(val text: String, val bargeIn: List<ShortArray>?)
+
+    /** Speak the reply; returns the frames that interrupted it if the user barged in. */
+    private suspend fun speak(turn: Turn, lang: Lang): Spoken {
+        val speech = turn.result.speech ?: return Spoken("", null)
+        val text = StringBuilder()
+        var lastUtterance: CompletableDeferred<Unit>? = null
+        var queued = false
+        val producer = scope.launch {
+            var last: CompletableDeferred<Unit>? = null
+            when (speech) {
+                is Speech.Text -> { text.append(speech.text); _state.value = SessionState.Speaking(speech.text); last = tts.enqueue(speech.text, lang) }
+                is Speech.Stream -> speech.sentences.collect { s ->
+                    text.append(s).append(' '); _state.value = SessionState.Speaking(text.toString().trim()); last = tts.enqueue(s, lang)
+                }
+            }
+            lastUtterance = last
+            queued = true
+        }
+        drain()
+        vad.reset()
+        val recent = ArrayDeque<ShortArray>()
+        var run = 0
+        var frames = 0
+        while (true) {
+            if (queued && (lastUtterance?.isCompleted != false)) break
+            val frame = withTimeoutOrNull(100) { capture.frames.receive() } ?: continue
+            frames++
+            recent.addLast(frame); if (recent.size > PREROLL_FRAMES) recent.removeFirst()
+            // AEC removes our voice, so sustained speech here is the user. Ignore the first 200 ms
+            // while the canceller converges on the new playback.
+            run = if (vad.prob(frame) >= 0.6f && frames > 5) run + 1 else 0
+            if (run >= BARGE_IN_FRAMES) {
+                producer.cancel()
+                tts.stop()
+                Log.i(TAG, "barge-in after ${frames * 40} ms")
+                return Spoken(text.toString().trim(), recent.toList())
+            }
+        }
+        return Spoken(text.toString().trim(), null)
+    }
+
+    private fun drain() { while (capture.frames.tryReceive().isSuccess) { /* discard */ } }
+
+    fun shutdown() { stop(); tts.shutdown() }
+
+    companion object {
+        private const val TAG = "PawnSession"
+        const val FIRST_TURN_MS = 7000L
+        const val FOLLOW_UP_MS = 4500L
+        const val BARGE_IN_FRAMES = 5 // 200 ms of speech
+        const val PREROLL_FRAMES = 15 // 600 ms
+    }
+}

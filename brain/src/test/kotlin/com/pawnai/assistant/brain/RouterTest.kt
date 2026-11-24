@@ -87,7 +87,8 @@ class RouterTest {
 
     @Test fun toolSelectorThenFallbackThenUnknown() = runTest {
         val selector = ToolSelector { _, lang, reg ->
-            Invocation("clock", "clock.date", emptyMap(), lang, "", Invocation.Source.TOOL_CALL).takeIf { reg.skill("clock") != null }
+            Invocation("clock", "clock.date", emptyMap(), lang, "", Invocation.Source.TOOL_CALL)
+                .takeIf { reg.skill("clock") != null }?.let { Selection.Call(it) }
         }
         assertThat(Router(SkillRegistry(skills), selector).handle("in che data siamo arrivati", ctx).route)
             .isEqualTo(Route.TOOL_CALL)
@@ -99,5 +100,15 @@ class RouterTest {
 
         val unknown = Router(SkillRegistry(skills)).handle("raccontami una barzelletta", ctx)
         assertThat(unknown.route).isEqualTo(Route.UNKNOWN)
+    }
+
+    @Test fun llmWordsOnlyWithoutFallback() = runTest {
+        val talker = ToolSelector { _, _, _ -> Selection.Reply("Ecco una barzelletta.") }
+        val local = Router(SkillRegistry(skills), talker).handle("raccontami una barzelletta", ctx)
+        assertThat(local.route).isEqualTo(Route.LLM_REPLY)
+        assertThat((local.result.speech as Speech.Text).text).isEqualTo("Ecco una barzelletta.")
+
+        val server = Router(SkillRegistry(skills), talker, fallbackSkillId = "chat").handle("raccontami una barzelletta", ctx)
+        assertThat(server.route).isEqualTo(Route.FALLBACK)
     }
 }

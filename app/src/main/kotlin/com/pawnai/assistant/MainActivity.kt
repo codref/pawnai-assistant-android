@@ -34,7 +34,8 @@ import com.pawnai.assistant.ui.PawnTheme
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
-    private lateinit var engine: AssistantEngine
+    private val app get() = application as PawnApp
+    private lateinit var console: ConsoleController
     private var probeRunning by mutableStateOf(false)
     private var tab by mutableIntStateOf(0)
 
@@ -43,7 +44,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        engine = AssistantEngine(this)
+        console = ConsoleController(this, app.brain)
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             askMic.launch(Manifest.permission.RECORD_AUDIO)
         } else if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -59,8 +60,12 @@ class MainActivity : ComponentActivity() {
                     }
                     when (tab) {
                         0 -> {
-                            val turns by engine.turns.collectAsState()
-                            ConsoleScreen(turns) { text, lang -> lifecycleScope.launch { engine.submit(text, lang) } }
+                            val turns by app.brain.turns.collectAsState()
+                            val session by app.session.state.collectAsState()
+                            ConsoleScreen(
+                                turns, session, app.brain.llm != null,
+                                onMic = { lang -> toggleSession(lang) },
+                            ) { text, lang -> lifecycleScope.launch { console.submit(text, lang) } }
                         }
                         else -> SpikeScreen(probeRunning, ::runProbe)
                     }
@@ -78,6 +83,7 @@ class MainActivity : ComponentActivity() {
     /** `adb shell am start -n com.pawnai.assistant/.MainActivity --es probe all` */
     private fun handleIntent(intent: Intent?) {
         intent?.getStringExtra("probe")?.let { tab = 1; runProbe(it) }
+        if (intent?.getBooleanExtra("talk", false) == true) toggleSession(com.pawnai.assistant.sdk.Lang.IT)
     }
 
     private fun runProbe(which: String) {
@@ -114,8 +120,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun toggleSession(lang: com.pawnai.assistant.sdk.Lang) {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            askMic.launch(Manifest.permission.RECORD_AUDIO); return
+        }
+        if (app.session.running) com.pawnai.assistant.session.AssistantService.stop(this)
+        else com.pawnai.assistant.session.AssistantService.start(this, lang)
+    }
+
     override fun onDestroy() {
-        engine.close()
+        console.close()
         super.onDestroy()
     }
 }

@@ -46,12 +46,20 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pawnai.assistant.TurnEntry
+import com.pawnai.assistant.session.SessionState
+import androidx.compose.foundation.clickable
 import com.pawnai.assistant.sdk.Card
 import com.pawnai.assistant.sdk.Lang
 
 /** Text console over the real router + skills. Stand-in until the voice session UI lands. */
 @Composable
-fun ConsoleScreen(turns: List<TurnEntry>, onSubmit: (String, Lang) -> Unit) {
+fun ConsoleScreen(
+    turns: List<TurnEntry>,
+    session: SessionState,
+    llmReady: Boolean,
+    onMic: (Lang) -> Unit,
+    onSubmit: (String, Lang) -> Unit,
+) {
     var input by remember { mutableStateOf("") }
     var lang by remember { mutableStateOf(Lang.IT) }
     val listState = rememberLazyListState()
@@ -65,11 +73,25 @@ fun ConsoleScreen(turns: List<TurnEntry>, onSubmit: (String, Lang) -> Unit) {
         Modifier.fillMaxSize().background(Pawn.Void).imePadding().padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Presence(Modifier.size(56.dp))
+            Presence(Modifier.size(72.dp).clickable { onMic(lang) }, session)
             Spacer(Modifier.width(16.dp))
             Column {
                 Text("PAWN", color = Pawn.Cyan, fontFamily = FontFamily.Monospace, fontSize = 22.sp, letterSpacing = 6.sp)
-                Text("console · ${turns.size} turns", color = Pawn.Muted, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                Text(
+                    when (session) {
+                        SessionState.Idle -> "tap the ring to talk · ${turns.size} turns" + if (llmReady) " · gemma" else ""
+                        is SessionState.Listening -> (if (session.followUp) "follow-up · " else "") + if (session.hearing) "hearing…" else "listening…"
+                        is SessionState.Thinking -> "thinking…"
+                        is SessionState.Speaking -> "speaking · talk to interrupt"
+                    },
+                    color = Pawn.Muted, fontFamily = FontFamily.Monospace, fontSize = 12.sp,
+                )
+                val live = when (session) {
+                    is SessionState.Listening -> session.partial
+                    is SessionState.Thinking -> session.text
+                    else -> ""
+                }
+                if (live.isNotEmpty()) Text("› $live", color = Pawn.Text, fontSize = 14.sp)
             }
         }
         Spacer(Modifier.height(16.dp))
@@ -106,7 +128,7 @@ private fun TurnCard(t: TurnEntry) {
     ) {
         Text("› ${t.utterance}", color = Pawn.Text)
         Text(
-            "${t.route.name.lowercase()} · ${t.intentId ?: t.skillId ?: "—"} · ${t.millis} ms",
+            (if (t.voice) "🎙 " else "") + "${t.route.name.lowercase()} · ${t.intentId ?: t.skillId ?: "—"} · ${t.millis} ms",
             color = Pawn.Muted, fontFamily = FontFamily.Monospace, fontSize = 11.sp,
         )
         if (t.reply.isNotEmpty()) Text(t.reply, color = Pawn.Speak, modifier = Modifier.padding(top = 4.dp))
@@ -118,17 +140,23 @@ private fun TurnCard(t: TurnEntry) {
     }
 }
 
-/** Placeholder presence: a breathing ring. The full port of presence.js comes with the session UI. */
+/** Placeholder presence: a breathing ring coloured by session state (HUD palette). Full presence.js port later. */
 @Composable
-private fun Presence(modifier: Modifier) {
+private fun Presence(modifier: Modifier, session: SessionState) {
+    val (color, period) = when (session) {
+        SessionState.Idle -> Pawn.Cyan to 1800
+        is SessionState.Listening -> (if (session.hearing) Pawn.Amber else Pawn.Cyan) to 500
+        is SessionState.Thinking -> Pawn.Think to 350
+        is SessionState.Speaking -> Pawn.Speak to 600
+    }
     val t = rememberInfiniteTransition(label = "presence")
-    val pulse by t.animateFloat(0.75f, 1f, infiniteRepeatable(tween(1800, easing = LinearEasing), RepeatMode.Reverse), label = "pulse")
+    val pulse by t.animateFloat(0.7f, 1f, infiniteRepeatable(tween(period, easing = LinearEasing), RepeatMode.Reverse), label = "pulse")
     Box(modifier, contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val r = size.minDimension / 2
             drawCircle(Pawn.CyanDim, radius = r, style = Stroke(2f))
-            drawCircle(Pawn.Cyan, radius = r * pulse * 0.8f, style = Stroke(4f))
-            drawCircle(Pawn.Cyan.copy(alpha = 0.25f), radius = r * pulse * 0.45f, center = Offset(size.width / 2, size.height / 2))
+            drawCircle(color, radius = r * pulse * 0.8f, style = Stroke(4f))
+            drawCircle(color.copy(alpha = 0.25f), radius = r * pulse * 0.45f, center = Offset(size.width / 2, size.height / 2))
         }
     }
 }

@@ -23,6 +23,7 @@
     </queries>
 
     <application
+        android:name=".PawnApp"
         android:allowBackup="false"
         android:label="Pawn"
         android:supportsRtl="true"
@@ -37,6 +38,27 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".session.SessionLauncherActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <service
+            android:name=".session.AssistantService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+        <service
+            android:name=".tile.PawnTileService"
+            android:exported="true"
+            android:icon="@android:drawable/ic_btn_speak_now"
+            android:label="Pawn"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
         <service
             android:name=".spike.WakeBatteryService"
             android:exported="false"

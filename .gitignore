@@ -9,3 +9,5 @@ captures/
 .cxx/
 .DS_Store
 .models/
+battery_*.csv
+llm-probe-*.log

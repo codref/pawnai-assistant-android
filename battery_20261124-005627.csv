@@ -1,7 +1,0 @@
-t_s,phase,current_ua,charge_uah,charging,cpu_ms,chunks,inferred,infer_ms,vad_chunks,detections,screen_on
-5,OFF,-179000,1305000,true,3439,0,0,0,0,0,true
-10,OFF,-177000,1305000,true,3444,0,0,0,0,0,true
-15,OFF,-188000,1305000,true,3529,0,0,0,0,0,true
-20,OFF,-187000,1305000,true,3532,0,0,0,0,0,true
-25,OFF,-140000,1306000,true,3535,0,0,0,0,0,true
-30,OFF,-65000,1306000,false,3549,0,0,0,0,0,true

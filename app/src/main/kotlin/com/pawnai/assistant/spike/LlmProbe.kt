@@ -74,6 +74,7 @@ class LlmProbe(private val context: Context) {
     private fun runModel(model: File, backendName: String) {
         val backend = if (backendName == "gpu") Backend.GPU() else Backend.CPU()
         SpikeLog.i("-- ${model.name} (${model.length() / 1_000_000} MB) on $backendName")
+        com.google.ai.edge.litertlm.ExperimentalFlags.enableBenchmark = true
         val t0 = System.nanoTime()
         val engine = Engine(EngineConfig(modelPath = model.absolutePath, backend = backend, maxNumTokens = 2048, cacheDir = context.cacheDir.absolutePath))
         engine.initialize()
@@ -108,12 +109,12 @@ class LlmProbe(private val context: Context) {
                         else -> inv.intentId == c.expect && c.slots.all { (k, v) -> inv.slots[k] == v }
                     }
                     if (pass) ok++
-                    val b = it.getBenchmarkInfo()
+                    val b = runCatching { it.getBenchmarkInfo() }.getOrNull()
                     val text = reply.contents.contents.joinToString(" ") { ct -> (ct as? com.google.ai.edge.litertlm.Content.Text)?.text.orEmpty() }.replace('\n', ' ').take(80)
                     SpikeLog.i(
                         "%s %d ms | TTFT %.2f s, prefill %d tok @ %.0f tok/s, decode %d tok @ %.1f tok/s | \"%s\" → %s%s".format(
-                            if (pass) "✓" else "✗", ms, b.timeToFirstTokenInSecond, b.lastPrefillTokenCount, b.lastPrefillTokensPerSecond,
-                            b.lastDecodeTokenCount, b.lastDecodeTokensPerSecond, c.text,
+                            if (pass) "✓" else "✗", ms, b?.timeToFirstTokenInSecond ?: -1.0, b?.lastPrefillTokenCount ?: -1, b?.lastPrefillTokensPerSecond ?: -1.0,
+                            b?.lastDecodeTokenCount ?: -1, b?.lastDecodeTokensPerSecond ?: -1.0, c.text,
                             call?.let { tc -> "${tc.name}${tc.arguments}" } ?: "no tool",
                             if (call == null && text.isNotBlank()) " \"$text\"" else "",
                         ),
@@ -126,9 +127,9 @@ class LlmProbe(private val context: Context) {
             e.createConversation(ConversationConfig(systemInstruction = Contents.of("Rispondi in italiano, in una sola frase breve."), thinkingConfig = ThinkingConfig(false), maxOutputToken = 48)).use { conv ->
                 val s = System.nanoTime()
                 val r = conv.sendMessage("Che cos'è Genova?")
-                val b = conv.getBenchmarkInfo()
+                val b = runCatching { conv.getBenchmarkInfo() }.getOrNull()
                 val text = r.contents.contents.joinToString(" ") { ct -> (ct as? com.google.ai.edge.litertlm.Content.Text)?.text.orEmpty() }.replace('\n', ' ')
-                SpikeLog.i("chat: %d ms, TTFT %.2f s, decode %.1f tok/s | \"%s\"".format((System.nanoTime() - s) / 1_000_000, b.timeToFirstTokenInSecond, b.lastDecodeTokensPerSecond, text.take(140)))
+                SpikeLog.i("chat: %d ms, TTFT %.2f s, decode %.1f tok/s | \"%s\"".format((System.nanoTime() - s) / 1_000_000, b?.timeToFirstTokenInSecond ?: -1.0, b?.lastDecodeTokensPerSecond ?: -1.0, text.take(140)))
             }
         }
     }

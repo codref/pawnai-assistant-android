@@ -75,7 +75,32 @@ Probes live in `app/src/main/kotlin/com/pawnai/assistant/spike/`. Run them from 
 - **The probe** (`spike/LlmProbe.kt`) passes the SDK-generated tool schemas as tools, with thinking and
   automatic tool calling off. It validates each call with `ToolSchemas.decode`. It runs 7 paraphrases the
   fast path misses, plus one free-text answer, on both CPU and GPU.
-- **Results:** pending. Run `scripts/llm-probe.sh`.
+- **Results** (2026-11-24, 7 paraphrases the fast path misses, fresh conversation per turn):
+
+  | Model / backend | Init / memory (PSS) | Prefill (~470–580 tok) | Decode | Time to first token | Turn (median) | Correct tool |
+  |---|---|---|---|---|---|---|
+  | Qwen3-0.6B wi4 / CPU | 1.9 s / 777 MB | ~60 tok/s | 5.7 tok/s | ~8 s | 12.7 s | 1/7 |
+  | Qwen3-0.6B wi4 / GPU | 3.1 s / 1.4 GB | ~140 tok/s | ~19 tok/s | ~3.4 s | 4.9 s | 2/7 |
+  | Qwen3.5-0.8B mixed48 / CPU | 1.8 s / 478 MB | ~57 tok/s | ~14 tok/s | ~10 s | ~11 s | 0/4, then a runtime error |
+  | Qwen3.5-0.8B mixed48 / GPU | 2.0 s / 1.1 GB | ~60 tok/s (not really on the GPU) | ~14 tok/s | ~9.5 s | ~11 s | 2/4, then a runtime error |
+
+  - **Not viable on this phone.** The models answered in prose instead of calling tools, made up dates
+    ("15 giugno 2025"), and once looped ("Ecco la risposta: …").
+  - The latency is mostly prefill of the system prompt and tool schemas: about 500 tokens every turn.
+  - Qwen3.5 hit a chat-template error (`new rendered string does not start with the previous`) after a
+    few conversations.
+  - Free-text answers are usable for short replies on the GPU: Qwen3-0.6B gave 0.9 s to first token and
+    19 tok/s.
+
+## Decision: no general LLM in the command path on this phone
+- **Commands** use the deterministic fast path. Coverage grows by adding phrases and fixtures to the
+  skills.
+- **Fast-path misses** go to pawn-server (the conversation route), which has a real LLM.
+- **Rephrasing** of replies stays off on-device.
+- **Better local fallbacks to evaluate later** (both reuse the fixture files as training/reference
+  data): a semantic matcher with a small sentence-embedding model (nearest fixture utterance), or a
+  function-calling model fine-tuned on the fixtures (FunctionGemma-270M class, gated on HF). The
+  `ToolSelector` hook in the router is where either plugs in.
 
 ## Still to measure
 - Headphones mode: microphone quality over Bluetooth (SCO vs LE Audio).

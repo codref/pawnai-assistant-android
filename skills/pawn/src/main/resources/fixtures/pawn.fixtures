@@ -1,0 +1,10 @@
+it | parliamo | pawn.start
+it | facciamo una chiacchierata | pawn.start
+it | voglio parlare con pawn | pawn.start
+it | fine conversazione | pawn.end
+it | chiudiamo la conversazione | pawn.end
+it | abbiamo finito | pawn.end
+it | chiedi a pawn che tempo farà domani | pawn.ask | question=che tempo fara domani
+en | let's talk | pawn.start
+en | end the conversation | pawn.end
+en | ask pawn what's on my calendar | pawn.ask | question=what s on my calendar

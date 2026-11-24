@@ -40,7 +40,7 @@ object ToolSchemas {
             for (spec in intent.slots) {
                 val raw = arguments[spec.name]
                 if (raw == null) { if (spec.required) return null else continue }
-                slots[spec.name] = spec.type.decode(raw) ?: return null
+                slots[spec.name] = spec.type.decode(raw, lang) ?: return null
             }
             if (arguments.keys.any { k -> intent.slots.none { it.name == k } }) return null
             return Invocation(skill.manifest.id, intent.id, slots, lang, utterance, Invocation.Source.TOOL_CALL)

@@ -92,15 +92,34 @@ Probes live in `app/src/main/kotlin/com/pawnai/assistant/spike/`. Run them from 
   - Free-text answers are usable for short replies on the GPU: Qwen3-0.6B gave 0.9 s to first token and
     19 tok/s.
 
-## Decision: no general LLM in the command path on this phone
-- **Commands** use the deterministic fast path. Coverage grows by adding phrases and fixtures to the
-  skills.
-- **Fast-path misses** go to pawn-server (the conversation route), which has a real LLM.
-- **Rephrasing** of replies stays off on-device.
-- **Better local fallbacks to evaluate later** (both reuse the fixture files as training/reference
-  data): a semantic matcher with a small sentence-embedding model (nearest fixture utterance), or a
-  function-calling model fine-tuned on the fixtures (FunctionGemma-270M class, gated on HF). The
-  `ToolSelector` hook in the router is where either plugs in.
+### Gemma 4 E2B (`gemma-4-E2B-it.litertlm`, 2.59 GB, ungated): works
+- **Run 1** used the same prompt as the Qwen runs (durations in seconds, preface prefilled on every turn):
+  - The right tool on all 7 requests, on GPU and CPU alike, and no prose instead of tool calls. It scored
+    5/7 only because it got the unit arithmetic wrong ("sette minuti" → 300 s, "un quarto d'ora" → 1500 s).
+  - GPU (Mali): 35 s first init (kernel compile), 2 GB memory, ~140 tok/s prefill, 8 tok/s decode,
+    3.9 s median turn.
+  - CPU: 6 s init, 1.2 GB memory, ~80 tok/s prefill, 10.7 tok/s decode, 4.7 s median turn. **The GPU is
+    not worth it on this phone.**
+- **Run 2** added two changes:
+  1. **Duration slots are now asked for "as spoken"** (`"sette minuti"`), and `Numbers.parseDuration`
+     converts them. This change is in the SDK: `SlotType.Duration` schema and `decode(json, lang)`.
+  2. **The system prompt and tools are prefilled when the conversation is created**
+     (`prefillPrefaceOnInit`). That costs about 3 s, which the assistant pays ahead of time by keeping one
+     warm conversation.
+- **Run 2 results (CPU): 7/7 correct.** A tool-call turn takes **1.8–3.1 s (median 2.6 s)** after speech
+  ends. Init was 0.8 s with the cache warm, and memory 475 MB (weights are memory-mapped). A short
+  free-text answer takes 1.2 s to the first token, at 11 tok/s.
+
+## Decision: Gemma 4 E2B on CPU is the local fallback for fast-path misses
+- **Order:** the fast path handles commands first, in about 0 s. Misses go to the `ToolSelector`, backed by
+  Gemma 4 E2B with a warm conversation (about 2.6 s). If no tool fits, the request goes to pawn-server
+  (the conversation route).
+- **Slot schemas ask the model to extract, and our parsers compute.** Apply this to future slot types
+  too (dates, numbers with units).
+- **Model delivery:** the 2.6 GB model is downloaded in-app on first run, Wi-Fi only.
+- **Smaller models are not reliable:** Qwen3-0.6B and Qwen3.5-0.8B were tested and rejected.
+- **Rephrasing replies** with Gemma is possible (1.2 s to the first token) but adds latency to every turn.
+  It stays off by default.
 
 ## Still to measure
 - Headphones mode: microphone quality over Bluetooth (SCO vs LE Audio).

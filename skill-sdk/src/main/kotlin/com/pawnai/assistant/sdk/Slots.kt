@@ -18,7 +18,7 @@ sealed class SlotType {
     abstract fun parse(raw: String, lang: Lang): Any?
     abstract fun schema(description: String): JsonObject
     /** Decode and validate an argument produced by the LLM. Null = invalid. */
-    abstract fun decode(json: JsonElement): Any?
+    abstract fun decode(json: JsonElement, lang: Lang): Any?
 
     /** Whole number. */
     data class Integer(val min: Int = 0, val max: Int = 9999) : SlotType() {
@@ -26,17 +26,29 @@ sealed class SlotType {
         override fun schema(description: String) = buildJsonObject {
             put("type", "integer"); put("minimum", min); put("maximum", max); put("description", description)
         }
-        override fun decode(json: JsonElement) = (json as? JsonPrimitive)?.intOrNull?.takeIf { it in min..max }
+        override fun decode(json: JsonElement, lang: Lang) = (json as? JsonPrimitive)?.let { p ->
+            if (p.isString) Numbers.parseWhole(p.content, lang) else p.intOrNull
+        }?.takeIf { it in min..max }
     }
 
-    /** A duration, always delivered to the skill as whole seconds. */
+    /**
+     * A duration, always delivered to the skill as whole seconds. The LLM is asked for the duration
+     * *as spoken* ("sette minuti") and our parser does the arithmetic: small models extract spans
+     * well but convert units badly (Gemma 4 E2B: "sette minuti" → 300 s).
+     */
     data class Duration(val maxSeconds: Int = 24 * 3600) : SlotType() {
         override fun parse(raw: String, lang: Lang) = Numbers.parseDuration(raw, lang)?.takeIf { it <= maxSeconds }
         override fun schema(description: String) = buildJsonObject {
-            put("type", "integer"); put("minimum", 1); put("maximum", maxSeconds)
-            put("description", "$description (in seconds)")
+            put("type", "string")
+            put("description", "$description, copied as the user said it (e.g. \"7 minuti\", \"un'ora e mezza\", \"ten minutes\")")
         }
-        override fun decode(json: JsonElement) = (json as? JsonPrimitive)?.intOrNull?.takeIf { it in 1..maxSeconds }
+        override fun decode(json: JsonElement, lang: Lang): Int? {
+            val p = json as? JsonPrimitive ?: return null
+            val seconds = if (p.isString) {
+                Numbers.parseDuration(p.content, lang) ?: Lang.entries.firstNotNullOfOrNull { Numbers.parseDuration(p.content, it) }
+            } else p.intOrNull
+            return seconds?.takeIf { it in 1..maxSeconds }
+        }
     }
 
     /** One of a closed set. [options] maps the canonical value to spoken synonyms (any language). */
@@ -59,8 +71,8 @@ sealed class SlotType {
             put("type", "string"); put("description", description)
             putJsonArray("enum") { options.keys.forEach { add(JsonPrimitive(it)) } }
         }
-        override fun decode(json: JsonElement) =
-            (json as? JsonPrimitive)?.contentOrNull?.let { v -> options.keys.firstOrNull { it == v } ?: parse(v, Lang.EN) }
+        override fun decode(json: JsonElement, lang: Lang) =
+            (json as? JsonPrimitive)?.contentOrNull?.let { v -> options.keys.firstOrNull { it == v } ?: parse(v, lang) }
     }
 
     /** Free text (a name, a query). */
@@ -69,7 +81,7 @@ sealed class SlotType {
         override fun schema(description: String) = buildJsonObject {
             put("type", "string"); put("maxLength", maxLength); put("description", description)
         }
-        override fun decode(json: JsonElement) =
+        override fun decode(json: JsonElement, lang: Lang) =
             (json as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.takeIf { it.isNotEmpty() && it.length <= maxLength }
     }
 }

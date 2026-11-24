@@ -98,7 +98,7 @@ class MainActivity : ComponentActivity() {
             try {
                 if (which == "stt" || which == "all") runCatching { SttProbe(this@MainActivity).run(tts) }
                     .onFailure { SpikeLog.i("STT probe crashed: $it") }
-                if (which == "llm") runCatching { com.pawnai.assistant.spike.LlmProbe(this@MainActivity).run() }
+                if (which == "llm") runCatching { com.pawnai.assistant.spike.LlmProbe(this@MainActivity, intent?.getStringExtra("model"), intent?.getStringExtra("backend")).run() }
                     .onFailure { SpikeLog.i("LLM probe crashed: $it") }
                 if (which == "wakefile") runCatching { com.pawnai.assistant.spike.WakeFileProbe(this@MainActivity).run() }
                     .onFailure { SpikeLog.i("Wake file probe crashed: $it") }

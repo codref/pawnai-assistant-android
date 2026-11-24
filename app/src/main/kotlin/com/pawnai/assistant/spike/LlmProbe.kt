@@ -32,7 +32,7 @@ import java.io.File
  * Also times a short free-text answer (rephrasing / chit-chat decode speed).
  */
 @OptIn(com.google.ai.edge.litertlm.ExperimentalApi::class)
-class LlmProbe(private val context: Context) {
+class LlmProbe(private val context: Context, private val filter: String? = null, private val backendFilter: String? = null) {
 
     private data class Case(val lang: Lang, val text: String, val expect: String?, val slots: Map<String, Any> = emptyMap())
 
@@ -50,8 +50,8 @@ class LlmProbe(private val context: Context) {
 
     private val system = """
         Sei l'assistente vocale Pawn. Se la richiesta corrisponde a uno strumento, chiamalo con argomenti corretti.
-        Le durate vanno sempre convertite in secondi. Se nessuno strumento è adatto, rispondi brevemente senza chiamare strumenti.
-        You are the Pawn voice assistant. Call a tool when the request matches one; durations are always in seconds.
+        Copia gli argomenti con le parole dell'utente. Se nessuno strumento è adatto, rispondi brevemente senza chiamare strumenti.
+        You are the Pawn voice assistant. Call a tool when the request matches one, copying arguments in the user's words.
     """.trimIndent()
 
     private fun tools() = ToolSchemas.forSkills(registry.skills).map { schema ->
@@ -64,9 +64,10 @@ class LlmProbe(private val context: Context) {
     suspend fun run() = withContext(Dispatchers.Default) {
         SpikeLog.i("== LLM probe ==")
         val dir = context.getExternalFilesDir("models")!!
-        val models = dir.listFiles { f -> f.name.endsWith(".litertlm") }.orEmpty().sortedBy { it.length() }
+        val models = dir.listFiles { f -> f.name.endsWith(".litertlm") && (filter == null || f.name.contains(filter, ignoreCase = true)) }
+            .orEmpty().sortedBy { it.length() }
         if (models.isEmpty()) { SpikeLog.i("no .litertlm in ${dir.absolutePath}"); return@withContext }
-        for (m in models) for (backend in listOf("cpu", "gpu")) {
+        for (m in models) for (backend in listOf("gpu", "cpu").filter { backendFilter == null || it == backendFilter }) {
             runCatching { runModel(m, backend) }.onFailure { SpikeLog.i("${m.name} [$backend] failed: ${it.message?.take(200)}") }
         }
     }
@@ -83,6 +84,9 @@ class LlmProbe(private val context: Context) {
             var ok = 0
             val latencies = mutableListOf<Long>()
             for (c in cases) {
+                // The system prompt + tool schemas are prefilled when the conversation is created, so the
+                // assistant can keep one warm and only pay for the user's words at speech end.
+                val tc0 = System.nanoTime()
                 val conv = e.createConversation(
                     ConversationConfig(
                         systemInstruction = Contents.of(system),
@@ -91,8 +95,10 @@ class LlmProbe(private val context: Context) {
                         automaticToolCalling = false,
                         thinkingConfig = ThinkingConfig(false),
                         maxOutputToken = 64,
+                        prefillPrefaceOnInit = true,
                     ),
                 )
+                val warmMs = (System.nanoTime() - tc0) / 1_000_000
                 conv.use {
                     val s = System.nanoTime()
                     val reply = it.sendMessage(c.text)
@@ -112,8 +118,8 @@ class LlmProbe(private val context: Context) {
                     val b = runCatching { it.getBenchmarkInfo() }.getOrNull()
                     val text = reply.contents.contents.joinToString(" ") { ct -> (ct as? com.google.ai.edge.litertlm.Content.Text)?.text.orEmpty() }.replace('\n', ' ').take(80)
                     SpikeLog.i(
-                        "%s %d ms | TTFT %.2f s, prefill %d tok @ %.0f tok/s, decode %d tok @ %.1f tok/s | \"%s\" → %s%s".format(
-                            if (pass) "✓" else "✗", ms, b?.timeToFirstTokenInSecond ?: -1.0, b?.lastPrefillTokenCount ?: -1, b?.lastPrefillTokensPerSecond ?: -1.0,
+                        "%s %d ms (warm-up %d ms) | TTFT %.2f s, prefill %d tok @ %.0f tok/s, decode %d tok @ %.1f tok/s | \"%s\" → %s%s".format(
+                            if (pass) "✓" else "✗", ms, warmMs, b?.timeToFirstTokenInSecond ?: -1.0, b?.lastPrefillTokenCount ?: -1, b?.lastPrefillTokensPerSecond ?: -1.0,
                             b?.lastDecodeTokenCount ?: -1, b?.lastDecodeTokensPerSecond ?: -1.0, c.text,
                             call?.let { tc -> "${tc.name}${tc.arguments}" } ?: "no tool",
                             if (call == null && text.isNotBlank()) " \"$text\"" else "",

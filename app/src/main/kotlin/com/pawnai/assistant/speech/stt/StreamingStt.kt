@@ -84,9 +84,12 @@ class StreamingStt(private val context: Context) {
 
     /** End of speech: close the stream and return the transcript (empty if nothing was heard). */
     suspend fun finish(timeoutMs: Long = 1500): String {
+        // EOF must reach the recognizer: close the stream AND the pipe's write side.
         runCatching { out?.close() }
+        runCatching { writeSide?.close() }
         out = null
-        withTimeoutOrNull(timeoutMs) { done.await() }
+        // The last partial usually already holds the full text; only wait long if we have nothing.
+        withTimeoutOrNull(if (best.isNotBlank()) 350 else timeoutMs) { done.await() }
         val text = best
         withContext(Dispatchers.Main) { cancelInternal() }
         return text

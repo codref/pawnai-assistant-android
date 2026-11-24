@@ -69,6 +69,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
 
     private suspend fun run(lang: Lang) {
         route.enter()
+        debugPcm = java.io.ByteArrayOutputStream()
         capture.start()
         try {
             withContext(Dispatchers.IO) { Earcons.listen() }
@@ -109,6 +110,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
                 stt.cancel()
                 tts.stop()
                 capture.stop()
+                saveDebugWav()
                 runCatching { withContext(Dispatchers.IO) { Earcons.close() } }
                 route.exit()
                 _state.value = SessionState.Idle
@@ -130,6 +132,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
             preroll.forEach { stt.write(it) }
             var started = preroll.isNotEmpty()
             val deadline = System.currentTimeMillis() + noSpeechMs
+            var secFrames = 0; var secMaxDb = -120.0; var secMaxP = 0f
             try {
                 while (true) {
                     val frame = withTimeoutOrNull(200) { capture.frames.receive() }
@@ -138,7 +141,14 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
                         continue
                     }
                     stt.write(frame)
-                    when (endpointer.push(vad.prob(frame))) {
+                    debugPcm?.write(frame)
+                    val p = vad.prob(frame)
+                    secMaxP = maxOf(secMaxP, p); secMaxDb = maxOf(secMaxDb, dbfs(frame))
+                    if (++secFrames == 25) {
+                        Log.d(TAG, "listen: max %.1f dBFS, max speech prob %.2f, started=$started".format(secMaxDb, secMaxP))
+                        secFrames = 0; secMaxDb = -120.0; secMaxP = 0f
+                    }
+                    when (endpointer.push(p)) {
                         Endpointer.Event.SPEECH_START -> {
                             started = true
                             (_state.value as? SessionState.Listening)?.let { _state.value = it.copy(hearing = true) }
@@ -200,6 +210,29 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
             }
         }
         return Spoken(text.toString().trim(), null)
+    }
+
+    /** Debug: raw session audio → files/session_last.wav (overwritten each session). */
+    private var debugPcm: java.io.ByteArrayOutputStream? = null
+    private fun java.io.ByteArrayOutputStream.write(frame: ShortArray) {
+        val b = ByteArray(frame.size * 2)
+        for (i in frame.indices) { b[2 * i] = frame[i].toByte(); b[2 * i + 1] = (frame[i].toInt() shr 8).toByte() }
+        write(b, 0, b.size)
+    }
+    private fun saveDebugWav() {
+        val data = debugPcm?.toByteArray() ?: return
+        val h = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN).apply {
+            put("RIFF".toByteArray()); putInt(36 + data.size); put("WAVE".toByteArray()); put("fmt ".toByteArray())
+            putInt(16); putShort(1); putShort(1); putInt(16000); putInt(32000); putShort(2); putShort(16)
+            put("data".toByteArray()); putInt(data.size)
+        }.array()
+        runCatching { java.io.File(app.getExternalFilesDir(null), "session_last.wav").writeBytes(h + data) }
+    }
+    private fun dbfs(f: ShortArray): Double {
+        var sum = 0.0
+        for (v in f) { val x = v / 32768.0; sum += x * x }
+        val rms = kotlin.math.sqrt(sum / f.size)
+        return if (rms < 1e-6) -120.0 else 20 * kotlin.math.log10(rms)
     }
 
     private fun drain() { while (capture.frames.tryReceive().isSuccess) { /* discard */ } }

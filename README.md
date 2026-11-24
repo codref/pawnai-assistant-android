@@ -7,12 +7,22 @@ phases) is in [docs/PLAN.md](docs/PLAN.md).
 
 ## Status
 
-What exists now (phase 2 of the plan): the **skill SDK**, the **router** and the first skills
-(`core`, `clock`, `timer`). They run behind a text **dev console** app that speaks replies
-through Android TTS and hands timers to the system Clock app.
+**Done**
+- **Phase 1 (spike):** measurements and decisions are in [docs/SPIKE-RESULTS.md](docs/SPIKE-RESULTS.md).
+- **Phase 2:** the skill SDK, the router, and the `core`, `clock` and `timer` skills.
+- **Phase 3, Speaker mode, end to end:**
+  - Sessions start from the Console ring, the Quick Settings tile (also over the lock screen) or the
+    assistant gesture, which opens an overlay over any app.
+  - Audio is one echo-cancelled capture. Silero VAD handles endpointing and barge-in, and the
+    on-device recognizer is fed our own audio.
+  - Requests go to the fast path, then to Gemma 4 E2B (with a warm conversation) when the model is in
+    `files/models`.
+  - Replies are spoken with Android TTS, with follow-up turns and a thinking cue.
 
-Not built yet: the audio pipeline (wake word, VAD, STT), the assistant role and session
-overlay, Headphones mode, the pawn-server conversation skill, and the on-device LLM.
+**Next**
+- **Phase 4:** a hands-free "hey pawn" toggle.
+- **Phase 5:** Headphones mode and the pawn-server conversation skill.
+- In-app model download, a session language setting, and the full presence animation.
 
 ## Modules
 

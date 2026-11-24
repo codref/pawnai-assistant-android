@@ -44,7 +44,25 @@ Probes live in `app/src/main/kotlin/com/pawnai/assistant/spike/`. Run them from 
 - **The gate makes always-on affordable.** It runs a loudness pre-check, then Silero VAD, then the wake
   model, replaying 320 ms of audio when it opens. In a quiet room, process CPU drops from 36 s/min (FULL)
   to 2 s/min (GATED).
-- **Battery drain per hour:** pending. Run `scripts/battery-report.sh` after the 60-minute unplugged run.
+- **Battery: measured over 60 min unplugged** (2026-11-24, screen off most of the time, app exempt from
+  battery optimisation). The service ran to completion and was not killed. Drain is taken from the
+  charge counter over screen-off stretches (`scripts/battery-report.sh`):
+
+  | Phase | Drain | CPU | Wake model ran on |
+  |---|---|---|---|
+  | OFF (mic closed) | about 26 mA | 0% | – |
+  | FULL (every chunk) | about 45 mA | 60% of a core | 100% of chunks |
+  | GATED (loudness → VAD → wake) | about 46 mA | 8% of a core | 4% of chunks |
+
+  - **Hands-free costs about 20 mA** (±5; the charge counter has 1 mAh steps). That is about 0.45%/h of
+    the 4500 mAh battery, roughly 15% over a 16 h day. **The gate does not change the drain.** Keeping
+    the microphone path and CPU awake dominates; little-core inference is cheap by comparison.
+  - The gate is still worth keeping: 8% vs 60% CPU means less heat and leaves headroom for
+    STT/LLM/TTS. Real power savings would need fewer wake-ups (larger AudioRecord reads). The hardware
+    DSP hotword is not available to us.
+  - **Detections:** 11, all real "hey pawn" utterances by the user, so **no false accepts in the hour**.
+    7 were in GATED (the 320 ms replay works) and 4 in FULL, some with the screen off.
+  - MIUI's `CURRENT_NOW` flips sign and is unusable, so the drain uses the charge counter instead.
 
 ## On-device LLM (LiteRT-LM 0.20.0)
 - The runtime is LiteRT-LM `com.google.ai.edge.litertlm:litertlm-android:0.20.0`. It needs Kotlin 2.4

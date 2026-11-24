@@ -56,7 +56,7 @@ import com.pawnai.assistant.sdk.Lang
 fun ConsoleScreen(
     turns: List<TurnEntry>,
     session: SessionState,
-    llmReady: Boolean,
+    llm: String?,
     onMic: (Lang) -> Unit,
     onSubmit: (String, Lang) -> Unit,
 ) {
@@ -79,7 +79,7 @@ fun ConsoleScreen(
                 Text("PAWN", color = Pawn.Cyan, fontFamily = FontFamily.Monospace, fontSize = 22.sp, letterSpacing = 6.sp)
                 Text(
                     when (session) {
-                        SessionState.Idle -> "tap the ring to talk · ${turns.size} turns" + if (llmReady) " · gemma" else ""
+                        SessionState.Idle -> "tap the ring to talk · ${turns.size} turns" + (llm?.let { " · $it" } ?: "")
                         is SessionState.Listening -> (if (session.followUp) "follow-up · " else "") + if (session.hearing) "hearing…" else "listening…"
                         is SessionState.Thinking -> "thinking…"
                         is SessionState.Speaking -> "speaking · talk to interrupt"

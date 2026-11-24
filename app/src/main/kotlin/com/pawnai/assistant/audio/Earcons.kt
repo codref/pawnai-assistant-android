@@ -14,6 +14,8 @@ object Earcons {
     fun listen() = play(tone(880.0, 70) + tone(1320.0, 90))
     /** Single higher blip: follow-up window open, no wake word needed. */
     fun followUp() = play(tone(1320.0, 60))
+    /** Soft low tick, repeated while a slow answer is being prepared. */
+    fun thinking() = play(tone(520.0, 40), gain = 0.5)
     /** Falling tone: session closed. */
     fun close() = play(tone(990.0, 60) + tone(660.0, 90))
 
@@ -26,7 +28,8 @@ object Earcons {
         }
     }
 
-    private fun play(pcm: ShortArray) {
+    private fun play(pcm: ShortArray, gain: Double = 1.0) {
+        if (gain != 1.0) for (i in pcm.indices) pcm[i] = (pcm[i] * gain).toInt().toShort()
         val track = AudioTrack.Builder()
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).build())
             .setAudioFormat(AudioFormat.Builder().setSampleRate(RATE).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())

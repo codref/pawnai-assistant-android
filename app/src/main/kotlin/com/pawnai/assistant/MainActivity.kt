@@ -62,8 +62,10 @@ class MainActivity : ComponentActivity() {
                         0 -> {
                             val turns by app.brain.turns.collectAsState()
                             val session by app.session.state.collectAsState()
+                            val llmReady = app.brain.llm?.ready?.collectAsState()?.value
                             ConsoleScreen(
-                                turns, session, app.brain.llm != null,
+                                turns, session,
+                                when (llmReady) { null -> null; true -> "gemma ready"; false -> "gemma idle" },
                                 onMic = { lang -> toggleSession(lang) },
                             ) { text, lang -> lifecycleScope.launch { console.submit(text, lang) } }
                         }
@@ -73,6 +75,12 @@ class MainActivity : ComponentActivity() {
             }
         }
         handleIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Warm Gemma while the user is looking at the app, so the first LLM turn is not a cold start.
+        app.brain.llm?.prewarm()
     }
 
     override fun onNewIntent(intent: Intent) {

@@ -19,6 +19,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -50,6 +52,10 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
     private val vad by lazy { SileroVad(app) }
     private val endpointer = Endpointer()
     private var job: Job? = null
+    /** The listen/speak loop runs VAD every 40 ms: give it its own urgent-audio thread. */
+    private val audioDispatcher = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread({ android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO); r.run() }, "pawn-session")
+    }.asCoroutineDispatcher()
 
     private val _state = MutableStateFlow<SessionState>(SessionState.Idle)
     val state: StateFlow<SessionState> = _state
@@ -59,7 +65,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
     fun start(lang: Lang) {
         if (running) return
         brain.llm?.prewarm()
-        job = scope.launch(Dispatchers.Default) { run(lang) }
+        job = scope.launch(audioDispatcher) { run(lang) }
     }
 
     fun stop() {
@@ -82,7 +88,13 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
                 preroll = emptyList()
                 _state.value = SessionState.Thinking(heard.text)
                 val t0 = System.nanoTime()
-                val turn = brain.handle(heard.text, lang)
+                // A soft tick if the answer takes a while (LLM path, model still loading): a pause
+                // must never sound like a hang.
+                val cue = scope.launch(Dispatchers.IO) {
+                    delay(THINKING_CUE_MS)
+                    while (true) { Earcons.thinking(); delay(1200) }
+                }
+                val turn = try { brain.handle(heard.text, lang) } finally { cue.cancel() }
                 val thinkMs = (System.nanoTime() - t0) / 1_000_000
                 val spoken = speak(turn, lang)
                 brain.record(
@@ -245,5 +257,6 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
         const val FOLLOW_UP_MS = 4500L
         const val BARGE_IN_FRAMES = 5 // 200 ms of speech
         const val PREROLL_FRAMES = 15 // 600 ms
+        const val THINKING_CUE_MS = 700L
     }
 }

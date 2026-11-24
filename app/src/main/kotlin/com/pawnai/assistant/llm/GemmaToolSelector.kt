@@ -43,7 +43,14 @@ class GemmaToolSelector(
     private val model: File,
     private val registry: SkillRegistry,
 ) : ToolSelector, Closeable {
-    private val thread = Executors.newSingleThreadExecutor { r -> Thread(r, "pawn-llm") }.asCoroutineDispatcher()
+    // Background priority: model load and conversation warm-up (several seconds of CPU on a cold
+    // start) must never starve the audio loop that is listening at the same time.
+    private val thread = Executors.newSingleThreadExecutor { r ->
+        Thread({ android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); r.run() }, "pawn-llm")
+    }.asCoroutineDispatcher()
+
+    /** True once a warm conversation is ready, i.e. an LLM turn costs ~2.6 s and not ~8 s. */
+    val ready = kotlinx.coroutines.flow.MutableStateFlow(false)
     private val scope = CoroutineScope(SupervisorJob() + thread)
     private var engine: Engine? = null
     private var warm: Deferred<Conversation>? = null
@@ -56,7 +63,7 @@ class GemmaToolSelector(
 
     /** Load the model and prepare a warm conversation (call when a session starts). */
     fun prewarm() {
-        if (warm == null) warm = scope.async { newConversation() }
+        if (warm == null) warm = scope.async { newConversation().also { ready.value = true } }
     }
 
     private fun ensureEngine(): Engine = engine ?: run {
@@ -91,6 +98,7 @@ class GemmaToolSelector(
             Log.w(TAG, "LLM unavailable", it); warm = null; return@withContext null
         }
         warm = null
+        ready.value = false
         val t0 = System.nanoTime()
         try {
             val reply = conv.sendMessage(utterance)
@@ -107,7 +115,7 @@ class GemmaToolSelector(
             Log.w(TAG, "LLM turn failed", e); null
         } finally {
             conv.close()
-            warm = scope.async { newConversation() }
+            warm = scope.async { newConversation().also { ready.value = true } }
         }
     }
 

@@ -40,11 +40,19 @@ data class TurnEntry(
  */
 class AssistantBrain(context: Context) {
     private val app = context.applicationContext
+    val server = com.pawnai.assistant.settings.ServerSettings(app)
     private val services = Services.of(
+        com.pawnai.assistant.skills.pawn.PawnServerSettings::class to server,
         TimerService::class to AndroidTimerService(app),
         com.pawnai.assistant.sdk.HandsFreeControl::class to com.pawnai.assistant.handsfree.AndroidHandsFreeControl(app),
     )
-    val registry = SkillRegistry(listOf(CoreSkill(), ClockSkill(), TimerSkill(), com.pawnai.assistant.skills.handsfree.HandsFreeSkill()))
+    val registry = SkillRegistry(
+        listOf(
+            CoreSkill(), ClockSkill(), TimerSkill(),
+            com.pawnai.assistant.skills.handsfree.HandsFreeSkill(),
+            com.pawnai.assistant.skills.pawn.PawnSkill(),
+        ),
+    )
     val llm: GemmaToolSelector? = GemmaToolSelector.modelFile(app).takeIf { it.exists() }
         ?.let { GemmaToolSelector(app, it, registry) }
     private val router = Router(registry, llm)
@@ -66,7 +74,11 @@ class AssistantBrain(context: Context) {
     }
 
     suspend fun handle(utterance: String, lang: Lang, announce: (String) -> Unit = {}): Turn =
-        mutex.withLock { router.handle(utterance, context(lang, announce)) }
+        mutex.withLock {
+            // Misses go to pawn-server when configured; otherwise Gemma's own words answer them.
+            router.fallbackSkillId = if (server.configured) "pawn" else null
+            router.handle(utterance, context(lang, announce))
+        }
 
     fun record(entry: TurnEntry) = _turns.update { it + entry }
 }

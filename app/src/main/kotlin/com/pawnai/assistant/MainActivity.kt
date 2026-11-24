@@ -40,6 +40,7 @@ class MainActivity : ComponentActivity() {
     private var tab by mutableIntStateOf(0)
     private var isAssistant by mutableStateOf(false)
     private var handsFree by mutableStateOf(false)
+    private var serverStatus by mutableStateOf("")
 
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
@@ -56,7 +57,7 @@ class MainActivity : ComponentActivity() {
             PawnTheme {
                 Column(Modifier.fillMaxSize().background(Pawn.Void).safeDrawingPadding()) {
                     TabRow(selectedTabIndex = tab, containerColor = Pawn.Void) {
-                        listOf("Console", "Spike").forEachIndexed { i, t ->
+                        listOf("Console", "Server", "Spike").forEachIndexed { i, t ->
                             Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) })
                         }
                     }
@@ -75,6 +76,11 @@ class MainActivity : ComponentActivity() {
                                 onMic = { lang -> toggleSession(lang) },
                             ) { text, lang -> lifecycleScope.launch { console.submit(text, lang) } }
                         }
+                        1 -> com.pawnai.assistant.ui.SettingsScreen(
+                            url = app.brain.server.url, hasToken = app.brain.server.hasToken, status = serverStatus,
+                            onSave = { u, t -> app.brain.server.save(u, t); serverStatus = "saved" },
+                            onTest = ::testServer,
+                        )
                         else -> SpikeScreen(probeRunning, ::runProbe)
                     }
                 }
@@ -103,7 +109,9 @@ class MainActivity : ComponentActivity() {
 
     /** `adb shell am start -n com.pawnai.assistant/.MainActivity --es probe all` */
     private fun handleIntent(intent: Intent?) {
-        intent?.getStringExtra("probe")?.let { tab = 1; runProbe(it) }
+        intent?.getStringExtra("probe")?.let { tab = 2; runProbe(it) }
+        // adb provisioning of the server URL (the token is typed in the Server tab)
+        intent?.getStringExtra("server_url")?.let { app.brain.server.save(it, null); tab = 1 }
         if (intent?.getBooleanExtra("talk", false) == true) toggleSession(com.pawnai.assistant.sdk.Lang.IT)
     }
 
@@ -150,6 +158,25 @@ class MainActivity : ComponentActivity() {
             Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS),
         )
         intents.firstOrNull { it.resolveActivity(packageManager) != null }?.let { startActivity(it) }
+    }
+
+    /** One real conversation turn: proves URL, token and the agent all work. */
+    private fun testServer() {
+        val s = app.brain.server
+        if (!s.configured) { serverStatus = "no URL"; return }
+        serverStatus = "testing…"
+        lifecycleScope.launch {
+            val t0 = System.nanoTime()
+            serverStatus = runCatching {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    com.pawnai.assistant.skills.pawn.PawnServerClient(s.url, s.token, 30_000)
+                        .voice("voice:android-test", "Rispondi solo: ok", lang = "it")
+                }
+            }.fold(
+                { "OK in ${(System.nanoTime() - t0) / 1_000_000} ms: \"${it.text.take(80)}\"" },
+                { "failed: ${it.message}" },
+            )
+        }
     }
 
     private fun toggleHandsFree(on: Boolean) {

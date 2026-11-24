@@ -51,7 +51,8 @@ data class Turn(
 class Router(
     val registry: SkillRegistry,
     private val selector: ToolSelector? = null,
-    private val fallbackSkillId: String? = null,
+    /** Mutable: the app enables the pawn-server fallback only once the server is configured. */
+    var fallbackSkillId: String? = null,
 ) {
     var floorHolder: String? = null
         private set

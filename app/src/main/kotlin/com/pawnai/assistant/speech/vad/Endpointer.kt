@@ -6,9 +6,9 @@ package com.pawnai.assistant.speech.vad
  */
 class Endpointer(
     private val startMs: Int = 120,
-    private val endSilenceMs: Int = 700,
-    private val maxUtteranceMs: Int = 12_000,
-    private val threshold: Float = 0.5f,
+    private val endSilenceMs: Int = 900,
+    private val maxUtteranceMs: Int = 15_000,
+    private val threshold: Float = 0.4f,
 ) {
     enum class Event { NONE, SPEECH_START, SPEECH_END, MAX_LENGTH }
 

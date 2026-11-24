@@ -68,7 +68,8 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
         job = scope.launch(audioDispatcher) { run(lang) }
     }
 
-    fun stop() {
+    fun stop(reason: String = "stop()") {
+        Log.i(TAG, "session stop requested: $reason")
         tts.stop()
         job?.cancel()
     }
@@ -82,8 +83,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
             val near = e.values[0] < (proximity?.maximumRange ?: 5f)
             // Ignore the first reading (phone may already be face down / in a pocket at start).
             if (near && System.currentTimeMillis() - proximityArmedAt > 800) {
-                Log.i(TAG, "proximity wave → stop")
-                stop()
+                stop("proximity wave")
             }
         }
         override fun onAccuracyChanged(s: android.hardware.Sensor?, a: Int) {}
@@ -113,6 +113,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
                 }
                 val turn = try { brain.handle(heard.text, lang) } finally { cue.cancel() }
                 val thinkMs = (System.nanoTime() - t0) / 1_000_000
+                Log.i(TAG, "routed \"${heard.text}\" → ${turn.route} ${turn.invocation?.intentId ?: ""} in $thinkMs ms")
                 val spoken = speak(turn, lang)
                 brain.record(
                     TurnEntry(
@@ -151,6 +152,16 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
     private class Heard(val text: String, val endToTextMs: Long)
 
     /** Listen for one utterance. Null = nothing said before [noSpeechMs]. */
+    /**
+     * Listen for one utterance. Null = nothing said before [noSpeechMs].
+     *
+     * Hybrid endpointing (field test 2026-11-24: quiet or distant speech at −47…−52 dBFS gave Silero
+     * only 0.36–0.49 while the recognizer transcribed it fine):
+     * - speech has started when the VAD says so OR the recognizer has produced text;
+     * - it has ended when the VAD reports the end of speech, OR the recognizer's text has not changed
+     *   for [STABLE_TEXT_MS] while the VAD hears nothing;
+     * - text the recognizer produced is never discarded on a timeout.
+     */
     private suspend fun listen(lang: Lang, noSpeechMs: Long, followUp: Boolean, preroll: List<ShortArray>): Heard? {
         var attempts = 0
         while (attempts++ < 2) {
@@ -160,42 +171,55 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
             stt.begin(lang)
             val partialJob = scope.launch { stt.partial.collect { p -> (_state.value as? SessionState.Listening)?.let { _state.value = it.copy(partial = p) } } }
             preroll.forEach { stt.write(it) }
-            var started = preroll.isNotEmpty()
-            val deadline = System.currentTimeMillis() + noSpeechMs
+            var vadStarted = preroll.isNotEmpty()
+            val begin = System.currentTimeMillis()
+            val deadline = begin + noSpeechMs
+            var lastText = ""
+            var lastTextAt = 0L
             var secFrames = 0; var secMaxDb = -120.0; var secMaxP = 0f
+            suspend fun done(reason: String): Heard? {
+                val t0 = System.nanoTime()
+                val text = stt.finish()
+                Log.i(TAG, "end of speech ($reason) after ${System.currentTimeMillis() - begin} ms: \"$text\"")
+                return if (text.isNotBlank()) Heard(text, (System.nanoTime() - t0) / 1_000_000) else null
+            }
             try {
                 while (true) {
-                    val frame = withTimeoutOrNull(200) { capture.frames.receive() }
-                    if (frame == null) {
-                        if (!started && System.currentTimeMillis() > deadline) return null
-                        continue
-                    }
+                    val now = System.currentTimeMillis()
+                    val text = stt.partial.value
+                    if (text != lastText) { lastText = text; lastTextAt = now }
+                    val started = vadStarted || text.isNotBlank()
+                    if (started && !vadStarted) (_state.value as? SessionState.Listening)?.takeIf { !it.hearing }?.let { _state.value = it.copy(hearing = true) }
+                    // Recognizer-driven end: text stable and the VAD hears nothing.
+                    if (text.isNotBlank() && !endpointer.inSpeech && now - lastTextAt > STABLE_TEXT_MS) return done("stable text")
+                    if (now - begin > MAX_LISTEN_MS) return if (started) done("max length") else null
+                    if (!started && now > deadline) return null
+
+                    val frame = withTimeoutOrNull(200) { capture.frames.receive() } ?: continue
                     stt.write(frame)
                     debugPcm?.write(frame)
                     val p = vad.prob(frame)
                     secMaxP = maxOf(secMaxP, p); secMaxDb = maxOf(secMaxDb, dbfs(frame))
                     if (++secFrames == 25) {
-                        Log.d(TAG, "listen: max %.1f dBFS, max speech prob %.2f, started=$started".format(secMaxDb, secMaxP))
+                        Log.d(TAG, "listen: max %.1f dBFS, max speech prob %.2f, vad=$vadStarted, text=\"$text\"".format(secMaxDb, secMaxP))
                         secFrames = 0; secMaxDb = -120.0; secMaxP = 0f
                     }
                     when (endpointer.push(p)) {
                         Endpointer.Event.SPEECH_START -> {
-                            started = true
+                            vadStarted = true
                             (_state.value as? SessionState.Listening)?.let { _state.value = it.copy(hearing = true) }
                         }
-                        Endpointer.Event.SPEECH_END, Endpointer.Event.MAX_LENGTH -> {
-                            val t0 = System.nanoTime()
-                            val text = stt.finish()
-                            if (text.isNotBlank()) return Heard(text, (System.nanoTime() - t0) / 1_000_000)
-                            break // noise: try once more
+                        Endpointer.Event.SPEECH_END -> {
+                            // A pause mid-sentence: only end if the recognizer agrees nothing new is coming.
+                            if (stt.partial.value.isNotBlank()) return done("vad end")
                         }
-                        Endpointer.Event.NONE -> if (!started && System.currentTimeMillis() > deadline) return null
+                        Endpointer.Event.MAX_LENGTH -> return done("vad max length")
+                        Endpointer.Event.NONE -> {}
                     }
                 }
             } finally {
                 partialJob.cancel()
             }
-            stt.cancel()
         }
         return null
     }
@@ -276,5 +300,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
         const val BARGE_IN_FRAMES = 4 // 160 ms of speech
         const val PREROLL_FRAMES = 15 // 600 ms
         const val THINKING_CUE_MS = 700L
+        const val STABLE_TEXT_MS = 1100L
+        const val MAX_LISTEN_MS = 20_000L
     }
 }

@@ -164,7 +164,7 @@ class MainActivity : ComponentActivity() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             askMic.launch(Manifest.permission.RECORD_AUDIO); return
         }
-        if (app.session.running) com.pawnai.assistant.session.AssistantService.stop(this)
+        if (app.session.running) com.pawnai.assistant.session.AssistantService.stop(this, "console ring tap")
         else com.pawnai.assistant.session.AssistantService.start(this, lang)
     }
 

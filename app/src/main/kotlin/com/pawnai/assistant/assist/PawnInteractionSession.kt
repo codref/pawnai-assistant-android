@@ -61,7 +61,7 @@ class PawnInteractionSession(context: Context) : VoiceInteractionSession(context
                         state = state,
                         turns = turns.filter { it.voice && it.atMillis >= startedAt },
                         onDismiss = { hide() },
-                        onRing = { if (app.session.running) AssistantService.stop(context) else startVoice() },
+                        onRing = { if (app.session.running) AssistantService.stop(context, "overlay ring tap") else startVoice() },
                     )
                 }
             }
@@ -87,7 +87,7 @@ class PawnInteractionSession(context: Context) : VoiceInteractionSession(context
     }
 
     override fun onHide() {
-        if (app.session.running) AssistantService.stop(context)
+        if (app.session.running) AssistantService.stop(context, "overlay hidden")
         lifecycleRegistry.currentState = Lifecycle.State.CREATED
         super.onHide()
     }

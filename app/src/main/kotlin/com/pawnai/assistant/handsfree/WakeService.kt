@@ -55,7 +55,7 @@ class WakeService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP_SESSION) { app.session.stop(); return START_NOT_STICKY }
+        if (intent?.action == ACTION_STOP_SESSION) { app.session.stop("notification: stop talking"); return START_NOT_STICKY }
         if (intent?.action == ACTION_STOP) {
             stopCapture()
             stopForeground(STOP_FOREGROUND_REMOVE)

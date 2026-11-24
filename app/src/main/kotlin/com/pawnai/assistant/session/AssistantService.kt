@@ -28,7 +28,7 @@ class AssistantService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val session = (application as PawnApp).session
-        if (intent?.action == ACTION_STOP) { session.stop(); return START_NOT_STICKY }
+        if (intent?.action == ACTION_STOP) { session.stop(intent.getStringExtra("reason") ?: "service stop"); return START_NOT_STICKY }
         startForeground(1, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         if (!session.running) {
             session.start(Lang.of(intent?.getStringExtra(EXTRA_LANG) ?: "it"))
@@ -68,7 +68,7 @@ class AssistantService : Service() {
         fun start(context: Context, lang: Lang) =
             context.startForegroundService(Intent(context, AssistantService::class.java).putExtra(EXTRA_LANG, lang.code))
 
-        fun stop(context: Context) =
-            context.startService(Intent(context, AssistantService::class.java).setAction(ACTION_STOP))
+        fun stop(context: Context, reason: String = "service stop") =
+            context.startService(Intent(context, AssistantService::class.java).setAction(ACTION_STOP).putExtra("reason", reason))
     }
 }

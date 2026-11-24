@@ -35,7 +35,29 @@ Probes live in `app/src/main/kotlin/com/pawnai/assistant/spike/`. Run them from 
   running in the background needs a foreground service and the MIUI exemptions (Autostart, battery
   "No restrictions").
 
+## Wake word ("hey pawn", openWakeWord on onnxruntime-android)
+- **The Kotlin port matches the Python reference** on 30 Linux clips (12 positives, 18 ambient, keyboard
+  and TTS negatives). The per-chunk traces are identical to within ±0.002.
+- **Cost per 80 ms chunk:** 18 ms with XNNPACK with the screen on; 44 ms on the little cores with the
+  screen off (about 55% of one core). The embedding model is about 75% of the time. NNAPI (MediaTek APU)
+  did not help.
+- **The gate makes always-on affordable.** It runs a loudness pre-check, then Silero VAD, then the wake
+  model, replaying 320 ms of audio when it opens. In a quiet room, process CPU drops from 36 s/min (FULL)
+  to 2 s/min (GATED).
+- **Battery drain per hour:** pending. Run `scripts/battery-report.sh` after the 60-minute unplugged run.
+
+## On-device LLM (LiteRT-LM 0.20.0)
+- The runtime is LiteRT-LM `com.google.ai.edge.litertlm:litertlm-android:0.20.0`. It needs Kotlin 2.4
+  (the project is now on 2.4.21).
+- **Candidates** (ungated, with a tool-calling template, Italian-capable):
+  - Qwen3-0.6B `dynamic_wi4b32` (343 MB)
+  - Qwen3.5-0.8B `mixed48_h1024` (487 MB)
+
+  Gemma 3 1B is gated on Hugging Face, and Gemma 4 E2B (2.3–2.6 GB) is too heavy for this phone.
+- **The probe** (`spike/LlmProbe.kt`) passes the SDK-generated tool schemas as tools, with thinking and
+  automatic tool calling off. It validates each call with `ToolSchemas.decode`. It runs 7 paraphrases the
+  fast path misses, plus one free-text answer, on both CPU and GPU.
+- **Results:** pending. Run `scripts/llm-probe.sh`.
+
 ## Still to measure
-- Wake-word CPU and battery drain per hour in a foreground service.
-- On-device LLM latency (Gemma 1B / Qwen 0.5B) on the Dimensity 920.
 - Headphones mode: microphone quality over Bluetooth (SCO vs LE Audio).

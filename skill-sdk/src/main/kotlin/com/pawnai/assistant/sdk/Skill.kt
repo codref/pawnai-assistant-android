@@ -54,6 +54,8 @@ data class SkillResult(
     val speech: Speech? = null,
     val card: Card? = null,
     val floor: Floor = Floor.Keep,
+    /** Close the voice session after speaking (no follow-up window). */
+    val endSession: Boolean = false,
 ) {
     companion object {
         fun say(text: String, card: Card? = null) = SkillResult(Speech.Text(text), card)
@@ -75,6 +77,13 @@ class Services(private val map: Map<KClass<*>, Any> = emptyMap()) {
 /** System timer (the app hands it to the Clock app so it survives reboots and Doze). */
 interface TimerService {
     suspend fun startTimer(seconds: Int, label: String): Boolean
+}
+
+/** Hands-free ("hey pawn") switch. Turning it on can fail when the app is not in the foreground. */
+interface HandsFreeControl {
+    fun isOn(): Boolean
+    /** Returns false if the change could not be applied now. */
+    fun set(on: Boolean): Boolean
 }
 
 interface SkillContext {

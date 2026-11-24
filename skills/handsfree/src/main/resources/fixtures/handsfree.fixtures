@@ -1,0 +1,14 @@
+it | disattiva le mani libere | handsfree.off
+it | spegni la modalità mani libere | handsfree.off
+it | smetti di ascoltarmi | handsfree.off
+it | basta ascoltare | handsfree.off
+it | togli l'ascolto continuo | handsfree.off
+it | attiva le mani libere | handsfree.on
+it | riattiva la modalità hands-free | handsfree.on
+it | ascoltami sempre | handsfree.on
+it | basta | core.cancel   # plain "stop" stays a cancel, never turns hands-free off
+en | turn off hands-free | handsfree.off
+en | stop listening | handsfree.off
+en | disable the wake word | handsfree.off
+en | turn on hands free mode | handsfree.on
+en | stop | core.cancel

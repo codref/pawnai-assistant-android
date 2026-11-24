@@ -73,7 +73,24 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
         job?.cancel()
     }
 
+    /** Wave a hand over the top of the phone (proximity sensor) to stop the session at once. */
+    private val sensors = app.getSystemService(android.hardware.SensorManager::class.java)
+    private val proximity = sensors.getDefaultSensor(android.hardware.Sensor.TYPE_PROXIMITY)
+    private var proximityArmedAt = 0L
+    private val wave = object : android.hardware.SensorEventListener {
+        override fun onSensorChanged(e: android.hardware.SensorEvent) {
+            val near = e.values[0] < (proximity?.maximumRange ?: 5f)
+            // Ignore the first reading (phone may already be face down / in a pocket at start).
+            if (near && System.currentTimeMillis() - proximityArmedAt > 800) {
+                Log.i(TAG, "proximity wave → stop")
+                stop()
+            }
+        }
+        override fun onAccuracyChanged(s: android.hardware.Sensor?, a: Int) {}
+    }
+
     private suspend fun run(lang: Lang) {
+        proximity?.let { proximityArmedAt = System.currentTimeMillis(); sensors.registerListener(wave, it, android.hardware.SensorManager.SENSOR_DELAY_NORMAL) }
         route.enter()
         debugPcm = java.io.ByteArrayOutputStream()
         capture.start()
@@ -104,7 +121,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
                     ),
                 )
                 Log.i(TAG, "turn: \"${heard.text}\" stt ${heard.endToTextMs} ms, brain $thinkMs ms, ${turn.route}")
-                if (turn.invocation?.intentId == BuiltinIntents.CANCEL) break
+                if (turn.invocation?.intentId == BuiltinIntents.CANCEL || turn.result.endSession) break
                 if (spoken.bargeIn != null) {
                     preroll = spoken.bargeIn
                     noSpeechMs = FOLLOW_UP_MS
@@ -119,6 +136,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
             brain.floorTimedOut()
         } finally {
             withContext(kotlinx.coroutines.NonCancellable) {
+                sensors.unregisterListener(wave)
                 stt.cancel()
                 tts.stop()
                 capture.stop()
@@ -213,7 +231,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
             recent.addLast(frame); if (recent.size > PREROLL_FRAMES) recent.removeFirst()
             // AEC removes our voice, so sustained speech here is the user. Ignore the first 200 ms
             // while the canceller converges on the new playback.
-            run = if (vad.prob(frame) >= 0.6f && frames > 5) run + 1 else 0
+            run = if (vad.prob(frame) >= 0.5f && frames > 5) run + 1 else 0
             if (run >= BARGE_IN_FRAMES) {
                 producer.cancel()
                 tts.stop()
@@ -255,7 +273,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
         private const val TAG = "PawnSession"
         const val FIRST_TURN_MS = 7000L
         const val FOLLOW_UP_MS = 4500L
-        const val BARGE_IN_FRAMES = 5 // 200 ms of speech
+        const val BARGE_IN_FRAMES = 4 // 160 ms of speech
         const val PREROLL_FRAMES = 15 // 600 ms
         const val THINKING_CUE_MS = 700L
     }

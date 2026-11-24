@@ -40,6 +40,7 @@ dependencies {
     implementation(project(":skills:core"))
     implementation(project(":skills:clock"))
     implementation(project(":skills:timer"))
+    implementation(project(":skills:handsfree"))
 
     implementation(libs.coroutines.android)
     implementation(libs.onnxruntime.android)

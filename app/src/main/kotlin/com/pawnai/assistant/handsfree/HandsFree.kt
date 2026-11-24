@@ -11,9 +11,12 @@ object HandsFree {
     fun enabled(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY, false)
 
     fun set(context: Context, on: Boolean) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY, on).apply()
+        remember(context, on)
         if (on) start(context) else stop(context)
     }
+
+    fun remember(context: Context, on: Boolean) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY, on).apply()
 
     /**
      * Must be called while the app is visible: Android only lets a microphone foreground service

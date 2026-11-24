@@ -46,8 +46,8 @@ class RouterTest {
 
     @Test fun allFixturesTogetherHaveNoCrossSkillConflicts() =
         Fixtures.assertFastPath(
-            listOf(CoreSkill(), ClockSkill(), TimerSkill()),
-            listOf("core", "clock", "timer").flatMap { Fixtures.resource("fixtures/$it.fixtures") },
+            listOf(CoreSkill(), ClockSkill(), TimerSkill(), com.pawnai.assistant.skills.handsfree.HandsFreeSkill()),
+            listOf("core", "clock", "timer", "handsfree").flatMap { Fixtures.resource("fixtures/$it.fixtures") },
         )
 
     @Test fun fastPathRoutes() = runTest {

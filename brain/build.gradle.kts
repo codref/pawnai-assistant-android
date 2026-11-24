@@ -8,4 +8,5 @@ dependencies {
     testImplementation(project(":skills:core"))
     testImplementation(project(":skills:clock"))
     testImplementation(project(":skills:timer"))
+    testImplementation(project(":skills:handsfree"))
 }

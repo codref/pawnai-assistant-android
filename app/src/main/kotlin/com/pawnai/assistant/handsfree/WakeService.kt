@@ -55,6 +55,7 @@ class WakeService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP_SESSION) { app.session.stop(); return START_NOT_STICKY }
         if (intent?.action == ACTION_STOP) {
             stopCapture()
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -67,7 +68,12 @@ class WakeService : Service() {
             // Pause wake listening whenever a session (from any trigger) owns the microphone.
             scope.launch {
                 app.session.state.map { it == SessionState.Idle }.distinctUntilChanged().collectLatest { idle ->
-                    if (idle) startCapture() else stopCapture()
+                    when {
+                        !idle -> stopCapture()
+                        // Turned off by voice during the session: leave now that the mic is free.
+                        !HandsFree.enabled(this@WakeService) -> { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() }
+                        else -> startCapture()
+                    }
                 }
             }
         }
@@ -135,12 +141,14 @@ class WakeService : Service() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Hands-free", NotificationManager.IMPORTANCE_LOW))
         val stop = PendingIntent.getService(this, 3, Intent(this, WakeService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
+        val hush = PendingIntent.getService(this, 5, Intent(this, WakeService::class.java).setAction(ACTION_STOP_SESSION), PendingIntent.FLAG_IMMUTABLE)
         val open = PendingIntent.getActivity(this, 4, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle("Pawn hands-free")
             .setContentText("Say \"hey pawn\"")
             .setContentIntent(open)
+            .addAction(Notification.Action.Builder(null, "Stop talking", hush).build())
             .addAction(Notification.Action.Builder(null, "Turn off", stop).build())
             .setOngoing(true)
             .build()
@@ -159,6 +167,7 @@ class WakeService : Service() {
         private const val CHANNEL = "handsfree"
         private const val NOTIFICATION_ID = 7
         const val ACTION_STOP = "com.pawnai.assistant.handsfree.STOP"
+        const val ACTION_STOP_SESSION = "com.pawnai.assistant.handsfree.STOP_SESSION"
         @Volatile var running = false
             private set
     }

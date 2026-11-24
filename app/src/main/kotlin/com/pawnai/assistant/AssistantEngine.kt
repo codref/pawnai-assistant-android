@@ -40,8 +40,11 @@ data class TurnEntry(
  */
 class AssistantBrain(context: Context) {
     private val app = context.applicationContext
-    private val services = Services.of(TimerService::class to AndroidTimerService(app))
-    val registry = SkillRegistry(listOf(CoreSkill(), ClockSkill(), TimerSkill()))
+    private val services = Services.of(
+        TimerService::class to AndroidTimerService(app),
+        com.pawnai.assistant.sdk.HandsFreeControl::class to com.pawnai.assistant.handsfree.AndroidHandsFreeControl(app),
+    )
+    val registry = SkillRegistry(listOf(CoreSkill(), ClockSkill(), TimerSkill(), com.pawnai.assistant.skills.handsfree.HandsFreeSkill()))
     val llm: GemmaToolSelector? = GemmaToolSelector.modelFile(app).takeIf { it.exists() }
         ?.let { GemmaToolSelector(app, it, registry) }
     private val router = Router(registry, llm)

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:sessionService="com.pawnai.assistant.assist.PawnSessionService"
+    android:recognitionService="com.pawnai.assistant.assist.PawnRecognitionService"
+    android:settingsActivity="com.pawnai.assistant.MainActivity"
+    android:supportsAssist="true"
+    android:supportsLaunchVoiceAssistFromKeyguard="true" />

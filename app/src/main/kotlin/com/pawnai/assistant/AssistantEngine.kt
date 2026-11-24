@@ -31,6 +31,7 @@ data class TurnEntry(
     val card: Card?,
     val millis: Long,
     val voice: Boolean = false,
+    val atMillis: Long = System.currentTimeMillis(),
 )
 
 /**

@@ -38,6 +38,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var console: ConsoleController
     private var probeRunning by mutableStateOf(false)
     private var tab by mutableIntStateOf(0)
+    private var isAssistant by mutableStateOf(false)
 
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
@@ -66,6 +67,8 @@ class MainActivity : ComponentActivity() {
                             ConsoleScreen(
                                 turns, session,
                                 when (llmReady) { null -> null; true -> "gemma ready"; false -> "gemma idle" },
+                                isAssistant = isAssistant,
+                                onSetAssistant = ::openAssistantSettings,
                                 onMic = { lang -> toggleSession(lang) },
                             ) { text, lang -> lifecycleScope.launch { console.submit(text, lang) } }
                         }
@@ -79,6 +82,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        isAssistant = getSystemService(android.app.role.RoleManager::class.java)
+            .isRoleHeld(android.app.role.RoleManager.ROLE_ASSISTANT)
         // Warm Gemma while the user is looking at the app, so the first LLM turn is not a cold start.
         app.brain.llm?.prewarm()
     }
@@ -128,6 +133,15 @@ class MainActivity : ComponentActivity() {
                 probeRunning = false
             }
         }
+    }
+
+    /** The assistant role cannot be requested with a dialog: send the user to the default-apps screen. */
+    private fun openAssistantSettings() {
+        val intents = listOf(
+            Intent(android.provider.Settings.ACTION_VOICE_INPUT_SETTINGS),
+            Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS),
+        )
+        intents.firstOrNull { it.resolveActivity(packageManager) != null }?.let { startActivity(it) }
     }
 
     private fun toggleSession(lang: com.pawnai.assistant.sdk.Lang) {

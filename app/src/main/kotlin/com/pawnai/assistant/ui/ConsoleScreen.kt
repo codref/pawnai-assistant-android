@@ -57,6 +57,8 @@ fun ConsoleScreen(
     turns: List<TurnEntry>,
     session: SessionState,
     llm: String?,
+    isAssistant: Boolean,
+    onSetAssistant: () -> Unit,
     onMic: (Lang) -> Unit,
     onSubmit: (String, Lang) -> Unit,
 ) {
@@ -78,12 +80,8 @@ fun ConsoleScreen(
             Column {
                 Text("PAWN", color = Pawn.Cyan, fontFamily = FontFamily.Monospace, fontSize = 22.sp, letterSpacing = 6.sp)
                 Text(
-                    when (session) {
-                        SessionState.Idle -> "tap the ring to talk · ${turns.size} turns" + (llm?.let { " · $it" } ?: "")
-                        is SessionState.Listening -> (if (session.followUp) "follow-up · " else "") + if (session.hearing) "hearing…" else "listening…"
-                        is SessionState.Thinking -> "thinking…"
-                        is SessionState.Speaking -> "speaking · talk to interrupt"
-                    },
+                    if (session == SessionState.Idle) "tap the ring to talk · ${turns.size} turns" + (llm?.let { " · $it" } ?: "")
+                    else statusLine(session),
                     color = Pawn.Muted, fontFamily = FontFamily.Monospace, fontSize = 12.sp,
                 )
                 val live = when (session) {
@@ -92,6 +90,11 @@ fun ConsoleScreen(
                     else -> ""
                 }
                 if (live.isNotEmpty()) Text("› $live", color = Pawn.Text, fontSize = 14.sp)
+            }
+        }
+        if (!isAssistant) {
+            TextButton(onClick = onSetAssistant) {
+                Text("Set Pawn as the phone's assistant (long-press home / power) ›", color = Pawn.Amber, fontSize = 13.sp)
             }
         }
         Spacer(Modifier.height(16.dp))
@@ -119,7 +122,7 @@ fun ConsoleScreen(
 }
 
 @Composable
-private fun TurnCard(t: TurnEntry) {
+fun TurnCard(t: TurnEntry) {
     Column(
         Modifier.fillMaxWidth()
             .background(Pawn.Panel, CutCornerShape(topEnd = 12.dp))
@@ -140,23 +143,3 @@ private fun TurnCard(t: TurnEntry) {
     }
 }
 
-/** Placeholder presence: a breathing ring coloured by session state (HUD palette). Full presence.js port later. */
-@Composable
-private fun Presence(modifier: Modifier, session: SessionState) {
-    val (color, period) = when (session) {
-        SessionState.Idle -> Pawn.Cyan to 1800
-        is SessionState.Listening -> (if (session.hearing) Pawn.Amber else Pawn.Cyan) to 500
-        is SessionState.Thinking -> Pawn.Think to 350
-        is SessionState.Speaking -> Pawn.Speak to 600
-    }
-    val t = rememberInfiniteTransition(label = "presence")
-    val pulse by t.animateFloat(0.7f, 1f, infiniteRepeatable(tween(period, easing = LinearEasing), RepeatMode.Reverse), label = "pulse")
-    Box(modifier, contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            val r = size.minDimension / 2
-            drawCircle(Pawn.CyanDim, radius = r, style = Stroke(2f))
-            drawCircle(color, radius = r * pulse * 0.8f, style = Stroke(4f))
-            drawCircle(color.copy(alpha = 0.25f), radius = r * pulse * 0.45f, center = Offset(size.width / 2, size.height / 2))
-        }
-    }
-}

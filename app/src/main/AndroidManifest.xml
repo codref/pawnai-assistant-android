@@ -75,6 +75,10 @@
             </intent-filter>
         </service>
         <service
+            android:name=".handsfree.WakeService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+        <service
             android:name=".tile.PawnTileService"
             android:exported="true"
             android:icon="@android:drawable/ic_btn_speak_now"

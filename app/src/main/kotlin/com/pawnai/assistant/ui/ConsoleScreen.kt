@@ -58,6 +58,8 @@ fun ConsoleScreen(
     session: SessionState,
     llm: String?,
     isAssistant: Boolean,
+    handsFree: Boolean,
+    onHandsFree: (Boolean) -> Unit,
     onSetAssistant: () -> Unit,
     onMic: (Lang) -> Unit,
     onSubmit: (String, Lang) -> Unit,
@@ -91,6 +93,13 @@ fun ConsoleScreen(
                 }
                 if (live.isNotEmpty()) Text("› $live", color = Pawn.Text, fontSize = 14.sp)
             }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            FilterChip(
+                selected = handsFree,
+                onClick = { onHandsFree(!handsFree) },
+                label = { Text(if (handsFree) "hands-free: say \"hey pawn\"" else "hands-free off") },
+            )
         }
         if (!isAssistant) {
             TextButton(onClick = onSetAssistant) {

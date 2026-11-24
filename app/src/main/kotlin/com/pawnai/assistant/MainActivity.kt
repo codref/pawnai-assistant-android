@@ -39,6 +39,7 @@ class MainActivity : ComponentActivity() {
     private var probeRunning by mutableStateOf(false)
     private var tab by mutableIntStateOf(0)
     private var isAssistant by mutableStateOf(false)
+    private var handsFree by mutableStateOf(false)
 
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
@@ -68,6 +69,8 @@ class MainActivity : ComponentActivity() {
                                 turns, session,
                                 when (llmReady) { null -> null; true -> "gemma ready"; false -> "gemma idle" },
                                 isAssistant = isAssistant,
+                                handsFree = handsFree,
+                                onHandsFree = ::toggleHandsFree,
                                 onSetAssistant = ::openAssistantSettings,
                                 onMic = { lang -> toggleSession(lang) },
                             ) { text, lang -> lifecycleScope.launch { console.submit(text, lang) } }
@@ -84,6 +87,11 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         isAssistant = getSystemService(android.app.role.RoleManager::class.java)
             .isRoleHeld(android.app.role.RoleManager.ROLE_ASSISTANT)
+        handsFree = com.pawnai.assistant.handsfree.HandsFree.enabled(this)
+        // A mic foreground service can only (re)start from the foreground: do it whenever the app is opened.
+        if (handsFree && !com.pawnai.assistant.handsfree.WakeService.running &&
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        ) com.pawnai.assistant.handsfree.HandsFree.start(this)
         // Warm Gemma while the user is looking at the app, so the first LLM turn is not a cold start.
         app.brain.llm?.prewarm()
     }
@@ -142,6 +150,14 @@ class MainActivity : ComponentActivity() {
             Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS),
         )
         intents.firstOrNull { it.resolveActivity(packageManager) != null }?.let { startActivity(it) }
+    }
+
+    private fun toggleHandsFree(on: Boolean) {
+        if (on && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            askMic.launch(Manifest.permission.RECORD_AUDIO); return
+        }
+        com.pawnai.assistant.handsfree.HandsFree.set(this, on)
+        handsFree = on
     }
 
     private fun toggleSession(lang: com.pawnai.assistant.sdk.Lang) {

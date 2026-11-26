@@ -81,7 +81,9 @@ class PawnInteractionSession(context: Context) : VoiceInteractionSession(context
         // Close the overlay a moment after the voice session ends (silence, "stop", follow-up timeout).
         lifecycleScope.launch {
             app.session.state.drop(1).first { it == SessionState.Idle }
-            kotlinx.coroutines.delay(1500)
+            // Details on screen (a card on the last turn): leave time to read them; tap outside to close sooner.
+            val hasDetails = app.brain.turns.value.lastOrNull()?.card is com.pawnai.assistant.sdk.Card.Message
+            kotlinx.coroutines.delay(if (hasDetails) 30_000 else 1500)
             if (!app.session.running) hide()
         }
     }

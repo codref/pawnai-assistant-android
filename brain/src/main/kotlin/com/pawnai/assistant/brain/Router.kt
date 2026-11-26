@@ -27,7 +27,7 @@ fun interface ToolSelector {
 }
 
 /** How a turn was resolved: useful for the HUD, logs and latency metrics. */
-enum class Route { FLOOR_INTENT, FLOOR_CONVERSE, FAST_PATH, FUZZY, TOOL_CALL, LLM_REPLY, FALLBACK, UNKNOWN, EMPTY }
+enum class Route { FLOOR_INTENT, FLOOR_LOCAL, FLOOR_CONVERSE, FAST_PATH, FUZZY, TOOL_CALL, LLM_REPLY, FALLBACK, UNKNOWN, EMPTY }
 
 data class Turn(
     val route: Route,
@@ -38,8 +38,9 @@ data class Turn(
 
 /**
  * Turn routing, in order:
- * 1. a skill holding the floor (conversation mode) gets its own intents, then [Skill.converse];
- *    a generic "stop" always works and releases the floor;
+ * 1. a skill holding the floor (conversation mode) gets its own intents; then an exact (non-fuzzy)
+ *    command for another skill runs locally without dropping the floor ("che ore sono" mid-chat);
+ *    everything else is [Skill.converse]. A generic "stop" always works and releases the floor;
  * 2. the deterministic fast path over every skill;
  * 3. the [ToolSelector] (LLM), if configured: a tool call runs the skill;
  * 4. the fallback skill's [Skill.converse] (e.g. the pawn-server conversation);
@@ -72,6 +73,8 @@ class Router(
                 val own = holder.intents.map { it.id }.toSet() + BuiltinIntents.CANCEL
                 val m = registry.matcher.match(utterance, lang, only = own)
                 if (m != null && !m.fuzzy) return run(Route.FLOOR_INTENT, m.toInvocation(lang, utterance), ctx)
+                val local = registry.matcher.match(utterance, lang)?.takeIf { !it.fuzzy }
+                if (local != null) return run(Route.FLOOR_LOCAL, local.toInvocation(lang, utterance), ctx)
                 return apply(Route.FLOOR_CONVERSE, holder, null, holder.converse(utterance, ctx))
             }
         }
@@ -93,6 +96,11 @@ class Router(
 
         val msg = if (lang == Lang.IT) "Scusa, non ho capito." else "Sorry, I didn't get that."
         return Turn(Route.UNKNOWN, null, null, SkillResult.say(msg))
+    }
+
+    /** Hand the floor to [skillId] without a spoken trigger (e.g. a Headphones session opens a conversation). */
+    fun hold(skillId: String, listenMs: Long) {
+        if (registry.skill(skillId) != null) { floorHolder = skillId; floorListenMs = listenMs }
     }
 
     /** Called by the audio loop when nobody spoke during the follow-up window. */

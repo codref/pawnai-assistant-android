@@ -12,14 +12,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
-import androidx.compose.material3.Text
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
@@ -31,13 +27,20 @@ import com.pawnai.assistant.spike.SuspendingTts
 import com.pawnai.assistant.ui.ConsoleScreen
 import com.pawnai.assistant.ui.Pawn
 import com.pawnai.assistant.ui.PawnTheme
+import com.pawnai.assistant.ui.SessionStatusRow
+import com.pawnai.assistant.ui.settings.AudioSettingsScreen
+import com.pawnai.assistant.ui.settings.HandsFreeSettingsScreen
+import com.pawnai.assistant.ui.settings.Route
+import com.pawnai.assistant.ui.settings.ServerSettingsScreen
+import com.pawnai.assistant.ui.settings.SettingsHome
+import com.pawnai.assistant.ui.settings.SettingsScaffold
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as PawnApp
     private lateinit var console: ConsoleController
     private var probeRunning by mutableStateOf(false)
-    private var tab by mutableIntStateOf(0)
+    private var route by mutableStateOf(Route.CONSOLE)
     private var isAssistant by mutableStateOf(false)
     private var handsFree by mutableStateOf(false)
     private var serverStatus by mutableStateOf("")
@@ -56,39 +59,53 @@ class MainActivity : ComponentActivity() {
         setContent {
             PawnTheme {
                 Column(Modifier.fillMaxSize().background(Pawn.Void).safeDrawingPadding()) {
-                    TabRow(selectedTabIndex = tab, containerColor = Pawn.Void) {
-                        listOf("Console", "Server", "Voice", "Spike").forEachIndexed { i, t ->
-                            Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) })
-                        }
-                    }
-                    when (tab) {
-                        0 -> {
-                            val turns by app.brain.turns.collectAsState()
-                            val session by app.session.state.collectAsState()
-                            val llmReady = app.brain.llm?.ready?.collectAsState()?.value
-                            ConsoleScreen(
-                                turns, session,
-                                when (llmReady) { null -> null; true -> "gemma ready"; false -> "gemma idle" },
-                                isAssistant = isAssistant,
-                                handsFree = handsFree,
-                                onHandsFree = ::toggleHandsFree,
-                                onSetAssistant = ::openAssistantSettings,
-                                onMic = { lang -> toggleSession(lang) },
-                            ) { text, lang -> lifecycleScope.launch { console.submit(text, lang) } }
-                        }
-                        1 -> com.pawnai.assistant.ui.SettingsScreen(
-                            url = app.brain.server.url, hasToken = app.brain.server.hasToken, status = serverStatus,
-                            onSave = { u, t -> app.brain.server.save(u, t); serverStatus = "saved" },
-                            onTest = ::testServer,
-                        )
-                        2 -> com.pawnai.assistant.voice.VoiceSetupScreen(app)
-                        else -> SpikeScreen(probeRunning, ::runProbe)
-                    }
+                    BackHandler(enabled = route.parent != null) { route = route.parent ?: Route.CONSOLE }
+                    if (route == Route.CONSOLE) Console()
+                    else SettingsScaffold(route.title, onBack = { route = route.parent ?: Route.CONSOLE }) { SettingsPage(route) }
                 }
             }
         }
         handleIntent(intent)
     }
+
+    @androidx.compose.runtime.Composable
+    private fun Console() {
+        val turns by app.brain.turns.collectAsState()
+        val session by app.session.state.collectAsState()
+        val llmReady = app.brain.llm?.ready?.collectAsState()?.value
+        ConsoleScreen(
+            turns, session,
+            when (llmReady) { null -> null; true -> "gemma ready"; false -> "gemma idle" },
+            isAssistant = isAssistant,
+            onSetAssistant = ::openAssistantSettings,
+            onSettings = { route = Route.SETTINGS },
+            onMic = { lang -> toggleSession(lang) },
+            statusRow = {
+                SessionStatusRow(app, handsFree, onAudio = { route = Route.AUDIO }, onHandsFree = { route = Route.HANDS_FREE })
+            },
+        ) { text, lang -> lifecycleScope.launch { console.submit(text, lang) } }
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun SettingsPage(r: Route) {
+        when (r) {
+            Route.CONSOLE -> {}
+            Route.SETTINGS -> SettingsHome(app, handsFree, isAssistant, appVersion) { route = it }
+            Route.SERVER -> ServerSettingsScreen(
+                url = app.brain.server.url, hasToken = app.brain.server.hasToken, status = serverStatus,
+                onSave = { u, t -> app.brain.server.save(u, t); serverStatus = "saved" },
+                onTest = ::testServer,
+            )
+            Route.PHONE_BRIDGE -> com.pawnai.assistant.ui.settings.PhoneBridgeSettingsScreen(app)
+            Route.VOICE -> com.pawnai.assistant.voice.VoiceSetupScreen(app)
+            Route.AUDIO -> AudioSettingsScreen(app)
+            Route.HANDS_FREE -> HandsFreeSettingsScreen(handsFree, ::toggleHandsFree, isAssistant, ::openAssistantSettings)
+            Route.DIAGNOSTICS -> SpikeScreen(probeRunning, ::runProbe)
+        }
+    }
+
+    private val appVersion: String
+        get() = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty()
 
     override fun onResume() {
         super.onResume()
@@ -110,9 +127,9 @@ class MainActivity : ComponentActivity() {
 
     /** `adb shell am start -n com.pawnai.assistant/.MainActivity --es probe all` */
     private fun handleIntent(intent: Intent?) {
-        intent?.getStringExtra("probe")?.let { tab = 3; runProbe(it) }
-        // adb provisioning of the server URL (the token is typed in the Server tab)
-        intent?.getStringExtra("server_url")?.let { app.brain.server.save(it, null); tab = 1 }
+        intent?.getStringExtra("probe")?.let { route = Route.DIAGNOSTICS; runProbe(it) }
+        // adb provisioning of the server URL (the token is typed in Settings › Pawn server)
+        intent?.getStringExtra("server_url")?.let { app.brain.server.save(it, null); route = Route.SERVER }
         if (intent?.getBooleanExtra("talk", false) == true) toggleSession(com.pawnai.assistant.sdk.Lang.IT)
     }
 

@@ -1,0 +1,134 @@
+package com.pawnai.assistant.phonebridge
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.put
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+/** [code] is the HTTP status, or null when the server could not be reached at all. */
+class PhoneBridgeException(message: String, val code: Int? = null, cause: Throwable? = null) : IOException(message, cause) {
+    /** 401/403/404 on a device route: the server no longer knows this phone; register again. */
+    val deviceGone: Boolean get() = code == 401 || code == 403 || code == 404
+    /** Worth retrying later (network, 5xx, 429). */
+    val transient: Boolean get() = code == null || code == 429 || code >= 500
+}
+
+/**
+ * pawn-server `/v1/devices/` client. Registration uses the shared server token; every device route
+ * uses the device's own token, so one phone can be revoked alone. Plain HttpURLConnection, blocking:
+ * call from an IO dispatcher / worker thread. Same transport style as `PawnServerClient`.
+ */
+class PhoneBridgeClient(
+    private val baseUrl: () -> String,
+    private val timeoutMs: Int = 20_000,
+) {
+    constructor(baseUrl: String, timeoutMs: Int = 20_000) : this({ baseUrl }, timeoutMs)
+
+    val configured: Boolean get() = baseUrl().isNotBlank()
+
+    fun register(sharedToken: String, name: String): Registration {
+        val o = call("POST", "/v1/devices/register", sharedToken, buildJsonObject { put("name", name) })
+        val id = o.str("device_id") ?: throw PhoneBridgeException("register: no device_id")
+        val token = o.str("device_token") ?: throw PhoneBridgeException("register: no device_token")
+        return Registration(id, token)
+    }
+
+    /**
+     * Tells the server which categories it may store (it purges the ones turned off). [capabilities]
+     * (live tools this phone can run, e.g. "location_now") and [unifiedPushEndpoint] are left out when null.
+     */
+    fun update(
+        deviceId: String,
+        deviceToken: String,
+        enabled: Collection<EventKind>,
+        unifiedPushEndpoint: String? = null,
+        capabilities: Collection<String>? = null,
+    ) {
+        val body = buildJsonObject {
+            if (unifiedPushEndpoint != null) put("unifiedpush_endpoint", unifiedPushEndpoint)
+            if (capabilities != null) put("capabilities", JsonArray(capabilities.map { JsonPrimitive(it) }))
+            put("enabled_categories", JsonArray(enabled.map { JsonPrimitive(it.wire) }))
+        }
+        call("PUT", devicePath(deviceId), deviceToken, body)
+    }
+
+    fun sendEvents(deviceId: String, deviceToken: String, events: List<PhoneEvent>): IngestResult {
+        if (events.isEmpty()) return IngestResult(0, 0)
+        val o = call("POST", devicePath(deviceId) + "/events", deviceToken, buildJsonObject {
+            put("events", JsonArray(events.map { it.toJson() }))
+        })
+        return IngestResult(o.int("accepted"), o.int("duplicates"), o.int("rejected"))
+    }
+
+    /** Unexpired commands waiting for this phone; the server marks them delivered. */
+    fun pendingCommands(deviceId: String, deviceToken: String): List<DeviceCommand> {
+        val o = call("GET", devicePath(deviceId) + "/commands/pending", deviceToken, null)
+        return (o["commands"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.let(DeviceCommand::fromJson) }
+    }
+
+    /** Answers a command. False when the server already closed it (409: expired / answered). */
+    fun postResult(deviceId: String, deviceToken: String, commandId: String, result: CommandResult): Boolean = try {
+        call("POST", devicePath(deviceId) + "/commands/" + URLEncoder.encode(commandId, "UTF-8") + "/result", deviceToken, result.toJson())
+        true
+    } catch (e: PhoneBridgeException) {
+        if (e.code == 409) false else throw e
+    }
+
+    /** Forget this phone: the server drops the device and every event it sent. */
+    fun delete(deviceId: String, deviceToken: String) {
+        call("DELETE", devicePath(deviceId), deviceToken, null)
+    }
+
+    private fun devicePath(id: String) = "/v1/devices/" + URLEncoder.encode(id, "UTF-8")
+
+    private fun call(method: String, path: String, token: String, body: JsonObject?): JsonObject {
+        val conn = try {
+            (URL(baseUrl().trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
+                requestMethod = method
+                connectTimeout = 5000
+                readTimeout = timeoutMs
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("User-Agent", "pawn-assistant-android/0.1")
+                if (token.isNotBlank()) setRequestProperty("Authorization", "Bearer $token")
+                if (body != null) {
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    outputStream.use { it.write(body.toString().toByteArray()) }
+                }
+            }
+        } catch (e: IOException) {
+            throw PhoneBridgeException("unreachable: ${e.message}", cause = e)
+        }
+        try {
+            val code = try { conn.responseCode } catch (e: IOException) { throw PhoneBridgeException("unreachable: ${e.message}", cause = e) }
+            if (code !in 200..299) {
+                val detail = runCatching { conn.errorStream?.bufferedReader()?.use { it.readText() } }.getOrNull()
+                    ?.let { parse(it).str("detail") }
+                throw PhoneBridgeException("HTTP $code" + (detail?.let { ": $it" } ?: ""), code)
+            }
+            val text = conn.inputStream.bufferedReader().use { it.readText() }
+            return parse(text)
+        } catch (e: PhoneBridgeException) {
+            throw e
+        } catch (e: IOException) {
+            throw PhoneBridgeException("connection lost: ${e.message}", cause = e)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun parse(s: String): JsonObject =
+        runCatching { Json.parseToJsonElement(s) as? JsonObject }.getOrNull() ?: JsonObject(emptyMap())
+
+    private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.takeUnless { it is JsonNull }?.contentOrNull
+    private fun JsonObject.int(key: String): Int = (this[key] as? JsonPrimitive)?.intOrNull ?: 0
+}

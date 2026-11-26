@@ -39,8 +39,52 @@ class PawnSkillTest {
         override val token = "secret"
     }
 
+    private class FakeAccess : PawnAccess {
+        override var unlocked = false
+        var requests = 0
+        override fun requestUnlock() { requests++ }
+        override fun lock() { unlocked = false }
+    }
+    private val access = FakeAccess()
+
     private fun ctx(s: PawnServerSettings? = settings()) =
-        FakeSkillContext(services = if (s == null) Services() else Services.of(PawnServerSettings::class to s))
+        FakeSkillContext(services = if (s == null) Services() else Services.of(PawnServerSettings::class to s, PawnAccess::class to access))
+
+    private fun call(intent: String) = Invocation("pawn", intent, emptyMap(), Lang.IT, "", Invocation.Source.FAST_PATH)
+
+    @Test fun unlockAsksThePhoneThenTurnsGoOutAsFull() = runTest {
+        val skill = PawnSkill(newId = { "voice:u" })
+        val r = skill.handle(call("pawn.unlock"), ctx())
+        assertThat(access.requests).isEqualTo(1)
+        assertThat(skill.conversation).isEqualTo("voice:u") // unlocking opens the conversation
+        assertThat(r.floor).isEqualTo(Floor.Hold(PawnSkill.UNLOCK_WAIT_MS))
+
+        reply = sse("answer" to """{"content":"ok","controls":[]}""", "done" to "{}")
+        skill.converse("quali sessioni ho?", ctx())
+        assertThat(requests.last().second).contains("\"access\":\"chat\"") // not verified yet
+
+        access.unlocked = true // the user authenticated on the phone
+        skill.converse("quali sessioni ho?", ctx())
+        assertThat(requests.last().second).contains("\"access\":\"full\"")
+        assertThat((skill.handle(call("pawn.unlock"), ctx()).speech as Speech.Text).text).contains("già sbloccato")
+    }
+
+    @Test fun lockByVoiceByServerAndOnConversationEnd() = runTest {
+        val skill = PawnSkill()
+        access.unlocked = true
+        assertThat((skill.handle(call("pawn.lock"), ctx()).speech as Speech.Text).text).contains("bloccato")
+        assertThat(access.unlocked).isFalse()
+
+        access.unlocked = true
+        reply = sse("answer" to """{"content":"Bloccato.","controls":["lock"]}""", "done" to "{}")
+        skill.converse("blocca tutto per favore", ctx())
+        assertThat(access.unlocked).isFalse()
+
+        access.unlocked = true
+        skill.relockOnReset = { access.lock() }
+        skill.handle(call("pawn.end"), ctx())
+        assertThat(access.unlocked).isFalse()
+    }
 
     private fun sse(vararg events: Pair<String, String>) = events.joinToString("") { (e, d) -> "event: $e\ndata: $d\n\n" }
 
@@ -58,6 +102,19 @@ class PawnSkillTest {
         assertThat(r.floor).isInstanceOf(Floor.Hold::class.java)
         assertThat(requests.single().first).isEqualTo("Bearer secret")
         assertThat(requests.single().second).contains("\"conversation\":\"voice:test\"").contains("\"message\":\"come stai?\"")
+    }
+
+    @Test fun displayGoesToTheScreenAndToolTrailsAreNeverSpoken() = runTest {
+        val skill = PawnSkill()
+        reply = sse("answer" to """{"content":"Hai tre sessioni.","display":"- demo: 1h 02m","controls":[]}""", "done" to "{}")
+        val r = skill.converse("che sessioni ho?", ctx())
+        assertThat((r.speech as Speech.Text).text).isEqualTo("Hai tre sessioni.")
+        assertThat(r.card).isEqualTo(com.pawnai.assistant.sdk.Card.Message("Pawn", "- demo: 1h 02m"))
+
+        reply = sse("answer" to """{"content":"[tool] sessions_list → Found 3 session(s): demo segments: 540","controls":[]}""", "done" to "{}")
+        val trail = skill.converse("analizza l'ultima sessione", ctx())
+        assertThat((trail.speech as Speech.Text).text).doesNotContain("[tool]").contains("schermo")
+        assertThat((trail.card as com.pawnai.assistant.sdk.Card.Message).body).contains("sessions_list")
     }
 
     @Test fun serverCanEndTheConversation() = runTest {

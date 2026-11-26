@@ -86,6 +86,29 @@ interface HandsFreeControl {
     fun set(on: Boolean): Boolean
 }
 
+/**
+ * Phone-bridge sharing switches (what the phone pushes to pawn-server). Categories are the wire
+ * names: call, sms, notification, location, status.
+ */
+interface PhoneBridgeControl {
+    fun status(): PhoneShareStatus
+    /** Master switch. Returns false if it could not be turned on (phone not registered with the server). */
+    fun setEnabled(on: Boolean): Boolean
+    /** Returns false if [category] could not be turned on (permission missing, not registered, unknown). */
+    fun setCategory(category: String, on: Boolean): Boolean
+
+    companion object {
+        val CATEGORIES = listOf("call", "sms", "notification", "location", "status")
+    }
+}
+
+data class PhoneShareStatus(
+    val registered: Boolean,
+    val enabled: Boolean,
+    /** Categories switched on (they only flow while [enabled]). */
+    val categories: Set<String>,
+)
+
 interface SkillContext {
     val lang: Lang
     val clock: Clock

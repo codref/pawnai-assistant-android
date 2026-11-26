@@ -8,8 +8,24 @@ import kotlinx.coroutines.SupervisorJob
 
 class PawnApp : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val access by lazy { com.pawnai.assistant.access.PhoneAccess(this) }
     val brain by lazy { AssistantBrain(this) }
     val voiceSettings by lazy { com.pawnai.assistant.voice.VoiceSettings(this) }
     val voices by lazy { com.pawnai.assistant.voice.VoiceEngines(this, brain.server) }
+    val sessionPrefs by lazy { com.pawnai.assistant.audio.SessionPrefs(this) }
+    val audioRoutes by lazy { com.pawnai.assistant.audio.AudioRoutes(this) }
     val session by lazy { AssistantSession(this, brain, scope) }
+
+    // Phone bridge (push half): opt-in context for pawn-server. Its own ServerSettings instance so a
+    // background upload does not have to build the whole brain.
+    val bridgeSettings by lazy { com.pawnai.assistant.bridge.BridgeSettings(this) }
+    private val bridgeServer by lazy { com.pawnai.assistant.settings.ServerSettings(this) }
+    val bridgeClient by lazy { com.pawnai.assistant.phonebridge.PhoneBridgeClient({ bridgeServer.url }) }
+    val bridge by lazy { com.pawnai.assistant.bridge.PhoneBridge(this, bridgeSettings, bridgeClient, bridgeServer) }
+
+    override fun onCreate() {
+        super.onCreate()
+        // Collectors + periodic upload only when the user switched the bridge on (off by default).
+        if (bridgeSettings.current.enabled) bridge.onAppStart()
+    }
 }

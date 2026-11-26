@@ -8,3 +8,10 @@ it | chiedi a pawn che tempo farà domani | pawn.ask | question=che tempo fara d
 en | let's talk | pawn.start
 en | end the conversation | pawn.end
 en | ask pawn what's on my calendar | pawn.ask | question=what s on my calendar
+it | sblocca le sessioni | pawn.unlock
+it | sblocca pawn | pawn.unlock
+it | dammi l'accesso completo | pawn.unlock
+it | blocca le sessioni | pawn.lock
+it | richiudi l'accesso | pawn.lock
+en | unlock the sessions | pawn.unlock
+en | lock the sessions | pawn.lock

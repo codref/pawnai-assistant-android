@@ -1,5 +1,6 @@
 package com.pawnai.assistant.skills.pawn
 
+import com.pawnai.assistant.sdk.Card
 import com.pawnai.assistant.sdk.Floor
 import com.pawnai.assistant.sdk.Invocation
 import com.pawnai.assistant.sdk.Lang
@@ -20,7 +21,10 @@ import java.util.UUID
  * each answer (no wake word) until silence, "fine conversazione" or "stop". It is also the router's
  * fallback: anything no local skill or tool handles becomes a turn of the conversation.
  *
- * Access is "chat" only (no server-side tools); full access with a biometric unlock comes later.
+ * Access starts as "chat" (no server-side tools). "Sblocca le sessioni" asks the phone to verify the
+ * user (fingerprint, face or screen lock, see [PawnAccess]); while unlocked, turns go out as "full".
+ * Access locks again on "blocca le sessioni", when the server sends the lock control, when the
+ * conversation ends, or when the unlock expires.
  */
 class PawnSkill(
     private val clientFactory: (PawnServerSettings) -> PawnServerClient = { PawnServerClient(it.url, it.token) },
@@ -55,6 +59,24 @@ class PawnSkill(
             )
             phrases(Lang.EN, "(end|close|stop|finish) [the] (conversation|chat)", "we re done", "that s all", "goodbye", "bye")
         },
+        intent("pawn.unlock") {
+            description = "Unlock full access (sessions, notes, tools) of the pawn agent"
+            exposeToLlm = false
+            phrases(
+                Lang.IT, "sblocca [le|la|i|gli] [sessioni|sessione|accesso [completo]|strumenti|tutto]",
+                "(attiva|dammi|voglio) [l] accesso completo",
+            )
+            phrases(Lang.EN, "unlock [the] [sessions|session|full access|access|tools]", "(give me|enable) full access")
+        },
+        intent("pawn.lock") {
+            description = "Lock the pawn agent back to chat only"
+            exposeToLlm = false
+            phrases(
+                Lang.IT, "(blocca|richiudi|riblocca|revoca|togli) [le|la|i|gli|l] (sessioni|sessione|accesso [completo]|strumenti|pawn|tutto)",
+                "(blocca|richiudi) [l] accesso",
+            )
+            phrases(Lang.EN, "lock [the] (sessions|session|full access|access|tools|pawn)", "revoke [full] access")
+        },
         intent("pawn.ask") {
             description = "Ask the pawn agent a question (general knowledge, the user's notes and data)"
             slot("question", SlotType.FreeText(300), "The question, in the user's words")
@@ -62,6 +84,13 @@ class PawnSkill(
             phrases(Lang.EN, "ask pawn {question}")
         },
     )
+
+    /** Forget the current conversation: the next turn starts a new one on the server. */
+    fun reset() { conversation = null; failures = 0; relockOnReset?.invoke() }
+    /** Set by the app: closing the conversation also closes full access. */
+    var relockOnReset: (() -> Unit)? = null
+
+    private fun access(ctx: SkillContext) = ctx.services.get<PawnAccess>()
 
     private fun settings(ctx: SkillContext) = ctx.services.get<PawnServerSettings>()?.takeIf { it.configured }
 
@@ -75,11 +104,26 @@ class PawnSkill(
             }
             "pawn.end" -> {
                 val was = conversation != null
-                conversation = null
+                reset()
                 SkillResult(
                     Speech.Text(if (!was) (if (it) "Non stiamo parlando." else "We're not talking.") else if (it) "Ok, a dopo." else "Okay, talk later."),
                     floor = Floor.Release, endSession = was,
                 )
+            }
+            "pawn.unlock" -> {
+                if (settings(ctx) == null) return notConfigured(ctx)
+                val a = access(ctx) ?: return SkillResult.say(if (it) "Lo sblocco non è disponibile qui." else "Unlocking isn't available here.")
+                if (conversation == null) { conversation = newId(); failures = 0 } // unlocking implies talking
+                if (a.unlocked) return SkillResult(Speech.Text(if (it) "È già sbloccato." else "It's already unlocked."), floor = Floor.Hold(FOLLOW_UP_MS))
+                a.requestUnlock()
+                // Give the user time to reach the phone; the app announces the result.
+                SkillResult(Speech.Text(if (it) "Conferma sul telefono." else "Confirm on the phone."), floor = Floor.Hold(UNLOCK_WAIT_MS))
+            }
+            "pawn.lock" -> {
+                val a = access(ctx)
+                if (a == null || !a.unlocked) return SkillResult(Speech.Text(if (it) "È già bloccato." else "It's already locked."), floor = Floor.Keep)
+                a.lock()
+                SkillResult(Speech.Text(if (it) "Accesso completo bloccato." else "Full access locked."), floor = Floor.Keep)
             }
             "pawn.ask" -> converse(call.require("question"), ctx)
             else -> SkillResult.Silent
@@ -91,11 +135,12 @@ class PawnSkill(
         val it = ctx.lang == Lang.IT
         val conv = conversation ?: newId().also { conversation = it; failures = 0 }
         val answer = try {
-            withContext(Dispatchers.IO) { clientFactory(s).voice(conv, text, lang = ctx.lang.code) }
+            val level = if (access(ctx)?.unlocked == true) "full" else "chat"
+            withContext(Dispatchers.IO) { clientFactory(s).voice(conv, text, access = level, lang = ctx.lang.code) }
         } catch (e: PawnServerException) {
             failures++
             if (failures >= MAX_FAILURES) {
-                conversation = null
+                reset()
                 return SkillResult(
                     Speech.Text(if (it) "Pawn non risponde. Chiudo la conversazione." else "Pawn isn't answering. Closing the conversation."),
                     floor = Floor.Release, endSession = true,
@@ -107,18 +152,36 @@ class PawnSkill(
             )
         }
         failures = 0
+        if ("lock" in answer.controls) access(ctx)?.lock()
         val ends = "end" in answer.controls
-        if (ends) conversation = null
+        if (ends) { reset(); System.err.println("pawn: server ended the conversation (controls=${answer.controls})") }
+        val (speech, display) = voiceFirst(answer, it)
         return SkillResult(
-            Speech.Text(answer.text.ifBlank { if (it) "Non ho una risposta." else "I have no answer." }),
+            Speech.Text(speech),
+            card = display?.let { Card.Message("Pawn", it) },
             floor = if (ends) Floor.Release else Floor.Hold(FOLLOW_UP_MS),
             endSession = ends,
         )
     }
 
+    /**
+     * Voice comes first: speak only what is meant to be spoken, and send detail to the screen.
+     * An older server may still return the agent's `[tool] …` trail as the answer: never read that
+     * aloud; show it and say where it is.
+     */
+    private fun voiceFirst(a: VoiceAnswer, it: Boolean): Pair<String, String?> {
+        val text = a.text.trim()
+        if (text.startsWith("[tool]")) {
+            val shown = text.lines().joinToString("\n") { l -> l.removePrefix("[tool] ").let { x -> "- $x" } }
+            return (if (it) "Ho trovato dei risultati, ma non una risposta da leggere: li vedi sullo schermo."
+            else "I found results but no answer to read: they're on the screen.") to listOfNotNull(a.display, shown).joinToString("\n\n")
+        }
+        return text.ifBlank { if (it) "Non ho una risposta." else "I have no answer." } to a.display
+    }
+
     override suspend fun cancel(ctx: SkillContext): SkillResult? {
         if (conversation == null) return null
-        conversation = null
+        reset()
         return SkillResult.say(if (ctx.lang == Lang.IT) "Ok, chiudo la conversazione." else "Okay, closing the conversation.")
             .copy(floor = Floor.Release, endSession = true)
     }
@@ -130,5 +193,6 @@ class PawnSkill(
     companion object {
         const val FOLLOW_UP_MS = 8000L
         const val MAX_FAILURES = 3
+        const val UNLOCK_WAIT_MS = 30_000L
     }
 }

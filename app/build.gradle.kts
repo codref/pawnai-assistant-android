@@ -18,6 +18,14 @@ android {
     }
     androidResources { noCompress += "onnx" }
 
+    // sideload (main install path): call log + SMS straight from the content providers.
+    // play: Play-policy friendly; calls/SMS only as notifications through the notification listener.
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("sideload") { dimension = "distribution"; isDefault = true }
+        create("play") { dimension = "distribution" }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -45,7 +53,9 @@ dependencies {
     implementation(project(":skills:clock"))
     implementation(project(":skills:timer"))
     implementation(project(":skills:handsfree"))
+    implementation(project(":skills:phone"))
     implementation(project(":skills:pawn"))
+    implementation(project(":phone-bridge"))
 
     implementation(libs.coroutines.android)
     implementation(libs.onnxruntime.android)
@@ -53,6 +63,8 @@ dependencies {
     // sherpa-onnx (on-device Kokoro voice): fetched by scripts/fetch-voice.sh, not committed
     implementation(files("libs/sherpa-onnx-static-link-onnxruntime-1.13.8.aar"))
     implementation(libs.androidx.core.ktx)
+    implementation(libs.work.runtime)
+    implementation(libs.unifiedpush.connector)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime)
     implementation(libs.compose.ui)

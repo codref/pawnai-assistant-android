@@ -39,8 +39,11 @@ data class Spoke(val engine: EngineId?, val synthMs: Long, val audioMs: Long, va
 class VoiceOutput(
     private val engines: VoiceEngines,
     private val settings: VoiceSettings,
-    private val attributes: AudioAttributes,
+    attributes: AudioAttributes,
 ) {
+    /** Playback path; changing it takes effect from the next sentence. */
+    @Volatile var attributes: AudioAttributes = attributes
+        set(value) { if (value != field) { field = value; resetTrack = true } }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private class Item(val done: CompletableDeferred<Unit>, val audio: Deferred<Pair<Audio, Spoke>?>) {
         /** System.nanoTime() when its audio started playing, or null if it never did. */

@@ -45,12 +45,18 @@ class AssistantBrain(context: Context) {
         com.pawnai.assistant.skills.pawn.PawnServerSettings::class to server,
         TimerService::class to AndroidTimerService(app),
         com.pawnai.assistant.sdk.HandsFreeControl::class to com.pawnai.assistant.handsfree.AndroidHandsFreeControl(app),
+        com.pawnai.assistant.sdk.PhoneBridgeControl::class to com.pawnai.assistant.bridge.AndroidPhoneBridgeControl(app),
+        com.pawnai.assistant.skills.pawn.PawnAccess::class to (app as PawnApp).access,
     )
+    private val pawn = com.pawnai.assistant.skills.pawn.PawnSkill().apply {
+        relockOnReset = { (app as PawnApp).access.lock() } // the end of the conversation closes full access
+    }
     val registry = SkillRegistry(
         listOf(
             CoreSkill(), ClockSkill(), TimerSkill(),
             com.pawnai.assistant.skills.handsfree.HandsFreeSkill(),
-            com.pawnai.assistant.skills.pawn.PawnSkill(),
+            com.pawnai.assistant.skills.phone.PhoneSkill(),
+            pawn,
         ),
     )
     val llm: GemmaToolSelector? = GemmaToolSelector.modelFile(app).takeIf { it.exists() }
@@ -63,7 +69,28 @@ class AssistantBrain(context: Context) {
 
     val floorHolder: String? get() = router.floorHolder
     val floorListenMs: Long get() = router.floorListenMs
-    fun floorTimedOut() = router.floorTimedOut()
+    /** Nobody spoke in the follow-up window: an open pawn conversation (and its full access) ends too. */
+    fun floorTimedOut() {
+        if (router.floorHolder == "pawn") pawn.reset()
+        router.floorTimedOut()
+    }
+
+    /**
+     * Headphones session: open a fresh pawn-server conversation that holds the floor from the first
+     * word (no "parliamo", no Gemma detour). Local commands still run locally. False = no server.
+     */
+    suspend fun beginConversation(): Boolean = mutex.withLock {
+        if (!server.configured) return@withLock false
+        pawn.reset()
+        router.hold("pawn", com.pawnai.assistant.skills.pawn.PawnSkill.FOLLOW_UP_MS)
+        true
+    }
+
+    /** Close the session's conversation: the next session starts a new one. */
+    suspend fun endConversation() = mutex.withLock {
+        pawn.reset()
+        router.floorTimedOut()
+    }
 
     fun context(lang: Lang, announce: (String) -> Unit) = object : SkillContext {
         override val lang = lang

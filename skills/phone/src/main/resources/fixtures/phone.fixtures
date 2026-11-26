@@ -1,0 +1,32 @@
+it | smetti di condividere la posizione | phone.share.off | category=location
+it | smettila di mandare le notifiche | phone.share.off | category=notification
+it | non condividere più i miei messaggi | phone.share.off | category=sms
+it | disattiva la condivisione delle chiamate | phone.share.off | category=call
+it | sospendi la condivisione della batteria | phone.share.off | category=status
+it | pausa la condivisione | phone.share.off
+it | metti in pausa la condivisione | phone.share.off
+it | smetti di condividere | phone.share.off
+it | ferma la condivisione del telefono | phone.share.off
+it | riprendi la condivisione delle notifiche | phone.share.on | category=notification
+it | riattiva la condivisione della mia posizione | phone.share.on | category=location
+it | condividi la posizione | phone.share.on | category=location
+it | ricomincia a mandare gli sms | phone.share.on | category=sms
+it | riprendi la condivisione | phone.share.on
+it | torna a condividere | phone.share.on
+it | cosa stai condividendo | phone.share.status
+it | che cosa condividi con pawn | phone.share.status
+it | qual è lo stato della condivisione | phone.share.status
+it | basta | core.cancel   # plain "stop" stays a cancel, never pauses sharing
+en | stop sharing my location | phone.share.off | category=location
+en | don't share my texts anymore | phone.share.off | category=sms
+en | pause sharing | phone.share.off
+en | turn off phone sharing | phone.share.off
+en | stop sharing | phone.share.off
+en | disable sharing of notifications | phone.share.off | category=notification
+en | resume sharing | phone.share.on
+en | start sharing my calls again | phone.share.on | category=call
+en | share my location again | phone.share.on | category=location
+en | turn on sharing of battery status | phone.share.on | category=status
+en | what are you sharing | phone.share.status
+en | what's being shared | phone.share.status
+en | stop | core.cancel

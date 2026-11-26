@@ -58,10 +58,10 @@ fun ConsoleScreen(
     session: SessionState,
     llm: String?,
     isAssistant: Boolean,
-    handsFree: Boolean,
-    onHandsFree: (Boolean) -> Unit,
     onSetAssistant: () -> Unit,
+    onSettings: () -> Unit,
     onMic: (Lang) -> Unit,
+    statusRow: @Composable () -> Unit = {},
     onSubmit: (String, Lang) -> Unit,
 ) {
     var input by remember { mutableStateOf("") }
@@ -79,7 +79,7 @@ fun ConsoleScreen(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Presence(Modifier.size(72.dp).clickable { onMic(lang) }, session)
             Spacer(Modifier.width(16.dp))
-            Column {
+            Column(Modifier.weight(1f)) {
                 Text("PAWN", color = Pawn.Cyan, fontFamily = FontFamily.Monospace, fontSize = 22.sp, letterSpacing = 6.sp)
                 Text(
                     if (session == SessionState.Idle) "tap the ring to talk · ${turns.size} turns" + (llm?.let { " · $it" } ?: "")
@@ -93,14 +93,11 @@ fun ConsoleScreen(
                 }
                 if (live.isNotEmpty()) Text("› $live", color = Pawn.Text, fontSize = 14.sp)
             }
+            TextButton(onClick = onSettings, modifier = Modifier.align(Alignment.Top)) {
+                Text("⚙", color = Pawn.Cyan, fontSize = 24.sp)
+            }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            FilterChip(
-                selected = handsFree,
-                onClick = { onHandsFree(!handsFree) },
-                label = { Text(if (handsFree) "hands-free: say \"hey pawn\"" else "hands-free off") },
-            )
-        }
+        statusRow()
         if (!isAssistant) {
             TextButton(onClick = onSetAssistant) {
                 Text("Set Pawn as the phone's assistant (long-press home / power) ›", color = Pawn.Amber, fontSize = 13.sp)
@@ -146,7 +143,12 @@ fun TurnCard(t: TurnEntry) {
         if (t.reply.isNotEmpty()) Text(t.reply, color = Pawn.Speak, modifier = Modifier.padding(top = 4.dp))
         when (val c = t.card) {
             is Card.Countdown -> Text("⏱ ${c.label}", color = Pawn.Amber, modifier = Modifier.padding(top = 4.dp))
-            is Card.Message -> Text("${c.title}: ${c.body}", color = Pawn.Amber, modifier = Modifier.padding(top = 4.dp))
+            is Card.Message -> MarkdownLite(
+                c.body,
+                Modifier.padding(top = 6.dp).fillMaxWidth()
+                    .border(1.dp, Pawn.CyanDim.copy(alpha = 0.5f), CutCornerShape(topEnd = 8.dp))
+                    .padding(8.dp),
+            )
             null -> {}
         }
     }

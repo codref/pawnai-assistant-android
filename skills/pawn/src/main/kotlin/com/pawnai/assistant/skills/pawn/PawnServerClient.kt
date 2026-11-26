@@ -22,7 +22,14 @@ interface PawnServerSettings {
 
 class PawnServerException(message: String, cause: Throwable? = null) : IOException(message, cause)
 
-data class VoiceAnswer(val text: String, val access: String = "chat", val controls: List<String> = emptyList(), val runId: String? = null)
+/** [text] is to be spoken; [display] (markdown, optional) is detail for the screen only. */
+data class VoiceAnswer(
+    val text: String,
+    val access: String = "chat",
+    val controls: List<String> = emptyList(),
+    val runId: String? = null,
+    val display: String? = null,
+)
 
 /**
  * Client for pawn-server `POST /v1/pawn/voice` (Server-Sent Events: progress / answer / error / done),
@@ -65,6 +72,7 @@ class PawnServerClient(
                             text = data.str("content").orEmpty(),
                             access = data.str("access") ?: access,
                             controls = (data["controls"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty(),
+                            display = data.str("display")?.trim()?.takeIf { it.isNotEmpty() },
                         )
                         "error" -> throw PawnServerException(data.str("message") ?: "error")
                         "done" -> return (answer ?: throw PawnServerException("no answer")).copy(runId = data.str("run_id"))

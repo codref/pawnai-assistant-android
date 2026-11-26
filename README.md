@@ -25,9 +25,30 @@ phases) is in [docs/PLAN.md](docs/PLAN.md).
 
   Pawn uses the first engine that can speak and falls back to the next when it can't.
 
+- **Phase 5 (in test): Headphones mode.**
+  - Choose the session style on the Console: Auto (a conversation when a headset is connected),
+    Speaker, or Conversation.
+  - A conversation needs no wake word between turns. The recognizer opens only when the VAD hears
+    speech.
+  - A pawn-server conversation holds the floor from the first word, while exact local commands
+    still run locally.
+  - Barge-in is quicker on headphones, and saying "stop" or "basta" over a reply only silences it.
+  - Headset button: press to interrupt or talk, double or long press to end. The notification has
+    the same actions.
+  - The session ends on "abbiamo finito", the headset disconnecting, or 10 minutes of silence.
+  - A phone call pauses the conversation (mic and speaker released) and it resumes when the call
+    ends, keeping the conversation and full access. A call over an hour ends the session.
+  - "Sblocca le sessioni" asks for a fingerprint, face or screen lock, then gives pawn-server full
+    access for a few minutes. "Blocca le sessioni", the end of the conversation or the timeout lock
+    it again.
+  - Audio routes:
+    - Wired or USB headset: normal mode with full-band playback.
+    - Bluetooth: the headset mic over SCO / LE Audio, or the phone mic with A2DP playback.
+
 **Next**
 - **Phase 4:** a hands-free "hey pawn" toggle.
-- **Phase 5:** Headphones mode and the pawn-server conversation skill.
+- **Phase 5:** on-device tests of Headphones mode (a 30-minute conversation on wired and BT, a call
+  mid-conversation), then mark it done.
 - In-app model download, a session language setting, and the full presence animation.
 
 ## Modules
@@ -37,8 +58,9 @@ phases) is in [docs/PLAN.md](docs/PLAN.md).
 | `skill-sdk` | JVM | Skill API, intent/slot DSL, template matcher, number/duration parsing (IT/EN), tool-schema generation |
 | `skill-testkit` | JVM | `FakeSkillContext`, utterance fixtures runner |
 | `brain` | JVM | `Router`: conversation floor → fast path → LLM tool selector → fallback |
-| `skills/*` | JVM | One module per skill (`core`, `clock`, `timer`) |
-| `app` | Android | Compose app, platform services (TTS, timers) |
+| `skills/*` | JVM | One module per skill (`core`, `clock`, `timer`, `handsfree`, `pawn`, `phone`) |
+| `phone-bridge` | JVM | pawn-server `/v1/devices/*` client, event and command DTOs, `CommandRunner` |
+| `app` | Android | Compose app, platform services (TTS, timers), phone-bridge collectors |
 
 Skills are plain Kotlin with no Android dependency. Platform access goes through
 `SkillContext.services`, so every skill is unit-tested on the JVM.
@@ -46,13 +68,57 @@ Skills are plain Kotlin with no Android dependency. Platform access goes through
 ## Build
 
 ```bash
-./gradlew test                  # all JVM tests (SDK, skills, router)
-./gradlew :app:assembleDebug    # app/build/outputs/apk/debug/app-debug.apk
-./gradlew :app:installDebug     # with a device connected
+./gradlew test                          # all JVM tests (SDK, skills, router, phone-bridge)
+./gradlew :app:assembleSideloadDebug    # app/build/outputs/apk/sideload/debug/app-sideload-debug.apk
+./gradlew :app:installSideloadDebug     # with a device connected
+./gradlew :app:assemblePlayDebug        # Play-compliant build (see Phone bridge)
 ```
+
+Two product flavors: **sideload** (the main install path) and **play**, which leaves out the
+permissions Google Play restricts (call log, SMS).
 
 Requires the Android SDK at the path in `local.properties` (`sdk.dir=`) with platform 37 and
 build-tools 37.0.0. Gradle provisions JDK 17 itself.
+
+## Phone bridge
+
+Opt-in context from the phone for pawn-server, plus live tools pawn-agent can run on the phone.
+The server side and its API are documented in `pawnai/docs/PHONE_BRIDGE.md`. Set it up in
+Settings → **Phone bridge**:
+
+1. Set the pawn-server URL and token on the **Pawn server** page, then tap **Register phone**.
+   The server issues a per-device token, which is stored Keystore-encrypted.
+2. Turn on **Share with pawn-server** and pick the categories to share. Each one asks for its own
+   permission:
+
+| Category | sideload | play |
+|---|---|---|
+| Calls | call log (`READ_CALL_LOG`) | missed-call notifications |
+| SMS | SMS provider (`READ_SMS`, `RECEIVE_SMS`) | the SMS app's notifications |
+| Notifications | notification listener, only for the apps you pick | same |
+| Location | coarse location every ~15 min (allow "all the time") | same |
+| Battery & network | no permission needed | same |
+
+3. **Live tools** (where am I now, battery now, show a notification, send an SMS) need the
+   [ntfy](https://ntfy.sh) app as the UnifiedPush distributor. Point ntfy at the same server as
+   pawn-server's `notify.ntfy_url`, then tap **Connect push**. Push messages carry no data: the
+   phone always pulls the command over the authenticated API.
+   - Every `sms_send` opens a screen with the recipient and the exact text, and needs your
+     fingerprint or screen lock.
+   - A command not answered within its expiry (45 s) is never run, even if you confirm it later.
+   - `sms_send` is sideload only.
+
+Privacy rules:
+- Everything is off by default.
+- Turning a category off drops what is queued for it, and the server deletes what it stored for it.
+- Turning the master switch off clears the queue.
+- **Forget server data** deletes the device and all its events on the server.
+- By voice: "smetti di condividere la posizione", "pausa la condivisione", "cosa stai condividendo?".
+
+Code layout:
+- `phone-bridge/`: the HTTP client and the command rules, unit-tested on the JVM.
+- `app/.../bridge/`: collectors, outbox (SQLite), WorkManager upload and command workers, the push service.
+- `app/src/sideload/`: content-provider collectors and `SEND_SMS`.
 
 ## Writing a skill
 

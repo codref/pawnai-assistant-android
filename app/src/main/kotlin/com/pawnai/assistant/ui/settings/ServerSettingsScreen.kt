@@ -1,6 +1,5 @@
-package com.pawnai.assistant.ui
+package com.pawnai.assistant.ui.settings
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,17 +20,17 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pawnai.assistant.ui.Pawn
 
 /** pawn-server connection: URL + token (token is write-only: shown as set / not set). */
 @Composable
-fun SettingsScreen(url: String, hasToken: Boolean, status: String, onSave: (String, String?) -> Unit, onTest: () -> Unit) {
+fun ServerSettingsScreen(url: String, hasToken: Boolean, status: String, onSave: (String, String?) -> Unit, onTest: () -> Unit) {
     var u by remember { mutableStateOf(url) }
     var t by remember { mutableStateOf("") }
     Column(
-        Modifier.fillMaxSize().background(Pawn.Void).imePadding().padding(16.dp),
+        Modifier.fillMaxSize().imePadding().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("PAWN SERVER", color = Pawn.Cyan, fontFamily = FontFamily.Monospace, letterSpacing = 4.sp)
         Text(
             "Free-form talk and anything no local skill handles goes to pawn-server's /v1/pawn/voice.",
             color = Pawn.Muted, fontSize = 13.sp,

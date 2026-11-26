@@ -113,7 +113,6 @@ fun VoiceSetupScreen(app: PawnApp) {
         Modifier.fillMaxSize().background(Pawn.Void).imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("VOICE", color = Pawn.Cyan, fontFamily = FontFamily.Monospace, letterSpacing = 4.sp)
         Text(
             "Pawn speaks with the first voice in this list that can. When it can't (server unreachable, " +
                 "model missing, a language it doesn't speak), the next one takes over for that sentence.",

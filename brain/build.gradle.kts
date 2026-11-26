@@ -9,5 +9,6 @@ dependencies {
     testImplementation(project(":skills:clock"))
     testImplementation(project(":skills:timer"))
     testImplementation(project(":skills:handsfree"))
+    testImplementation(project(":skills:phone"))
     testImplementation(project(":skills:pawn"))
 }

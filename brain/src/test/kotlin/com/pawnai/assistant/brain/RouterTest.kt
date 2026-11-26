@@ -46,8 +46,8 @@ class RouterTest {
 
     @Test fun allFixturesTogetherHaveNoCrossSkillConflicts() =
         Fixtures.assertFastPath(
-            listOf(CoreSkill(), ClockSkill(), TimerSkill(), com.pawnai.assistant.skills.handsfree.HandsFreeSkill(), com.pawnai.assistant.skills.pawn.PawnSkill()),
-            listOf("core", "clock", "timer", "handsfree", "pawn").flatMap { Fixtures.resource("fixtures/$it.fixtures") },
+            listOf(CoreSkill(), ClockSkill(), TimerSkill(), com.pawnai.assistant.skills.handsfree.HandsFreeSkill(), com.pawnai.assistant.skills.phone.PhoneSkill(), com.pawnai.assistant.skills.pawn.PawnSkill()),
+            listOf("core", "clock", "timer", "handsfree", "phone", "pawn").flatMap { Fixtures.resource("fixtures/$it.fixtures") },
         )
 
     @Test fun fastPathRoutes() = runTest {
@@ -68,6 +68,12 @@ class RouterTest {
         assertThat(t.route).isEqualTo(Route.FLOOR_CONVERSE)
         assertThat(chat.heard).containsExactly("che ore sono secondo te")
 
+        // An exact local command still runs locally, and the conversation keeps the floor.
+        val local = r.handle("che ore sono", ctx)
+        assertThat(local.route).isEqualTo(Route.FLOOR_LOCAL)
+        assertThat(local.skillId).isEqualTo("clock")
+        assertThat(r.floorHolder).isEqualTo("chat")
+
         val stop = r.handle("stop", ctx)
         assertThat(stop.route).isEqualTo(Route.FLOOR_INTENT)
         assertThat(chat.cancelled).isTrue()
@@ -75,6 +81,14 @@ class RouterTest {
         assertThat(r.floorHolder).isNull()
 
         assertThat(r.handle("che ore sono", ctx).skillId).isEqualTo("clock")
+    }
+
+    @Test fun holdOpensConversationWithoutTrigger() = runTest {
+        val r = Router(SkillRegistry(skills))
+        r.hold("chat", 60_000)
+        val t = r.handle("raccontami del tuo weekend", ctx)
+        assertThat(t.route).isEqualTo(Route.FLOOR_CONVERSE)
+        assertThat(r.floorListenMs).isEqualTo(8000) // the skill's own answer sets it again
     }
 
     @Test fun floorOwnIntentReleases() = runTest {

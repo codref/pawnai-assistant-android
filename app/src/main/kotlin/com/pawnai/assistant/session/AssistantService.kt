@@ -29,7 +29,8 @@ class AssistantService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val session = (application as PawnApp).session
         if (intent?.action == ACTION_STOP) { session.stop(intent.getStringExtra("reason") ?: "service stop"); return START_NOT_STICKY }
-        startForeground(1, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        if (intent?.action == ACTION_TAP) { session.button(SessionButton.TAP); return START_NOT_STICKY }
+        startForeground(1, notification(session.conversational()), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         if (!session.running) {
             session.start(Lang.of(intent?.getStringExtra(EXTRA_LANG) ?: "it"))
             scope.launch {
@@ -41,18 +42,25 @@ class AssistantService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun notification(): Notification {
+    private fun notification(conversation: Boolean): Notification {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Voice session", NotificationManager.IMPORTANCE_LOW))
         val stop = PendingIntent.getService(this, 1, Intent(this, AssistantService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
         val open = PendingIntent.getActivity(this, 2, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        return Notification.Builder(this, CHANNEL)
+        val b = Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("Pawn is listening")
+            .setContentTitle(if (conversation) "Pawn conversation" else "Pawn is listening")
             .setContentIntent(open)
-            .addAction(Notification.Action.Builder(null, "Stop", stop).build())
             .setOngoing(true)
-            .build()
+        if (conversation) {
+            val tap = PendingIntent.getService(this, 3, Intent(this, AssistantService::class.java).setAction(ACTION_TAP), PendingIntent.FLAG_IMMUTABLE)
+            b.setContentText("Talk any time. Headset button: press = interrupt / talk, double press = end.")
+            b.addAction(Notification.Action.Builder(null, "Talk / interrupt", tap).build())
+            b.addAction(Notification.Action.Builder(null, "End", stop).build())
+        } else {
+            b.addAction(Notification.Action.Builder(null, "Stop", stop).build())
+        }
+        return b.build()
     }
 
     override fun onDestroy() {
@@ -63,6 +71,7 @@ class AssistantService : Service() {
     companion object {
         private const val CHANNEL = "session"
         const val ACTION_STOP = "com.pawnai.assistant.session.STOP"
+        const val ACTION_TAP = "com.pawnai.assistant.session.TAP"
         const val EXTRA_LANG = "lang"
 
         fun start(context: Context, lang: Lang) =

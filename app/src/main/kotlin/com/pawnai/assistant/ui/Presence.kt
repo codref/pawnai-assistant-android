@@ -22,6 +22,7 @@ fun statusLine(session: SessionState): String = when (session) {
     is SessionState.Listening -> (if (session.followUp) "follow-up · " else "") + if (session.hearing) "hearing…" else "listening…"
     is SessionState.Thinking -> "thinking…"
     is SessionState.Speaking -> "speaking · talk to interrupt"
+    SessionState.Paused -> "paused · on a call"
 }
 
 /** Placeholder presence: a breathing ring coloured by session state (HUD palette). Full presence.js port later. */
@@ -32,6 +33,7 @@ fun Presence(modifier: Modifier, session: SessionState) {
         is SessionState.Listening -> (if (session.hearing) Pawn.Amber else Pawn.Cyan) to 500
         is SessionState.Thinking -> Pawn.Think to 350
         is SessionState.Speaking -> Pawn.Speak to 600
+        SessionState.Paused -> Pawn.Cyan to 3000
     }
     val t = rememberInfiniteTransition(label = "presence")
     val pulse by t.animateFloat(0.7f, 1f, infiniteRepeatable(tween(period, easing = LinearEasing), RepeatMode.Reverse), label = "pulse")

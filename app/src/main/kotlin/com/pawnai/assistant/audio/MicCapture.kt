@@ -17,11 +17,19 @@ import kotlin.concurrent.thread
  * Silero VAD frame), delivered on [frames]. One consumer (the session) decides what each frame
  * feeds: VAD, STT, wake word. If the consumer falls behind, the oldest frames are dropped.
  */
-class MicCapture(private val source: Int = MediaRecorder.AudioSource.VOICE_COMMUNICATION) : Closeable {
+class MicCapture(private var source: Int = MediaRecorder.AudioSource.VOICE_COMMUNICATION) : Closeable {
+    private var preferred: android.media.AudioDeviceInfo? = null
     private val channel = Channel<ShortArray>(capacity = 50, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val frames: ReceiveChannel<ShortArray> get() = channel
     @Volatile private var running = false
     private var worker: Thread? = null
+
+    /** Start on [source], pinned to [device] when given (a headset mic, or the phone's own). */
+    fun start(source: Int, device: android.media.AudioDeviceInfo?) {
+        this.source = source
+        preferred = device
+        start()
+    }
 
     @SuppressLint("MissingPermission")
     fun start() {
@@ -30,7 +38,8 @@ class MicCapture(private val source: Int = MediaRecorder.AudioSource.VOICE_COMMU
         worker = thread(name = "pawn-mic", priority = Thread.MAX_PRIORITY) {
             val minBuf = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
             val rec = AudioRecord(source, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuf, FRAME * 2 * 8))
-            val aec = if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true } else null
+            preferred?.let { rec.setPreferredDevice(it) }
+            val aec = if (source == MediaRecorder.AudioSource.VOICE_COMMUNICATION && AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true } else null
             val ns = if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true } else null
             try {
                 rec.startRecording()

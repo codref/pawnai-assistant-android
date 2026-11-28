@@ -24,7 +24,12 @@ import java.util.UUID
  * Access starts as "chat" (no server-side tools). "Sblocca le sessioni" asks the phone to verify the
  * user (fingerprint, face or screen lock, see [PawnAccess]); while unlocked, turns go out as "full".
  * Access locks again on "blocca le sessioni", when the server sends the lock control, when the
- * conversation ends, or when the unlock expires.
+ * conversation ends, or when the unlock expires. "Sblocca col telefono" (said to the laptop in the
+ * Linux client) means the same thing here: this is the phone.
+ *
+ * "Continua qui" takes over the conversation the laptop (or another assistant) was having in the last
+ * few minutes (pawn-server `/v1/pawn/voice/active` + `claim`, pawnai docs/VOICE_PROTOCOL.md). Turns
+ * carry this phone's device id once the phone bridge is registered.
  */
 class PawnSkill(
     private val clientFactory: (PawnServerSettings) -> PawnServerClient = { PawnServerClient(it.url, it.token) },
@@ -77,6 +82,20 @@ class PawnSkill(
             )
             phrases(Lang.EN, "lock [the] (sessions|session|full access|access|tools|pawn)", "revoke [full] access")
         },
+        intent("pawn.unlock_phone") {
+            description = "Unlock full access by confirming on the phone"
+            exposeToLlm = false
+            phrases(Lang.IT, "sblocca (col|con il|dal|sul) telefono", "sblocca (col|con il|dal) cellulare")
+            phrases(Lang.EN, "unlock (with|from|on) [the|my] phone")
+        },
+        intent("pawn.resume") {
+            description = "Continue here the conversation started on another device"
+            exposeToLlm = false
+            phrases(
+                Lang.IT, "(continua|continuiamo|riprendi|riprendiamo|prosegui|proseguiamo) (qui|qua|la conversazione|il discorso|da qui)",
+            )
+            phrases(Lang.EN, "(continue|resume) (here|the conversation)", "pick up where we left off")
+        },
         intent("pawn.ask") {
             description = "Ask the pawn agent a question (general knowledge, the user's notes and data)"
             slot("question", SlotType.FreeText(300), "The question, in the user's words")
@@ -110,7 +129,8 @@ class PawnSkill(
                     floor = Floor.Release, endSession = was,
                 )
             }
-            "pawn.unlock" -> {
+            "pawn.resume" -> resume(ctx)
+            "pawn.unlock", "pawn.unlock_phone" -> {
                 if (settings(ctx) == null) return notConfigured(ctx)
                 val a = access(ctx) ?: return SkillResult.say(if (it) "Lo sblocco non è disponibile qui." else "Unlocking isn't available here.")
                 if (conversation == null) { conversation = newId(); failures = 0 } // unlocking implies talking
@@ -136,7 +156,9 @@ class PawnSkill(
         val conv = conversation ?: newId().also { conversation = it; failures = 0 }
         val answer = try {
             val level = if (access(ctx)?.unlocked == true) "full" else "chat"
-            withContext(Dispatchers.IO) { clientFactory(s).voice(conv, text, access = level, lang = ctx.lang.code) }
+            withContext(Dispatchers.IO) {
+                clientFactory(s).voice(conv, text, access = level, lang = ctx.lang.code, deviceId = s.deviceId.ifBlank { null })
+            }
         } catch (e: PawnServerException) {
             failures++
             if (failures >= MAX_FAILURES) {
@@ -162,6 +184,41 @@ class PawnSkill(
             floor = if (ends) Floor.Release else Floor.Hold(FOLLOW_UP_MS),
             endSession = ends,
         )
+    }
+
+    /** "Continua qui": claim the newest conversation another assistant holds and keep the floor. */
+    private suspend fun resume(ctx: SkillContext): SkillResult {
+        val s = settings(ctx) ?: return notConfigured(ctx)
+        val it = ctx.lang == Lang.IT
+        val device = s.deviceId.ifBlank { null }
+        val thread = (try {
+            withContext(Dispatchers.IO) {
+                val client = clientFactory(s)
+                val found = client.activeThread(excludeDevice = device) ?: return@withContext null
+                if (device != null) client.claim(found.conversation, device).let { c -> c.copy(lastAnswer = c.lastAnswer ?: found.lastAnswer, fromDevice = c.fromDevice ?: found.deviceName) }
+                else found.copy(fromDevice = found.deviceName)
+            }
+        } catch (e: PawnServerException) {
+            return SkillResult.say(if (it) "Non riesco a riprendere quella conversazione." else "I can't pick that conversation up.")
+        }) ?: return SkillResult.say(if (it) "Non c'è una conversazione da riprendere." else "There's no conversation to pick up.")
+        access(ctx)?.lock() // access never travels with a conversation
+        conversation = thread.conversation; failures = 0
+        val from = thread.fromDevice?.let { d -> if (it) " da $d" else " from $d" }.orEmpty()
+        val last = firstSentence(thread.lastAnswer.orEmpty())
+        val head = if (it) "Riprendo$from." else "Picking up$from."
+        val speech = if (last.isEmpty()) head else "$head ${if (it) "Ero rimasto a:" else "Last thing I said:"} $last"
+        return SkillResult(
+            Speech.Text(speech),
+            card = thread.lastAnswer?.takeIf { a -> a.isNotBlank() }?.let { a -> Card.Message("Pawn", a) },
+            floor = Floor.Hold(FOLLOW_UP_MS),
+        )
+    }
+
+    private fun firstSentence(text: String, limit: Int = 160): String {
+        val flat = text.split(Regex("\\s+")).filter { w -> w.isNotEmpty() }.joinToString(" ")
+        val m = Regex("^(.+?[.!?])(\\s|$)").find(flat)
+        val out = m?.groupValues?.get(1) ?: flat
+        return if (out.length <= limit) out else out.take(limit - 1).trimEnd() + "…"
     }
 
     /**

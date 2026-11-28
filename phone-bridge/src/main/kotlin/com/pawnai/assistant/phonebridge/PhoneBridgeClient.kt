@@ -36,7 +36,9 @@ class PhoneBridgeClient(
     val configured: Boolean get() = baseUrl().isNotBlank()
 
     fun register(sharedToken: String, name: String): Registration {
-        val o = call("POST", "/v1/devices/register", sharedToken, buildJsonObject { put("name", name) })
+        val o = call("POST", "/v1/devices/register", sharedToken, buildJsonObject {
+            put("name", name); put("kind", "phone"); put("platform", "android")
+        })
         val id = o.str("device_id") ?: throw PhoneBridgeException("register: no device_id")
         val token = o.str("device_token") ?: throw PhoneBridgeException("register: no device_token")
         return Registration(id, token)
@@ -83,6 +85,38 @@ class PhoneBridgeClient(
         if (e.code == 409) false else throw e
     }
 
+    /**
+     * What the user is doing now, so pawn-server speaks where they are (`--device auto`).
+     * [state] is active | idle | away. A 404 means an older server: callers just stop reporting.
+     */
+    fun presence(deviceId: String, deviceToken: String, presence: Presence) {
+        call("POST", devicePath(deviceId) + "/presence", deviceToken, presence.toJson())
+    }
+
+    /** Upload one labelled wake clip (WAV) for shared wake-word training. */
+    fun uploadWakeClip(deviceId: String, deviceToken: String, clip: WakeClip) {
+        val fields = buildMap {
+            put("label", clip.label); put("device_id", deviceId); put("score", "%.4f".format(java.util.Locale.ROOT, clip.score))
+            put("ts", clip.capturedAtMs.toString())
+        }
+        multipart("/v1/assistants/wake/clips", deviceToken, fields, "clip.wav", clip.wav, "audio/wav")
+    }
+
+    /** The server's active wake model, or null when none is published. */
+    fun currentWakeModel(deviceId: String, deviceToken: String): WakeModelInfo? {
+        val o = call("GET", "/v1/assistants/wake/models/current?device_id=" + URLEncoder.encode(deviceId, "UTF-8"), deviceToken, null)
+        val m = o["model"] as? JsonObject ?: return null
+        return WakeModelInfo(
+            version = m.str("version") ?: return null,
+            name = m.str("name") ?: "hey_pawn",
+            sha256 = m.str("sha256") ?: return null,
+            wakeThreshold = ((m["thresholds"] as? JsonObject)?.get("wake") as? JsonPrimitive)?.contentOrNull?.toFloatOrNull(),
+        )
+    }
+
+    fun downloadWakeModel(deviceId: String, deviceToken: String, version: String): ByteArray =
+        raw("GET", "/v1/assistants/wake/models/" + URLEncoder.encode(version, "UTF-8") + "?device_id=" + URLEncoder.encode(deviceId, "UTF-8"), deviceToken)
+
     /** Forget this phone: the server drops the device and every event it sent. */
     fun delete(deviceId: String, deviceToken: String) {
         call("DELETE", devicePath(deviceId), deviceToken, null)
@@ -117,6 +151,66 @@ class PhoneBridgeClient(
             }
             val text = conn.inputStream.bufferedReader().use { it.readText() }
             return parse(text)
+        } catch (e: PhoneBridgeException) {
+            throw e
+        } catch (e: IOException) {
+            throw PhoneBridgeException("connection lost: ${e.message}", cause = e)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun open(method: String, path: String, token: String): HttpURLConnection = try {
+        (URL(baseUrl().trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = 5000
+            readTimeout = timeoutMs
+            setRequestProperty("User-Agent", "pawn-assistant-android/0.1")
+            if (token.isNotBlank()) setRequestProperty("Authorization", "Bearer $token")
+        }
+    } catch (e: IOException) {
+        throw PhoneBridgeException("unreachable: ${e.message}", cause = e)
+    }
+
+    private fun check(conn: HttpURLConnection) {
+        val code = try { conn.responseCode } catch (e: IOException) { throw PhoneBridgeException("unreachable: ${e.message}", cause = e) }
+        if (code !in 200..299) {
+            val detail = runCatching { conn.errorStream?.bufferedReader()?.use { it.readText() } }.getOrNull()?.let { parse(it).str("detail") }
+            throw PhoneBridgeException("HTTP $code" + (detail?.let { ": $it" } ?: ""), code)
+        }
+    }
+
+    private fun raw(method: String, path: String, token: String): ByteArray {
+        val conn = open(method, path, token)
+        try {
+            check(conn)
+            return conn.inputStream.use { it.readBytes() }
+        } catch (e: PhoneBridgeException) {
+            throw e
+        } catch (e: IOException) {
+            throw PhoneBridgeException("connection lost: ${e.message}", cause = e)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun multipart(path: String, token: String, fields: Map<String, String>, filename: String, payload: ByteArray, mime: String): JsonObject {
+        val boundary = java.util.UUID.randomUUID().toString().replace("-", "")
+        val body = java.io.ByteArrayOutputStream().apply {
+            for ((k, v) in fields) write("--$boundary\r\nContent-Disposition: form-data; name=\"$k\"\r\n\r\n$v\r\n".toByteArray())
+            write("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"$filename\"\r\nContent-Type: $mime\r\n\r\n".toByteArray())
+            write(payload)
+            write("\r\n--$boundary--\r\n".toByteArray())
+        }.toByteArray()
+        val conn = open("POST", path, token).apply {
+            doOutput = true
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+        }
+        try {
+            try { conn.outputStream.use { it.write(body) } } catch (e: IOException) { throw PhoneBridgeException("unreachable: ${e.message}", cause = e) }
+            check(conn)
+            return parse(conn.inputStream.bufferedReader().use { it.readText() })
         } catch (e: PhoneBridgeException) {
             throw e
         } catch (e: IOException) {

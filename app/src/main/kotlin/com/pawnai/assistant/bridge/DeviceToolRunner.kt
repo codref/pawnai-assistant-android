@@ -9,6 +9,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import com.pawnai.assistant.MainActivity
+import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.platform.AndroidTimerService
+import com.pawnai.assistant.sdk.Lang
 import com.pawnai.assistant.access.ActionConfirmations
 import com.pawnai.assistant.phonebridge.DeviceCommand
 import com.pawnai.assistant.phonebridge.LiveTools
@@ -21,6 +24,8 @@ import kotlinx.serialization.json.put
 /**
  * Runs the live tools on this phone. Reads answer at once; `sms_send` only runs after the user
  * confirms the exact message on the phone ([ActionConfirmations]), which the server cannot bypass.
+ * `access_approve` (the laptop asking for full pawn access) needs the same biometric confirmation;
+ * `speak` and `timer_set` let pawn-agent reach the user through this phone (pawnai docs/ASSISTANTS.md).
  */
 class DeviceToolRunner(private val context: Context, private val settings: BridgeSettings) : PhoneTools {
 
@@ -29,6 +34,7 @@ class DeviceToolRunner(private val context: Context, private val settings: Bridg
         LiveTools.LOCATION_NOW -> listOf(Manifest.permission.ACCESS_COARSE_LOCATION)
         LiveTools.NOTIFY -> listOf(Manifest.permission.POST_NOTIFICATIONS)
         LiveTools.SMS_SEND -> FlavorBridge.smsSendPermissions
+        LiveTools.ACCESS_APPROVE -> listOf(Manifest.permission.POST_NOTIFICATIONS) // the prompt may come as a notification
         else -> emptyList()
     }
 
@@ -52,6 +58,18 @@ class DeviceToolRunner(private val context: Context, private val settings: Bridg
             confirmLabel = "Send",
             deadlineMs = deadlineMs,
         )
+        LiveTools.ACCESS_APPROVE -> {
+            val who = command.arg("requester")?.takeIf { it.isNotBlank() } ?: "Another assistant"
+            val minutes = command.arg("minutes")?.toIntOrNull() ?: 15
+            ActionConfirmations.ask(
+                context,
+                title = "Allow full access?",
+                subject = "$who asks for full pawn access",
+                body = "For $minutes minutes pawn can use its tools (sessions, notes, messages) from $who.",
+                confirmLabel = "Allow",
+                deadlineMs = deadlineMs,
+            )
+        }
         else -> false // no other action is known: refuse
     }
 
@@ -62,6 +80,14 @@ class DeviceToolRunner(private val context: Context, private val settings: Bridg
         }
         LiveTools.STATUS_NOW -> DeviceStatusSampler.sample(context, System.currentTimeMillis()).payload
         LiveTools.NOTIFY -> { notify(command.arg("title"), command.arg("text") ?: error("missing text")); null }
+        LiveTools.SPEAK -> { speak(command.arg("text")?.takeIf { it.isNotBlank() } ?: error("missing text")); null }
+        LiveTools.TIMER_SET -> {
+            val seconds = command.arg("seconds")?.toDoubleOrNull()?.toInt()?.takeIf { it > 0 } ?: error("seconds must be a positive number")
+            val label = command.arg("label")?.takeIf { it.isNotBlank() } ?: "Pawn"
+            if (!AndroidTimerService(context).startTimer(seconds, label)) error("no clock app can start a timer")
+            buildJsonObject { put("seconds", seconds) }
+        }
+        LiveTools.ACCESS_APPROVE -> null // confirmed above; the server records the grant
         LiveTools.SMS_SEND -> {
             val to = command.arg("to")?.takeIf { it.isNotBlank() } ?: error("missing recipient")
             val body = command.arg("body")?.takeIf { it.isNotBlank() } ?: error("missing text")
@@ -69,6 +95,29 @@ class DeviceToolRunner(private val context: Context, private val settings: Bridg
             buildJsonObject { put("to", to); put("parts", body.length / 153 + 1) }
         }
         else -> error("unknown tool ${command.tool}")
+    }
+
+    /** Through the user's voice chain, on the assistant audio path; returns once it was heard. */
+    private suspend fun speak(text: String) {
+        val app = context.applicationContext as PawnApp
+        val out = com.pawnai.assistant.voice.VoiceOutput(
+            app.voices, app.voiceSettings,
+            android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_ASSISTANT)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build(),
+        )
+        try {
+            kotlinx.coroutines.withTimeoutOrNull(SPEAK_MAX_MS) { out.enqueue(text, guessLang(text)).await() }
+        } finally {
+            out.shutdown()
+        }
+    }
+
+    private fun guessLang(text: String): Lang {
+        val words = text.lowercase().split(Regex("[^a-zàèéìòù']+")).toSet()
+        val en = words.count { it in EN_HINTS }
+        return if (en > words.count { it in IT_HINTS }) Lang.EN else Lang.IT
     }
 
     private fun notify(title: String?, text: String) {
@@ -92,5 +141,8 @@ class DeviceToolRunner(private val context: Context, private val settings: Bridg
     companion object {
         private const val CHANNEL = "pawn-messages"
         private const val NOTIFY_BASE = 3000
+        private const val SPEAK_MAX_MS = 30_000L
+        private val EN_HINTS = setOf("the", "is", "your", "you", "and", "it", "to", "are", "of", "timer", "time")
+        private val IT_HINTS = setOf("il", "la", "è", "di", "che", "e", "un", "una", "per", "ti", "sono")
     }
 }

@@ -22,10 +22,13 @@ class PawnApp : Application() {
     private val bridgeServer by lazy { com.pawnai.assistant.settings.ServerSettings(this) }
     val bridgeClient by lazy { com.pawnai.assistant.phonebridge.PhoneBridgeClient({ bridgeServer.url }) }
     val bridge by lazy { com.pawnai.assistant.bridge.PhoneBridge(this, bridgeSettings, bridgeClient, bridgeServer) }
+    // The same registration as one of the user's voice assistants: presence, wake clips, wake model.
+    val link by lazy { com.pawnai.assistant.bridge.AssistantLink(this, bridgeSettings, bridgeClient, scope) }
 
     override fun onCreate() {
         super.onCreate()
         // Collectors + periodic upload only when the user switched the bridge on (off by default).
         if (bridgeSettings.current.enabled) bridge.onAppStart()
+        if (link.shareWakeClips || link.useServerModel) com.pawnai.assistant.bridge.WakeLinkWork.now(this)
     }
 }

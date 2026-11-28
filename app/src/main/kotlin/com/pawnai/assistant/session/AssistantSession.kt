@@ -133,6 +133,8 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
         val plan = routes.plan(pawnApp.sessionPrefs.btPhoneMic.value)
         _info.value = SessionInfo(conversation, plan.label)
         Log.i(TAG, "session start: ${if (conversation) "conversation" else "speaker"} on ${plan.label}")
+        val headset = plan.headset != null
+        pawnApp.link.reportPresence(inSession = true, headset = headset) // pawn-server speaks here now
         // The proximity wave would fire in a pocket: Speaker style only.
         if (!conversation) proximity?.let { proximityArmedAt = System.currentTimeMillis(); sensors.registerListener(wave, it, android.hardware.SensorManager.SENSOR_DELAY_NORMAL) }
         // A call takes audio focus for a while: a conversation pauses and resumes after it; a
@@ -184,6 +186,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
                 // keep the conversation, the floor and full access.
                 Log.i(TAG, "session paused: call")
                 _state.value = SessionState.Paused
+                pawnApp.link.reportPresence(inSession = true, onCall = true, headset = headset)
                 stt.cancel()
                 tts.stop()
                 capture.stop()
@@ -191,6 +194,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
                 val back = withTimeoutOrNull(CALL_PAUSE_MAX_MS) { callHolds.first { !it } }
                 if (back == null) { Log.i(TAG, "session end: call lasted over ${CALL_PAUSE_MAX_MS / 60_000} min"); break }
                 Log.i(TAG, "session resumed after the call")
+                pawnApp.link.reportPresence(inSession = true, headset = headset)
                 delay(RESUME_SETTLE_MS) // the call path is still being torn down
                 routes.apply(plan)
                 capture.start(plan.captureSource, routes.mic(plan))
@@ -214,6 +218,8 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
                 saveDebugWav()
                 runCatching { withContext(Dispatchers.IO) { Earcons.close() } }
                 routes.exit()
+                pawnApp.link.resolveClip("false_wake") // no-op when a request already confirmed the wake
+                pawnApp.link.reportPresence(inSession = false)
                 _info.value = null
                 _state.value = SessionState.Idle
             }
@@ -235,6 +241,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
                 listen(lang, noSpeechMs, followUp, preroll) ?: if (conversation) { preroll = emptyList(); followUp = true; continue } else break
             }
             preroll = emptyList()
+            if (heard.text.isNotBlank()) pawnApp.link.resolveClip("confirmed") // the wake led to a request
             if (conversation && hushed && isHush(heard.text)) {
                 // "stop" / "basta" said over the reply: it was meant to silence Pawn, not end the talk.
                 Log.i(TAG, "hush: \"${heard.text}\"")

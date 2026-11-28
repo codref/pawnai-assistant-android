@@ -18,9 +18,19 @@ interface PawnServerSettings {
     val url: String
     val token: String
     val configured: Boolean get() = url.isNotBlank()
+    /** This phone's pawn-server device id (phone bridge registration); empty = not registered. */
+    val deviceId: String get() = ""
 }
 
-class PawnServerException(message: String, cause: Throwable? = null) : IOException(message, cause)
+class PawnServerException(message: String, cause: Throwable? = null, val code: Int? = null) : IOException(message, cause)
+
+/** A voice conversation another assistant could hand over (`GET /v1/pawn/voice/active`). */
+data class VoiceThread(
+    val conversation: String,
+    val deviceName: String? = null,
+    val lastAnswer: String? = null,
+    val fromDevice: String? = null,
+)
 
 /** [text] is to be spoken; [display] (markdown, optional) is detail for the screen only. */
 data class VoiceAnswer(
@@ -41,9 +51,17 @@ class PawnServerClient(
     private val token: String = "",
     private val timeoutMs: Int = 90_000,
 ) {
-    fun voice(conversation: String, message: String, access: String = "chat", lang: String = "it", onProgress: (String) -> Unit = {}): VoiceAnswer {
+    fun voice(
+        conversation: String,
+        message: String,
+        access: String = "chat",
+        lang: String = "it",
+        deviceId: String? = null,
+        onProgress: (String) -> Unit = {},
+    ): VoiceAnswer {
         val body = buildJsonObject {
             put("conversation", conversation); put("message", message); put("access", access); put("lang", lang)
+            if (!deviceId.isNullOrBlank()) put("device_id", deviceId)
         }.toString().toByteArray()
         val conn = try {
             (URL(baseUrl.trimEnd('/') + "/v1/pawn/voice").openConnection() as HttpURLConnection).apply {
@@ -62,24 +80,8 @@ class PawnServerClient(
         }
         try {
             val code = try { conn.responseCode } catch (e: IOException) { throw PawnServerException("unreachable: ${e.message}", e) }
-            if (code !in 200..299) throw PawnServerException("HTTP $code")
-            var answer: VoiceAnswer? = null
-            conn.inputStream.bufferedReader().use { reader ->
-                for ((event, data) in Sse.events(reader)) {
-                    when (event) {
-                        "progress" -> data.str("text")?.trim()?.takeIf { it.isNotEmpty() }?.let(onProgress)
-                        "answer" -> answer = VoiceAnswer(
-                            text = data.str("content").orEmpty(),
-                            access = data.str("access") ?: access,
-                            controls = (data["controls"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty(),
-                            display = data.str("display")?.trim()?.takeIf { it.isNotEmpty() },
-                        )
-                        "error" -> throw PawnServerException(data.str("message") ?: "error")
-                        "done" -> return (answer ?: throw PawnServerException("no answer")).copy(runId = data.str("run_id"))
-                    }
-                }
-            }
-            return answer ?: throw PawnServerException("no answer")
+            if (code !in 200..299) throw PawnServerException("HTTP $code", code = code)
+            return conn.inputStream.bufferedReader().use { reader -> readVoiceStream(reader, access, onProgress) }
         } catch (e: PawnServerException) {
             throw e
         } catch (e: IOException) {
@@ -89,8 +91,77 @@ class PawnServerClient(
         }
     }
 
-    private fun JsonObject.str(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull
+    /** Newest voice conversation not held by [excludeDevice], or null. */
+    fun activeThread(excludeDevice: String?): VoiceThread? {
+        val q = if (excludeDevice.isNullOrBlank()) "" else "?exclude_device=" + java.net.URLEncoder.encode(excludeDevice, "UTF-8")
+        val o = json("GET", "/v1/pawn/voice/active$q", null)
+        val t = o["thread"] as? JsonObject ?: return null
+        val conv = t.str("conversation") ?: return null
+        return VoiceThread(conv, t.str("device_name"), t.str("last_answer"))
+    }
+
+    /** Take [conversation] over on [deviceId]; access restarts as chat on the server side. */
+    fun claim(conversation: String, deviceId: String): VoiceThread {
+        val path = "/v1/pawn/voice/" + java.net.URLEncoder.encode(conversation, "UTF-8").replace("%3A", ":") + "/claim"
+        val o = json("POST", path, buildJsonObject { put("device_id", deviceId) })
+        return VoiceThread(o.str("conversation") ?: conversation, o.str("device_name"), o.str("last_answer"), o.str("from_device"))
+    }
+
+    private fun json(method: String, path: String, body: JsonObject?): JsonObject {
+        val conn = try {
+            (URL(baseUrl.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
+                requestMethod = method
+                connectTimeout = 5000
+                readTimeout = 15_000
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("User-Agent", "pawn-assistant-android/0.1")
+                if (token.isNotBlank()) setRequestProperty("Authorization", "Bearer $token")
+                if (body != null) {
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    outputStream.use { it.write(body.toString().toByteArray()) }
+                }
+            }
+        } catch (e: IOException) {
+            throw PawnServerException("unreachable: ${e.message}", e)
+        }
+        try {
+            val code = try { conn.responseCode } catch (e: IOException) { throw PawnServerException("unreachable: ${e.message}", e) }
+            if (code !in 200..299) throw PawnServerException("HTTP $code", code = code)
+            val text = conn.inputStream.bufferedReader().use { it.readText() }
+            return runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: JsonObject(emptyMap())
+        } catch (e: PawnServerException) {
+            throw e
+        } catch (e: IOException) {
+            throw PawnServerException("connection lost: ${e.message}", e)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    companion object {
+        /** Fold a `/v1/pawn/voice` SSE stream into a [VoiceAnswer] (shared with the contract tests). */
+        fun readVoiceStream(reader: BufferedReader, access: String = "chat", onProgress: (String) -> Unit = {}): VoiceAnswer {
+            var answer: VoiceAnswer? = null
+            for ((event, data) in Sse.events(reader)) {
+                when (event) {
+                    "progress" -> data.str("text")?.trim()?.takeIf { it.isNotEmpty() }?.let(onProgress)
+                    "answer" -> answer = VoiceAnswer(
+                        text = data.str("content").orEmpty(),
+                        access = data.str("access") ?: access,
+                        controls = (data["controls"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty(),
+                        display = data.str("display")?.trim()?.takeIf { it.isNotEmpty() },
+                    )
+                    "error" -> throw PawnServerException(data.str("message") ?: "error")
+                    "done" -> return (answer ?: throw PawnServerException("no answer")).copy(runId = data.str("run_id"))
+                }
+            }
+            return answer ?: throw PawnServerException("no answer")
+        }
+    }
 }
+
+private fun JsonObject.str(key: String) = (this[key] as? JsonPrimitive)?.takeUnless { it is kotlinx.serialization.json.JsonNull }?.contentOrNull
 
 /** Minimal SSE parser (comments skipped, multi-line data joined), as in the Linux client. */
 object Sse {

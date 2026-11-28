@@ -70,6 +70,9 @@ private fun toolTitle(tool: String) = when (tool) {
     LiveTools.STATUS_NOW -> "Battery & network now"
     LiveTools.NOTIFY -> "Show a notification"
     LiveTools.SMS_SEND -> "Send an SMS"
+    LiveTools.SPEAK -> "Speak a message"
+    LiveTools.TIMER_SET -> "Start a timer"
+    LiveTools.ACCESS_APPROVE -> "Approve other assistants"
     else -> tool
 }
 
@@ -78,6 +81,9 @@ private fun toolDescribe(tool: String) = when (tool) {
     LiveTools.STATUS_NOW -> "Pawn reads battery, charging, network and ringer."
     LiveTools.NOTIFY -> "Pawn can post a reminder or message on this phone."
     LiveTools.SMS_SEND -> "Every message is shown here first and needs your fingerprint or screen lock."
+    LiveTools.SPEAK -> "Pawn can say a reminder aloud on this phone when you are near it."
+    LiveTools.TIMER_SET -> "Pawn can start a countdown in the Clock app."
+    LiveTools.ACCESS_APPROVE -> "\"Sblocca col telefono\" on the laptop asks here; you confirm with your fingerprint or screen lock."
     else -> ""
 }
 
@@ -223,6 +229,22 @@ fun PhoneBridgeSettingsScreen(app: PawnApp) {
                 if (want) turnOnTool(tool) else bridge.setLiveTool(tool, false)
             }
         }
+
+        SectionHeader("Wake word")
+        val link = app.link
+        var shareClips by remember { mutableStateOf(link.shareWakeClips) }
+        var serverModel by remember { mutableStateOf(link.useServerModel) }
+        ToggleRow(
+            "Share wake clips",
+            "The 2 seconds that triggered each \"hey pawn\", labelled by what followed, go to pawn-server on Wi-Fi to improve the shared model. " +
+                "${link.queuedClips} queued.",
+            checked = shareClips, enabled = state.registered, warning = "",
+        ) { want -> link.shareWakeClips = want; shareClips = want }
+        ToggleRow(
+            "Use pawn-server's wake model",
+            "Download the model the laptop publishes (wake-train publish). Current: ${link.modelVersion ?: "bundled"}. Restart hands-free to load a new one.",
+            checked = serverModel, enabled = state.registered, warning = "",
+        ) { want -> link.useServerModel = want; serverModel = want }
 
         SectionHeader("Sync")
         Text(

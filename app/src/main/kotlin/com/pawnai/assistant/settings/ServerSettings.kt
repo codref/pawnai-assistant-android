@@ -21,6 +21,9 @@ class ServerSettings(context: Context) : PawnServerSettings {
     override val url: String get() = prefs.getString(KEY_URL, "").orEmpty()
     override val token: String get() = prefs.getString(KEY_TOKEN, null)?.let { runCatching { decrypt(it) }.getOrNull() }.orEmpty()
     val hasToken get() = prefs.contains(KEY_TOKEN)
+    private val bridgePrefs = context.applicationContext.getSharedPreferences("bridge", Context.MODE_PRIVATE)
+    /** The phone bridge registration doubles as this assistant's identity (hand-off, presence). */
+    override val deviceId: String get() = bridgePrefs.getString("device_id", "").orEmpty()
 
     fun save(url: String, token: String?) {
         prefs.edit().apply {

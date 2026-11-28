@@ -50,6 +50,13 @@ class RouterTest {
             listOf("core", "clock", "timer", "handsfree", "phone", "pawn").flatMap { Fixtures.resource("fixtures/$it.fixtures") },
         )
 
+    /** pawnai contracts/utterances/shared.fixtures: the Linux assistant must route these the same way. */
+    @Test fun sharedUtterancesMatchTheLinuxAssistant() =
+        Fixtures.assertFastPath(
+            listOf(CoreSkill(), ClockSkill(), TimerSkill(), com.pawnai.assistant.skills.handsfree.HandsFreeSkill(), com.pawnai.assistant.skills.phone.PhoneSkill(), com.pawnai.assistant.skills.pawn.PawnSkill()),
+            Fixtures.resource("contracts/utterances/shared.fixtures"),
+        )
+
     @Test fun fastPathRoutes() = runTest {
         val r = Router(SkillRegistry(skills))
         val t = r.handle("metti un timer di 5 minuti", ctx)

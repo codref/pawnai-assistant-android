@@ -101,8 +101,10 @@ class WakeService : Service() {
                     var n = 0
                     while (n < chunk && capturing) { val r = rec.read(buf, n, chunk - n); if (r <= 0) break; n += r }
                     if (n < chunk) continue
+                    app.link.ring.add(buf, n)
                     val score = detector.accept(buf) ?: continue
                     Log.i(TAG, "wake \"hey pawn\" score %.2f".format(score))
+                    app.link.armClip(score)
                     capturing = false
                     scope.launch { onWake() }
                 }

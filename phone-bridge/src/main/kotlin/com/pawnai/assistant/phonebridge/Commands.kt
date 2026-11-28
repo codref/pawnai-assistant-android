@@ -70,7 +70,15 @@ object LiveTools {
     const val STATUS_NOW = "status_now"
     const val SMS_SEND = "sms_send"
     const val NOTIFY = "notify"
-    val all = listOf(LOCATION_NOW, STATUS_NOW, NOTIFY, SMS_SEND)
+    /** Say a sentence through the voice chain (pawnai docs/ASSISTANTS.md). */
+    const val SPEAK = "speak"
+    /** Start a countdown in the Clock app: args `seconds`, `label?`. */
+    const val TIMER_SET = "timer_set"
+    /** Approve full voice access for another assistant (the laptop): an action, biometric first. */
+    const val ACCESS_APPROVE = "access_approve"
+    val all = listOf(LOCATION_NOW, STATUS_NOW, NOTIFY, SMS_SEND, SPEAK, TIMER_SET, ACCESS_APPROVE)
+    /** Tools that always need an explicit confirmation on the phone, whatever the server says. */
+    val actions = setOf(SMS_SEND, ACCESS_APPROVE)
 }
 
 /**
@@ -93,7 +101,7 @@ class CommandRunner(private val tools: PhoneTools, private val now: () -> Long =
     suspend fun run(command: DeviceCommand): CommandResult? {
         if (command.expired(now())) return null
         if (command.tool !in tools.available()) return CommandResult.error("${command.tool} is not enabled on this phone")
-        val isAction = command.action || command.tool == LiveTools.SMS_SEND
+        val isAction = command.action || command.tool in LiveTools.actions
         if (isAction) {
             val yes = try { tools.confirm(command, command.expiresAtMs) } catch (e: Exception) { false }
             if (command.expired(now())) return null

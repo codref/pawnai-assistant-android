@@ -15,3 +15,11 @@ it | blocca le sessioni | pawn.lock
 it | richiudi l'accesso | pawn.lock
 en | unlock the sessions | pawn.unlock
 en | lock the sessions | pawn.lock
+it | continua qui | pawn.resume
+it | riprendi la conversazione | pawn.resume
+it | continuiamo da qui | pawn.resume
+en | continue here | pawn.resume
+en | pick up where we left off | pawn.resume
+it | sblocca col telefono | pawn.unlock_phone
+it | sblocca dal cellulare | pawn.unlock_phone
+en | unlock with the phone | pawn.unlock_phone

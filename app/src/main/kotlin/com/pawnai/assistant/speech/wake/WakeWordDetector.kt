@@ -16,7 +16,7 @@ import kotlin.random.Random
  */
 class WakeWordDetector(
     private val context: Context,
-    wakeAsset: String = "wake/hey_pawn.onnx",
+    wakeAsset: String = DEFAULT_WAKE,
     val backend: Backend = Backend.XNNPACK,
 ) : Closeable {
     enum class Backend { CPU, XNNPACK, NNAPI }
@@ -39,7 +39,11 @@ class WakeWordDetector(
         env.createSession(context.assets.open(asset).use { it.readBytes() }, o)
     private val mel = load("wake/melspectrogram.onnx")
     private val emb = load("wake/embedding_model.onnx", embOpts)
-    private val wake = load(wakeAsset)
+    /** The model pawn-server serves (Settings → Phone bridge → wake model) wins over the bundled one. */
+    private val wake = com.pawnai.assistant.bridge.WakeModels.current(context)
+        ?.takeIf { wakeAsset == DEFAULT_WAKE }
+        ?.let { f -> runCatching { env.createSession(f.readBytes(), opts) }.getOrNull() }
+        ?: load(wakeAsset)
     private val melIn = mel.inputNames.first()
     private val embIn = emb.inputNames.first()
     private val wakeIn = wake.inputNames.first()
@@ -142,6 +146,7 @@ class WakeWordDetector(
     }
 
     companion object {
+        const val DEFAULT_WAKE = "wake/hey_pawn.onnx"
         const val CHUNK = 1280
         const val CONTEXT = 480 // 160 * 3
         const val MEL_BINS = 32

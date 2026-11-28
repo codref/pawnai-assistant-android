@@ -59,7 +59,7 @@ phases) is in [docs/PLAN.md](docs/PLAN.md).
 | `skill-testkit` | JVM | `FakeSkillContext`, utterance fixtures runner |
 | `brain` | JVM | `Router`: conversation floor → fast path → LLM tool selector → fallback |
 | `skills/*` | JVM | One module per skill (`core`, `clock`, `timer`, `handsfree`, `pawn`, `phone`) |
-| `phone-bridge` | JVM | pawn-server `/v1/devices/*` client, event and command DTOs, `CommandRunner` |
+| `phone-bridge` | JVM | pawn-server `/v1/devices/*` client, event and command DTOs, `CommandRunner`, presence, wake clips/models |
 | `app` | Android | Compose app, platform services (TTS, timers), phone-bridge collectors |
 
 Skills are plain Kotlin with no Android dependency. Platform access goes through
@@ -119,6 +119,34 @@ Code layout:
 - `phone-bridge/`: the HTTP client and the command rules, unit-tested on the JVM.
 - `app/.../bridge/`: collectors, outbox (SQLite), WorkManager upload and command workers, the push service.
 - `app/src/sideload/`: content-provider collectors and `SEND_SMS`.
+
+## Working with the laptop assistant
+
+The phone and the Linux [`pawnai-assistant`](../pawnai-assistant) are one assistant on pawn-server
+(pawnai `docs/ASSISTANTS.md`, protocol in `docs/VOICE_PROTOCOL.md`). The phone-bridge registration
+is the phone's identity.
+
+- **Presence:** while a session runs (or a call is on) the phone reports `active`, otherwise `idle`,
+  so pawn-agent's `assistant_speak` / `assistant_timer` reach the device you are near.
+- **More live tools** (Settings → Phone bridge, each off by default):
+  - **Speak a message**: through the voice chain.
+  - **Start a timer**: in the Clock app.
+  - **Approve other assistants**: when you say "sblocca col telefono" to the laptop, the phone shows
+    "Allow laptop full access for N min?" and needs your fingerprint or screen lock. The expiry is
+    checked again after the prompt, as for `sms_send`.
+- **Hand-off:** "continua qui" / "riprendi la conversazione" takes over the conversation the laptop
+  had in the last 10 minutes. Full access never travels with it. Turns carry the phone's device id,
+  so the laptop can take the conversation back the same way.
+- **Wake word** (Settings → Phone bridge → Wake word, both off by default):
+  - **Share wake clips** saves the 2 s that triggered each "hey pawn" as `confirmed` (a request
+    followed) or `false_wake`, and uploads them on Wi-Fi.
+  - **Use pawn-server's wake model** downloads the model the laptop publishes
+    (`wake-train publish`) when its checksum changes. Hands-free loads it on its next start.
+
+Contract tests: pawnai's `scripts/sync-contracts.sh` copies the golden SSE transcripts and the shared
+utterances into `skill-testkit/src/main/resources/contracts/`. Never edit them there.
+`VoiceContractTest` (skills/pawn) and `RouterTest.sharedUtterancesMatchTheLinuxAssistant` (brain)
+replay them.
 
 ## Writing a skill
 

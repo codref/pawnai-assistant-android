@@ -1,6 +1,7 @@
 package com.pawnai.assistant.skills.pawn
 
 import com.pawnai.assistant.sdk.Card
+import com.pawnai.assistant.sdk.CircuitBreaker
 import com.pawnai.assistant.sdk.Floor
 import com.pawnai.assistant.sdk.Invocation
 import com.pawnai.assistant.sdk.Lang
@@ -27,6 +28,16 @@ import java.util.UUID
  * conversation ends, or when the unlock expires. "Sblocca col telefono" (said to the laptop in the
  * Linux client) means the same thing here: this is the phone.
  *
+ * The conversation is a rolling session per device (`POST /v1/pawn/voice/session`): ending, timing
+ * out or the server's `end` control only release the floor, and the next wake continues the same
+ * conversation until the server rolls it over (idle hours) or the user says "nuova conversazione".
+ * Unregistered phones keep a local `voice:<uuid>` the same way.
+ *
+ * Quick drops ("nota: …") are [NoteSkill]: same server, but never a conversation turn.
+ *
+ * As a reply-chain backend ([tryConverse]) an unreachable server answers null and trips a circuit
+ * breaker, so the next backend (the phone's LLM) answers instead of waiting on a timeout again.
+ *
  * "Continua qui" takes over the conversation the laptop (or another assistant) was having in the last
  * few minutes (pawn-server `/v1/pawn/voice/active` + `claim`, pawnai docs/VOICE_PROTOCOL.md). Turns
  * carry this phone's device id once the phone bridge is registered.
@@ -43,7 +54,19 @@ class PawnSkill(
 
     var conversation: String? = null
         private set
+    /** True after a release: ask the server again on the next turn (resume or roll over). */
+    private var stale = true
     private var failures = 0
+    /** The model the server reported for this session (for the Brain screen). */
+    var serverModel: String? = null
+        private set
+    val breaker = CircuitBreaker()
+
+    /** Why pawn-server can't take a turn right now (cheap: no network), or null. */
+    fun unavailable(ctx: SkillContext): String? {
+        val s = settings(ctx) ?: return "no server configured"
+        return breaker.open(s.url)
+    }
 
     override val intents = listOf(
         intent("pawn.start") {
@@ -96,6 +119,15 @@ class PawnSkill(
             )
             phrases(Lang.EN, "(continue|resume) (here|the conversation)", "pick up where we left off")
         },
+        intent("pawn.new") {
+            description = "Start a new conversation with the pawn agent, forgetting the current one"
+            exposeToLlm = false
+            phrases(
+                Lang.IT, "(nuova|una nuova|un altra) (conversazione|chiacchierata)", "ricominciamo [da capo]",
+                "(cambiamo|cambia) (argomento|discorso)", "dimentica [tutto] [quello che ci siamo detti]",
+            )
+            phrases(Lang.EN, "[a] new (conversation|chat)", "start over", "(change|new) [the] subject", "forget [about] [it|that|everything]")
+        },
         intent("pawn.ask") {
             description = "Ask the pawn agent a question (general knowledge, the user's notes and data)"
             slot("question", SlotType.FreeText(300), "The question, in the user's words")
@@ -104,8 +136,13 @@ class PawnSkill(
         },
     )
 
-    /** Forget the current conversation: the next turn starts a new one on the server. */
-    fun reset() { conversation = null; failures = 0; relockOnReset?.invoke() }
+    /**
+     * Release the conversation: full access closes and the next turn asks the server again, which
+     * resumes the same session while it is recent. Nothing is forgotten.
+     */
+    fun release() { stale = true; failures = 0; relockOnReset?.invoke() }
+    /** Kept for callers of the old API: a release (the session is rolling now). */
+    fun reset() = release()
     /** Set by the app: closing the conversation also closes full access. */
     var relockOnReset: (() -> Unit)? = null
 
@@ -118,12 +155,13 @@ class PawnSkill(
         return when (call.intentId) {
             "pawn.start" -> {
                 if (settings(ctx) == null) return notConfigured(ctx)
-                conversation = newId(); failures = 0
+                failures = 0
                 SkillResult(Speech.Text(if (it) "Dimmi." else "I'm listening."), floor = Floor.Hold(FOLLOW_UP_MS))
             }
+            "pawn.new" -> startNew(ctx)
             "pawn.end" -> {
-                val was = conversation != null
-                reset()
+                val was = conversation != null && !stale
+                release()
                 SkillResult(
                     Speech.Text(if (!was) (if (it) "Non stiamo parlando." else "We're not talking.") else if (it) "Ok, a dopo." else "Okay, talk later."),
                     floor = Floor.Release, endSession = was,
@@ -133,7 +171,7 @@ class PawnSkill(
             "pawn.unlock", "pawn.unlock_phone" -> {
                 if (settings(ctx) == null) return notConfigured(ctx)
                 val a = access(ctx) ?: return SkillResult.say(if (it) "Lo sblocco non è disponibile qui." else "Unlocking isn't available here.")
-                if (conversation == null) { conversation = newId(); failures = 0 } // unlocking implies talking
+                failures = 0 // unlocking implies talking
                 if (a.unlocked) return SkillResult(Speech.Text(if (it) "È già sbloccato." else "It's already unlocked."), floor = Floor.Hold(FOLLOW_UP_MS))
                 a.requestUnlock()
                 // Give the user time to reach the phone; the app announces the result.
@@ -150,33 +188,82 @@ class PawnSkill(
         }
     }
 
-    override suspend fun converse(text: String, ctx: SkillContext): SkillResult {
+    /** The conversation key for the next turn: the device's rolling session, asked again after a release. */
+    private suspend fun ensureConversation(s: PawnServerSettings, ctx: SkillContext): String {
+        val current = conversation
+        if (current != null && !stale) return current
+        val device = s.deviceId.ifBlank { null }
+        val key = if (device == null) current ?: newId() else try {
+            withContext(Dispatchers.IO) { clientFactory(s).session(device, ctx.lang.code) }
+                .also { serverModel = it.model }.conversation
+        } catch (e: PawnServerException) {
+            current ?: newId() // the voice turn will report the server problem
+        }
+        conversation = key; stale = false
+        return key
+    }
+
+    /** "Nuova conversazione": end the session on the server and open a fresh one. */
+    private suspend fun startNew(ctx: SkillContext): SkillResult {
         val s = settings(ctx) ?: return notConfigured(ctx)
         val it = ctx.lang == Lang.IT
-        val conv = conversation ?: newId().also { conversation = it; failures = 0 }
+        val device = s.deviceId.ifBlank { null }
+        val fresh = if (device == null) null else try {
+            withContext(Dispatchers.IO) { clientFactory(s).session(device, ctx.lang.code, new = true) }
+        } catch (e: PawnServerException) { null }
+        access(ctx)?.lock()
+        conversation = fresh?.conversation ?: newId(); stale = false; failures = 0
+        fresh?.model?.let { m -> serverModel = m }
+        return SkillResult(
+            Speech.Text(if (it) "Ok, nuova conversazione." else "Okay, new conversation."),
+            floor = Floor.Hold(FOLLOW_UP_MS),
+        )
+    }
+
+    override suspend fun converse(text: String, ctx: SkillContext): SkillResult {
+        settings(ctx) ?: return notConfigured(ctx)
+        tryConverse(text, ctx)?.let { return it }
+        val it = ctx.lang == Lang.IT
+        if (failures >= MAX_FAILURES) {
+            release()
+            return SkillResult(
+                Speech.Text(if (it) "Pawn non risponde. Chiudo la conversazione." else "Pawn isn't answering. Closing the conversation."),
+                floor = Floor.Release, endSession = true,
+            )
+        }
+        return SkillResult(
+            Speech.Text(if (it) "Non riesco a raggiungere pawn, riprova." else "I can't reach pawn, try again."),
+            floor = Floor.Hold(FOLLOW_UP_MS),
+        )
+    }
+
+    /** One server turn; null when pawn-server can't answer (the breaker then skips it for a while). */
+    override suspend fun tryConverse(text: String, ctx: SkillContext): SkillResult? {
+        val s = settings(ctx) ?: return null
+        if (breaker.open(s.url) != null) { failures++; return null }
+        val it = ctx.lang == Lang.IT
         val answer = try {
+            val conv = ensureConversation(s, ctx)
             val level = if (access(ctx)?.unlocked == true) "full" else "chat"
             withContext(Dispatchers.IO) {
-                clientFactory(s).voice(conv, text, access = level, lang = ctx.lang.code, deviceId = s.deviceId.ifBlank { null })
+                clientFactory(s).voice(
+                    conv, text, access = level, lang = ctx.lang.code,
+                    deviceId = s.deviceId.ifBlank { null }, model = s.model.ifBlank { null },
+                )
             }
         } catch (e: PawnServerException) {
             failures++
-            if (failures >= MAX_FAILURES) {
-                reset()
-                return SkillResult(
-                    Speech.Text(if (it) "Pawn non risponde. Chiudo la conversazione." else "Pawn isn't answering. Closing the conversation."),
-                    floor = Floor.Release, endSession = true,
-                )
-            }
-            return SkillResult(
-                Speech.Text(if (it) "Non riesco a raggiungere pawn, riprova." else "I can't reach pawn, try again."),
-                floor = Floor.Hold(FOLLOW_UP_MS),
-            )
+            val unreachable = e.code == null && (e.message ?: "").startsWith("unreachable")
+            breaker.trip(s.url, e.message ?: "error", if (unreachable) DOWN_UNREACHABLE_MS else DOWN_ERROR_MS)
+            return null
         }
         failures = 0
+        breaker.reset()
+        answer.model?.let { m -> serverModel = m }
         if ("lock" in answer.controls) access(ctx)?.lock()
+        // "end" releases the floor; the rolling session stays open for the next wake.
         val ends = "end" in answer.controls
-        if (ends) { reset(); System.err.println("pawn: server ended the conversation (controls=${answer.controls})") }
+        if (ends) release()
         val (speech, display) = voiceFirst(answer, it)
         return SkillResult(
             Speech.Text(speech),
@@ -202,7 +289,7 @@ class PawnSkill(
             return SkillResult.say(if (it) "Non riesco a riprendere quella conversazione." else "I can't pick that conversation up.")
         }) ?: return SkillResult.say(if (it) "Non c'è una conversazione da riprendere." else "There's no conversation to pick up.")
         access(ctx)?.lock() // access never travels with a conversation
-        conversation = thread.conversation; failures = 0
+        conversation = thread.conversation; stale = false; failures = 0
         val from = thread.fromDevice?.let { d -> if (it) " da $d" else " from $d" }.orEmpty()
         val last = firstSentence(thread.lastAnswer.orEmpty())
         val head = if (it) "Riprendo$from." else "Picking up$from."
@@ -237,8 +324,8 @@ class PawnSkill(
     }
 
     override suspend fun cancel(ctx: SkillContext): SkillResult? {
-        if (conversation == null) return null
-        reset()
+        if (conversation == null || stale) return null
+        release()
         return SkillResult.say(if (ctx.lang == Lang.IT) "Ok, chiudo la conversazione." else "Okay, closing the conversation.")
             .copy(floor = Floor.Release, endSession = true)
     }
@@ -251,5 +338,7 @@ class PawnSkill(
         const val FOLLOW_UP_MS = 8000L
         const val MAX_FAILURES = 3
         const val UNLOCK_WAIT_MS = 30_000L
+        const val DOWN_UNREACHABLE_MS = 60_000L
+        const val DOWN_ERROR_MS = 20_000L
     }
 }

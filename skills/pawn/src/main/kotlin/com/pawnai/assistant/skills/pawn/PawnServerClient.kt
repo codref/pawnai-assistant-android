@@ -20,7 +20,20 @@ interface PawnServerSettings {
     val configured: Boolean get() = url.isNotBlank()
     /** This phone's pawn-server device id (phone bridge registration); empty = not registered. */
     val deviceId: String get() = ""
+    /** Catalog id (`provider@model`) for voice turns; empty = the server's voice model. */
+    val model: String get() = ""
 }
+
+/** `POST /v1/pawn/voice/session`: the device's rolling conversation. */
+data class VoiceSession(
+    val conversation: String,
+    val resumed: Boolean,
+    val turns: Int = 0,
+    val model: String? = null,
+)
+
+/** `POST /v1/assistants/drops`: what to say, and whether the same text was already dropped. */
+data class DropReceipt(val speak: String, val id: String? = null, val duplicate: Boolean = false)
 
 class PawnServerException(message: String, cause: Throwable? = null, val code: Int? = null) : IOException(message, cause)
 
@@ -39,6 +52,8 @@ data class VoiceAnswer(
     val controls: List<String> = emptyList(),
     val runId: String? = null,
     val display: String? = null,
+    /** The catalog id that answered (`done.model`), when the server says. */
+    val model: String? = null,
 )
 
 /**
@@ -57,11 +72,13 @@ class PawnServerClient(
         access: String = "chat",
         lang: String = "it",
         deviceId: String? = null,
+        model: String? = null,
         onProgress: (String) -> Unit = {},
     ): VoiceAnswer {
         val body = buildJsonObject {
             put("conversation", conversation); put("message", message); put("access", access); put("lang", lang)
             if (!deviceId.isNullOrBlank()) put("device_id", deviceId)
+            if (!model.isNullOrBlank()) put("model", model)
         }.toString().toByteArray()
         val conn = try {
             (URL(baseUrl.trimEnd('/') + "/v1/pawn/voice").openConnection() as HttpURLConnection).apply {
@@ -89,6 +106,32 @@ class PawnServerClient(
         } finally {
             conn.disconnect()
         }
+    }
+
+    /** This device's rolling conversation: resumed while recent, else (or with [new]) a fresh one. */
+    fun session(deviceId: String, lang: String = "it", new: Boolean = false): VoiceSession {
+        val o = json("POST", "/v1/pawn/voice/session", buildJsonObject {
+            put("device_id", deviceId); put("lang", lang); if (new) put("new", true)
+        })
+        return parseSession(o)
+    }
+
+    /**
+     * Save one quick drop (`POST /v1/assistants/drops`): no model turn, works in locked access.
+     * Throws [PawnServerException] with the HTTP code (422 empty, 401 bad token, 503 no vault).
+     */
+    fun drop(text: String, deviceId: String? = null, lang: String = "it"): DropReceipt {
+        val o = json("POST", "/v1/assistants/drops", buildJsonObject {
+            put("text", text); put("lang", lang)
+            if (!deviceId.isNullOrBlank()) put("device_id", deviceId)
+        })
+        return parseDrop(o)
+    }
+
+    /** Catalog ids the server offers (`GET /v1/pawn/models`), for the Brain settings. */
+    fun models(): List<String> {
+        val o = json("GET", "/v1/pawn/models", null)
+        return (o["models"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.str("id") }.orEmpty()
     }
 
     /** Newest voice conversation not held by [excludeDevice], or null. */
@@ -140,6 +183,27 @@ class PawnServerClient(
     }
 
     companion object {
+        /** A `POST /v1/assistants/drops` reply. */
+        fun parseDrop(o: JsonObject): DropReceipt {
+            val receipt = o["receipt"] as? JsonObject
+            return DropReceipt(
+                speak = o.str("speak").orEmpty().trim(),
+                id = receipt?.str("id"),
+                duplicate = receipt?.str("duplicate") == "true",
+            )
+        }
+
+        /** A `POST /v1/pawn/voice/session` body (shared with the contract tests). */
+        fun parseSession(o: JsonObject): VoiceSession {
+            val conv = o.str("conversation") ?: throw PawnServerException("no conversation")
+            return VoiceSession(
+                conv,
+                resumed = o.str("resumed") == "true",
+                turns = o.str("turns")?.toIntOrNull() ?: 0,
+                model = o.str("model")?.takeIf { it.isNotBlank() },
+            )
+        }
+
         /** Fold a `/v1/pawn/voice` SSE stream into a [VoiceAnswer] (shared with the contract tests). */
         fun readVoiceStream(reader: BufferedReader, access: String = "chat", onProgress: (String) -> Unit = {}): VoiceAnswer {
             var answer: VoiceAnswer? = null
@@ -153,7 +217,8 @@ class PawnServerClient(
                         display = data.str("display")?.trim()?.takeIf { it.isNotEmpty() },
                     )
                     "error" -> throw PawnServerException(data.str("message") ?: "error")
-                    "done" -> return (answer ?: throw PawnServerException("no answer")).copy(runId = data.str("run_id"))
+                    "done" -> return (answer ?: throw PawnServerException("no answer"))
+                        .copy(runId = data.str("run_id"), model = data.str("model"))
                 }
             }
             return answer ?: throw PawnServerException("no answer")

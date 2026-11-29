@@ -133,6 +133,12 @@ interface Skill {
     /** Called for every utterance while this skill holds the floor and no intent matched. */
     suspend fun converse(text: String, ctx: SkillContext): SkillResult = SkillResult(floor = Floor.Release)
 
+    /**
+     * [converse] as a step of the reply chain: null = "I can't answer right now" (server unreachable),
+     * so the router tries the next backend. Skills that cannot fail just converse.
+     */
+    suspend fun tryConverse(text: String, ctx: SkillContext): SkillResult? = converse(text, ctx)
+
     /** Generic "stop" while this skill is active. Null = nothing to stop. */
     suspend fun cancel(ctx: SkillContext): SkillResult? = null
 }

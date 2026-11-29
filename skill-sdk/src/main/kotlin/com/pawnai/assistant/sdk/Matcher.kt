@@ -15,8 +15,8 @@ data class Match(
 }
 
 /**
- * Deterministic fast path. Exact template matches win; the most specific template (most literal
- * text) wins ties. Slot-free templates also match fuzzily (STT typos: "che ore sonno").
+ * Deterministic fast path. Raw patterns ([IntentSpec.raw], on the utterance as heard) are tried
+ * first; then exact template matches win; the most specific template (most literal text) wins ties. Slot-free templates also match fuzzily (STT typos: "che ore sonno").
  * Utterances are only matched against templates of their own language.
  */
 class IntentMatcher(skills: List<Skill>, private val fuzzyThreshold: Double = 0.85) {
@@ -31,8 +31,34 @@ class IntentMatcher(skills: List<Skill>, private val fuzzyThreshold: Double = 0.
         }
     }
 
+    private val rawByLang: Map<Lang, List<Pair<String, IntentSpec>>> = Lang.entries.associateWith { lang ->
+        skills.flatMap { skill ->
+            skill.intents.filter { !it.raw[lang].isNullOrEmpty() }.map { skill.manifest.id to it }
+        }
+    }
+
+    private fun matchRaw(utterance: String, lang: Lang, only: Set<String>?): Match? {
+        for ((skillId, intent) in rawByLang.getValue(lang)) {
+            if (only != null && intent.id !in only) continue
+            for (re in intent.raw.getValue(lang)) {
+                val m = re.matchEntire(utterance) ?: continue
+                val slots = mutableMapOf<String, Any>()
+                var ok = true
+                for (spec in intent.slots) {
+                    val value = runCatching { m.groups[spec.name]?.value }.getOrNull() ?: continue
+                    val parsed = spec.type.parse(value, lang)
+                    if (parsed == null) { ok = false; break }
+                    slots[spec.name] = parsed
+                }
+                if (ok) return Match(skillId, intent, slots, fuzzy = false, template = re.pattern)
+            }
+        }
+        return null
+    }
+
     /** [only] restricts matching to these intent ids (used while a skill holds the floor). */
     fun match(utterance: String, lang: Lang, only: Set<String>? = null): Match? {
+        matchRaw(utterance, lang, only)?.let { return it }
         val text = Text.stripFillers(Text.normalize(utterance), lang)
         if (text.isEmpty()) return null
         val entries = byLang.getValue(lang).filter { only == null || it.intent.id in only }

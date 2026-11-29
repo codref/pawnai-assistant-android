@@ -98,6 +98,7 @@ class MainActivity : ComponentActivity() {
             )
             Route.PHONE_BRIDGE -> com.pawnai.assistant.ui.settings.PhoneBridgeSettingsScreen(app)
             Route.VOICE -> com.pawnai.assistant.voice.VoiceSetupScreen(app)
+            Route.BRAIN -> com.pawnai.assistant.ui.settings.BrainSetupScreen(app)
             Route.AUDIO -> AudioSettingsScreen(app)
             Route.HANDS_FREE -> HandsFreeSettingsScreen(handsFree, ::toggleHandsFree, isAssistant, ::openAssistantSettings)
             Route.DIAGNOSTICS -> SpikeScreen(probeRunning, ::runProbe)

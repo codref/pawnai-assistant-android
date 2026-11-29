@@ -1,8 +1,12 @@
 package com.pawnai.assistant
 
 import android.content.Context
+import com.pawnai.assistant.brain.ReplyBackend
 import com.pawnai.assistant.brain.Route
 import com.pawnai.assistant.brain.Router
+import com.pawnai.assistant.brain.SelectorBackend
+import com.pawnai.assistant.brain.SkillBackend
+import com.pawnai.assistant.llm.BackendId
 import com.pawnai.assistant.brain.Turn
 import com.pawnai.assistant.llm.GemmaToolSelector
 import com.pawnai.assistant.platform.AndroidTimerService
@@ -35,7 +39,8 @@ data class TurnEntry(
 )
 
 /**
- * Process-wide assistant brain: skills, router (fast path → Gemma → fallback) and the turn log.
+ * Process-wide assistant brain: skills, router (fast path → the user's reply chain: pawn-server and/or
+ * Gemma, Settings → Brain) and the turn log.
  * Shared by the text console and the voice session; speech output is the caller's job.
  */
 class AssistantBrain(context: Context) {
@@ -48,7 +53,7 @@ class AssistantBrain(context: Context) {
         com.pawnai.assistant.sdk.PhoneBridgeControl::class to com.pawnai.assistant.bridge.AndroidPhoneBridgeControl(app),
         com.pawnai.assistant.skills.pawn.PawnAccess::class to (app as PawnApp).access,
     )
-    private val pawn = com.pawnai.assistant.skills.pawn.PawnSkill().apply {
+    val pawn = com.pawnai.assistant.skills.pawn.PawnSkill().apply {
         relockOnReset = { (app as PawnApp).access.lock() } // the end of the conversation closes full access
     }
     val registry = SkillRegistry(
@@ -57,11 +62,29 @@ class AssistantBrain(context: Context) {
             com.pawnai.assistant.skills.handsfree.HandsFreeSkill(),
             com.pawnai.assistant.skills.phone.PhoneSkill(),
             pawn,
+            com.pawnai.assistant.skills.pawn.NoteSkill(),
         ),
     )
     val llm: GemmaToolSelector? = GemmaToolSelector.modelFile(app).takeIf { it.exists() }
         ?.let { GemmaToolSelector(app, it, registry) }
-    private val router = Router(registry, llm)
+    private val brainSettings = (app as PawnApp).brainSettings
+    private val localBackend: ReplyBackend? = llm?.let { SelectorBackend(BackendId.LOCAL.name.lowercase(), it) }
+    private val pawnBackend: ReplyBackend = SkillBackend(BackendId.PAWN.name.lowercase(), "pawn") { ctx -> pawn.unavailable(ctx) }
+    private val router = Router(registry).apply { remoteSkills = setOf("pawn") }
+
+    /** The reply chain in the user's order (a missing Gemma model simply drops out). */
+    fun chain(): List<ReplyBackend> = brainSettings.current.chain.mapNotNull {
+        when (it) {
+            BackendId.PAWN -> pawnBackend
+            BackendId.LOCAL -> localBackend
+        }
+    }
+
+    /** Why [id] can't answer right now, or null (for the Brain screen; cheap). */
+    fun unavailable(id: BackendId): String? = when (id) {
+        BackendId.PAWN -> pawn.unavailable(context(Lang.IT) {})
+        BackendId.LOCAL -> if (llm == null) "model not installed (${GemmaToolSelector.MODEL_FILE})" else null
+    }
     private val mutex = Mutex()
 
     private val _turns = MutableStateFlow<List<TurnEntry>>(emptyList())
@@ -69,26 +92,26 @@ class AssistantBrain(context: Context) {
 
     val floorHolder: String? get() = router.floorHolder
     val floorListenMs: Long get() = router.floorListenMs
-    /** Nobody spoke in the follow-up window: an open pawn conversation (and its full access) ends too. */
+    /** Nobody spoke in the follow-up window: the floor and full access close; the pawn session rolls on. */
     fun floorTimedOut() {
-        if (router.floorHolder == "pawn") pawn.reset()
+        if (router.floorHolder == "pawn") pawn.release()
         router.floorTimedOut()
     }
 
     /**
-     * Headphones session: open a fresh pawn-server conversation that holds the floor from the first
+     * Headphones session: continue the rolling pawn-server conversation, holding the floor from the first
      * word (no "parliamo", no Gemma detour). Local commands still run locally. False = no server.
      */
     suspend fun beginConversation(): Boolean = mutex.withLock {
         if (!server.configured) return@withLock false
-        pawn.reset()
+        pawn.release()
         router.hold("pawn", com.pawnai.assistant.skills.pawn.PawnSkill.FOLLOW_UP_MS)
         true
     }
 
-    /** Close the session's conversation: the next session starts a new one. */
+    /** Close the session's conversation: the next session asks the server again (resume or roll over). */
     suspend fun endConversation() = mutex.withLock {
-        pawn.reset()
+        pawn.release()
         router.floorTimedOut()
     }
 
@@ -102,10 +125,27 @@ class AssistantBrain(context: Context) {
 
     suspend fun handle(utterance: String, lang: Lang, announce: (String) -> Unit = {}): Turn =
         mutex.withLock {
-            // Misses go to pawn-server when configured; otherwise Gemma's own words answer them.
-            router.fallbackSkillId = if (server.configured) "pawn" else null
+            router.chain = chain()
             router.handle(utterance, context(lang, announce))
         }
+
+    /**
+     * Brain screen test: route [text] like a spoken turn and describe who answered. The floor is
+     * dropped afterwards so a test never leaves a conversation listening.
+     */
+    suspend fun probe(text: String, lang: Lang): String = mutex.withLock {
+        router.chain = chain()
+        val t0 = System.nanoTime()
+        val turn = router.handle(text, context(lang) {})
+        val ms = (System.nanoTime() - t0) / 1_000_000
+        router.floorTimedOut()
+        val said = (turn.result.speech as? com.pawnai.assistant.sdk.Speech.Text)?.text.orEmpty()
+        buildString {
+            append(turn.backend ?: turn.skillId ?: "-").append(" · ").append(turn.route.name.lowercase()).append(" · ").append(ms).append(" ms")
+            if (turn.skipped.isNotEmpty()) append("\nskipped: ").append(turn.skipped.joinToString("; "))
+            if (said.isNotBlank()) append("\n“").append(said).append("”")
+        }
+    }
 
     fun record(entry: TurnEntry) = _turns.update { it + entry }
 }

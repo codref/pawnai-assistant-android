@@ -46,14 +46,14 @@ class RouterTest {
 
     @Test fun allFixturesTogetherHaveNoCrossSkillConflicts() =
         Fixtures.assertFastPath(
-            listOf(CoreSkill(), ClockSkill(), TimerSkill(), com.pawnai.assistant.skills.handsfree.HandsFreeSkill(), com.pawnai.assistant.skills.phone.PhoneSkill(), com.pawnai.assistant.skills.pawn.PawnSkill()),
-            listOf("core", "clock", "timer", "handsfree", "phone", "pawn").flatMap { Fixtures.resource("fixtures/$it.fixtures") },
+            listOf(CoreSkill(), ClockSkill(), TimerSkill(), com.pawnai.assistant.skills.handsfree.HandsFreeSkill(), com.pawnai.assistant.skills.phone.PhoneSkill(), com.pawnai.assistant.skills.pawn.PawnSkill(), com.pawnai.assistant.skills.pawn.NoteSkill()),
+            listOf("core", "clock", "timer", "handsfree", "phone", "pawn", "note").flatMap { Fixtures.resource("fixtures/$it.fixtures") },
         )
 
     /** pawnai contracts/utterances/shared.fixtures: the Linux assistant must route these the same way. */
     @Test fun sharedUtterancesMatchTheLinuxAssistant() =
         Fixtures.assertFastPath(
-            listOf(CoreSkill(), ClockSkill(), TimerSkill(), com.pawnai.assistant.skills.handsfree.HandsFreeSkill(), com.pawnai.assistant.skills.phone.PhoneSkill(), com.pawnai.assistant.skills.pawn.PawnSkill()),
+            listOf(CoreSkill(), ClockSkill(), TimerSkill(), com.pawnai.assistant.skills.handsfree.HandsFreeSkill(), com.pawnai.assistant.skills.phone.PhoneSkill(), com.pawnai.assistant.skills.pawn.PawnSkill(), com.pawnai.assistant.skills.pawn.NoteSkill()),
             Fixtures.resource("contracts/utterances/shared.fixtures"),
         )
 
@@ -90,6 +90,23 @@ class RouterTest {
         assertThat(r.handle("che ore sono", ctx).skillId).isEqualTo("clock")
     }
 
+    @Test fun quickDropWinsTheFastPathEvenMidConversation() = runTest {
+        val r = Router(SkillRegistry(skills + com.pawnai.assistant.skills.pawn.NoteSkill()))
+        val t = r.handle("Nota: comprare il latte", ctx)
+        assertThat(t.route).isEqualTo(Route.FAST_PATH)
+        assertThat(t.invocation?.slots?.get("text")).isEqualTo("comprare il latte")
+
+        r.handle("parliamo", ctx)
+        val mid = r.handle("nota, chiama Anna per il preventivo", ctx)
+        assertThat(mid.route).isEqualTo(Route.FLOOR_LOCAL)
+        assertThat(mid.skillId).isEqualTo("note")
+        assertThat(chat.heard).isEmpty() // never a conversation turn
+        assertThat(r.floorHolder).isEqualTo("chat") // and the conversation stays open
+
+        // Without the colon or comma it is just talk.
+        assertThat(r.handle("note che cosa hai detto", ctx).route).isEqualTo(Route.FLOOR_CONVERSE)
+    }
+
     @Test fun holdOpensConversationWithoutTrigger() = runTest {
         val r = Router(SkillRegistry(skills))
         r.hold("chat", 60_000)
@@ -106,15 +123,17 @@ class RouterTest {
         assertThat(r.floorHolder).isNull()
     }
 
-    @Test fun toolSelectorThenFallbackThenUnknown() = runTest {
+    @Test fun toolCallFallbackAndUnknown() = runTest {
         val selector = ToolSelector { _, lang, reg ->
             Invocation("clock", "clock.date", emptyMap(), lang, "", Invocation.Source.TOOL_CALL)
                 .takeIf { reg.skill("clock") != null }?.let { Selection.Call(it) }
         }
-        assertThat(Router(SkillRegistry(skills), selector).handle("in che data siamo arrivati", ctx).route)
-            .isEqualTo(Route.TOOL_CALL)
+        val local = Router(SkillRegistry(skills), listOf(SelectorBackend("local", selector)))
+        val t = local.handle("in che data siamo arrivati", ctx)
+        assertThat(t.route).isEqualTo(Route.TOOL_CALL)
+        assertThat(t.backend).isEqualTo("local")
 
-        val withFallback = Router(SkillRegistry(skills), fallbackSkillId = "chat")
+        val withFallback = Router(SkillRegistry(skills), listOf(SkillBackend("pawn", "chat")))
         val fb = withFallback.handle("raccontami una barzelletta", ctx)
         assertThat(fb.route).isEqualTo(Route.FALLBACK)
         assertThat(withFallback.floorHolder).isEqualTo("chat")
@@ -123,13 +142,70 @@ class RouterTest {
         assertThat(unknown.route).isEqualTo(Route.UNKNOWN)
     }
 
-    @Test fun llmWordsOnlyWithoutFallback() = runTest {
-        val talker = ToolSelector { _, _, _ -> Selection.Reply("Ecco una barzelletta.") }
-        val local = Router(SkillRegistry(skills), talker).handle("raccontami una barzelletta", ctx)
-        assertThat(local.route).isEqualTo(Route.LLM_REPLY)
-        assertThat((local.result.speech as Speech.Text).text).isEqualTo("Ecco una barzelletta.")
+    private val talker = ToolSelector { _, _, _ -> Selection.Reply("Ecco una barzelletta.") }
 
-        val server = Router(SkillRegistry(skills), talker, fallbackSkillId = "chat").handle("raccontami una barzelletta", ctx)
-        assertThat(server.route).isEqualTo(Route.FALLBACK)
+    @Test fun chainOrderDecidesWhoAnswers() = runTest {
+        val localFirst = Router(SkillRegistry(skills), listOf(SelectorBackend("local", talker), SkillBackend("pawn", "chat")))
+        val a = localFirst.handle("raccontami una barzelletta", ctx)
+        assertThat(a.route).isEqualTo(Route.LLM_REPLY)
+        assertThat((a.result.speech as Speech.Text).text).isEqualTo("Ecco una barzelletta.")
+
+        val pawnFirst = Router(SkillRegistry(skills), listOf(SkillBackend("pawn", "chat"), SelectorBackend("local", talker)))
+        val b = pawnFirst.handle("raccontami una barzelletta", ctx)
+        assertThat(b.route).isEqualTo(Route.FALLBACK)
+        assertThat(b.backend).isEqualTo("pawn")
+    }
+
+    @Test fun unavailableAndDecliningBackendsAreSkipped() = runTest {
+        val down = SkillBackend("pawn", "chat") { "unreachable" }
+        val silent = SelectorBackend("mute", { _, _, _ -> null })
+        val r = Router(SkillRegistry(skills), listOf(down, silent, SelectorBackend("local", talker)))
+        val t = r.handle("raccontami una barzelletta", ctx)
+        assertThat(t.backend).isEqualTo("local")
+        assertThat(t.skipped).containsExactly("pawn: unreachable", "mute: declined")
+        assertThat(chat.heard).isEmpty()
+    }
+
+    @Test fun localSkillsWinEvenWithPawnFirst() = runTest {
+        val r = Router(SkillRegistry(skills), listOf(SkillBackend("pawn", "chat"), SelectorBackend("local", talker)))
+        val t = r.handle("che ore sono", ctx)
+        assertThat(t.route).isEqualTo(Route.FAST_PATH)
+        assertThat(t.skillId).isEqualTo("clock")
+        assertThat(chat.heard).isEmpty()
+    }
+
+    /** A conversational backend that can be switched off-line, like pawn-server. */
+    private class FlakyChat : Skill {
+        var online = true
+        override val manifest = SkillManifest("flaky", mapOf(Lang.IT to "Flaky"))
+        override val intents = listOf(intent("flaky.start") { description = "Start"; phrases(Lang.IT, "apri flaky") })
+        override suspend fun handle(call: Invocation, ctx: SkillContext) = SkillResult(Speech.Text("Dimmi."), floor = Floor.Hold(8000))
+        override suspend fun tryConverse(text: String, ctx: SkillContext) =
+            if (online) SkillResult(Speech.Text("server: $text"), floor = Floor.Hold(8000)) else null
+        override suspend fun converse(text: String, ctx: SkillContext) =
+            tryConverse(text, ctx) ?: SkillResult(Speech.Text("non raggiungibile"), floor = Floor.Hold(8000))
+    }
+
+    @Test fun floorHolderOfflineFallsToTheRestOfTheChain() = runTest {
+        val flaky = FlakyChat()
+        val r = Router(SkillRegistry(skills + flaky), listOf(SkillBackend("pawn", "flaky"), SelectorBackend("local", talker)))
+        r.handle("apri flaky", ctx)
+        assertThat(r.floorHolder).isEqualTo("flaky")
+        flaky.online = false
+        val t = r.handle("raccontami una barzelletta", ctx)
+        assertThat(t.backend).isEqualTo("local")
+        assertThat(t.skipped).containsExactly("pawn: unreachable")
+        flaky.online = true
+        assertThat(r.handle("e poi?", ctx).route).isEqualTo(Route.FLOOR_CONVERSE)
+    }
+
+    @Test fun toolCallIntoADisabledRemoteSkillDeclines() = runTest {
+        val askChat = ToolSelector { _, lang, _ ->
+            Selection.Call(Invocation("chat", "chat.start", emptyMap(), lang, "", Invocation.Source.TOOL_CALL))
+        }
+        val r = Router(SkillRegistry(skills), listOf(SelectorBackend("local", askChat))).apply { remoteSkills = setOf("chat") }
+        assertThat(r.handle("chiedi al server una cosa", ctx).route).isEqualTo(Route.UNKNOWN)
+        r.chain = listOf(SelectorBackend("local", askChat), SkillBackend("pawn", "chat"))
+        assertThat(r.handle("chiedi al server una cosa", ctx).route).isEqualTo(Route.TOOL_CALL)
     }
 }

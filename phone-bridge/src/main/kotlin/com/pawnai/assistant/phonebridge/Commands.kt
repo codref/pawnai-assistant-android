@@ -72,7 +72,7 @@ object LiveTools {
     const val NOTIFY = "notify"
     /** Say a sentence through the voice chain (pawnai docs/ASSISTANTS.md). */
     const val SPEAK = "speak"
-    /** Start a countdown in the Clock app: args `seconds`, `label?`. */
+    /** Start an in-app countdown: args `seconds`, `label?`. */
     const val TIMER_SET = "timer_set"
     /** Approve full voice access for another assistant (the laptop): an action, biometric first. */
     const val ACCESS_APPROVE = "access_approve"

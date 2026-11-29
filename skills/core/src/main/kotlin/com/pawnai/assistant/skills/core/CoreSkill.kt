@@ -7,6 +7,7 @@ import com.pawnai.assistant.sdk.Skill
 import com.pawnai.assistant.sdk.SkillContext
 import com.pawnai.assistant.sdk.SkillManifest
 import com.pawnai.assistant.sdk.SkillResult
+import com.pawnai.assistant.sdk.TimerService
 import com.pawnai.assistant.sdk.intent
 import java.time.LocalTime
 
@@ -37,10 +38,27 @@ class CoreSkill : Skill {
     )
 
     override suspend fun handle(call: Invocation, ctx: SkillContext): SkillResult = when (call.intentId) {
-        BuiltinIntents.CANCEL -> SkillResult.say(if (ctx.lang == Lang.IT) "Ok." else "Okay.")
+        BuiltinIntents.CANCEL -> dismissRingingOrOk(ctx)
         "core.greeting" -> SkillResult.say(greeting(ctx))
         "core.help" -> SkillResult.say(help(ctx))
         else -> SkillResult.Silent
+    }
+
+    /** Alexa-like: bare "stop"/"basta" silences a ringing timer when nothing else claimed cancel. */
+    private suspend fun dismissRingingOrOk(ctx: SkillContext): SkillResult {
+        val service = ctx.services.get<TimerService>()
+        val ringing = service?.list()?.filter { it.ringing }.orEmpty()
+        when {
+            ringing.size == 1 -> {
+                service?.dismiss(ringing[0].id)
+                return SkillResult.say(if (ctx.lang == Lang.IT) "Ok, timer spento." else "Okay, timer silenced.")
+            }
+            ringing.size > 1 -> return SkillResult.say(
+                if (ctx.lang == Lang.IT) "Quale timer vuoi spegnere? ${ringing.joinToString { it.name ?: it.label }}"
+                else "Which timer should I silence? ${ringing.joinToString { it.name ?: it.label }}",
+            )
+        }
+        return SkillResult.say(if (ctx.lang == Lang.IT) "Ok." else "Okay.")
     }
 
     private fun greeting(ctx: SkillContext): String {

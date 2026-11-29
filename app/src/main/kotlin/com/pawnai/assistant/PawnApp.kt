@@ -9,6 +9,7 @@ import kotlinx.coroutines.SupervisorJob
 class PawnApp : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val access by lazy { com.pawnai.assistant.access.PhoneAccess(this) }
+    val timers by lazy { com.pawnai.assistant.platform.AndroidTimerService(this) }
     val brain by lazy { AssistantBrain(this) }
     val voiceSettings by lazy { com.pawnai.assistant.voice.VoiceSettings(this) }
     val voices by lazy { com.pawnai.assistant.voice.VoiceEngines(this, brain.server) }
@@ -27,6 +28,9 @@ class PawnApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Eager timer store + fire announcements (also reschedules alarms after process start).
+        timers
+        com.pawnai.assistant.platform.TimerAlerts.start(this)
         // Collectors + periodic upload only when the user switched the bridge on (off by default).
         if (bridgeSettings.current.enabled) bridge.onAppStart()
         if (link.shareWakeClips || link.useServerModel) com.pawnai.assistant.bridge.WakeLinkWork.now(this)

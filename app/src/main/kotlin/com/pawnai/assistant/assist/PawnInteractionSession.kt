@@ -1,6 +1,7 @@
 package com.pawnai.assistant.assist
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
@@ -19,7 +20,9 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.pawnai.assistant.MainActivity
 import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.platform.AndroidTimerService
 import com.pawnai.assistant.sdk.Lang
 import com.pawnai.assistant.session.AssistantService
 import com.pawnai.assistant.session.SessionState
@@ -62,6 +65,8 @@ class PawnInteractionSession(context: Context) : VoiceInteractionSession(context
                         turns = turns.filter { it.voice && it.atMillis >= startedAt },
                         onDismiss = { hide() },
                         onRing = { if (app.session.running) AssistantService.stop(context, "overlay ring tap") else startVoice() },
+                        timers = app.timers,
+                        onTimerClick = { id -> openTimerDetail(id) },
                     )
                 }
             }
@@ -75,14 +80,25 @@ class PawnInteractionSession(context: Context) : VoiceInteractionSession(context
         startVoice()
     }
 
+    private fun openTimerDetail(id: String) {
+        val i = Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            .putExtra(AndroidTimerService.EXTRA_ID, id)
+        context.startActivity(i)
+        hide()
+    }
+
     private fun startVoice() {
         if (app.session.running) return
         AssistantService.start(context, Lang.IT)
         // Close the overlay a moment after the voice session ends (silence, "stop", follow-up timeout).
         lifecycleScope.launch {
             app.session.state.drop(1).first { it == SessionState.Idle }
-            // Details on screen (a card on the last turn): leave time to read them; tap outside to close sooner.
-            val hasDetails = app.brain.turns.value.lastOrNull()?.card is com.pawnai.assistant.sdk.Card.Message
+            // Details / live countdown: leave time to read; tap outside to close sooner.
+            val lastCard = app.brain.turns.value.lastOrNull()?.card
+            val hasDetails = lastCard is com.pawnai.assistant.sdk.Card.Message ||
+                lastCard is com.pawnai.assistant.sdk.Card.Countdown ||
+                app.timers.list().isNotEmpty()
             kotlinx.coroutines.delay(if (hasDetails) 30_000 else 1500)
             if (!app.session.running) hide()
         }

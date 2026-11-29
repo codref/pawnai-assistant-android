@@ -10,7 +10,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import com.pawnai.assistant.MainActivity
 import com.pawnai.assistant.PawnApp
-import com.pawnai.assistant.platform.AndroidTimerService
 import com.pawnai.assistant.sdk.Lang
 import com.pawnai.assistant.access.ActionConfirmations
 import com.pawnai.assistant.phonebridge.DeviceCommand
@@ -25,7 +24,7 @@ import kotlinx.serialization.json.put
  * Runs the live tools on this phone. Reads answer at once; `sms_send` only runs after the user
  * confirms the exact message on the phone ([ActionConfirmations]), which the server cannot bypass.
  * `access_approve` (the laptop asking for full pawn access) needs the same biometric confirmation;
- * `speak` and `timer_set` let pawn-agent reach the user through this phone (pawnai docs/ASSISTANTS.md).
+ * `speak` and `timer_set` let pawn-agent reach the user through this phone's in-app timer / TTS.
  */
 class DeviceToolRunner(private val context: Context, private val settings: BridgeSettings) : PhoneTools {
 
@@ -83,9 +82,10 @@ class DeviceToolRunner(private val context: Context, private val settings: Bridg
         LiveTools.SPEAK -> { speak(command.arg("text")?.takeIf { it.isNotBlank() } ?: error("missing text")); null }
         LiveTools.TIMER_SET -> {
             val seconds = command.arg("seconds")?.toDoubleOrNull()?.toInt()?.takeIf { it > 0 } ?: error("seconds must be a positive number")
-            val label = command.arg("label")?.takeIf { it.isNotBlank() } ?: "Pawn"
-            if (!AndroidTimerService(context).startTimer(seconds, label)) error("no clock app can start a timer")
-            buildJsonObject { put("seconds", seconds) }
+            val label = command.arg("label")?.takeIf { it.isNotBlank() }
+            val app = context.applicationContext as PawnApp
+            val t = app.timers.start(seconds, label) ?: error("could not start timer")
+            buildJsonObject { put("seconds", seconds); put("id", t.id); put("label", t.label) }
         }
         LiveTools.ACCESS_APPROVE -> null // confirmed above; the server records the grant
         LiveTools.SMS_SEND -> {

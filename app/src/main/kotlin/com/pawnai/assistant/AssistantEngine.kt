@@ -5,7 +5,6 @@ import com.pawnai.assistant.brain.Route
 import com.pawnai.assistant.brain.Router
 import com.pawnai.assistant.brain.Turn
 import com.pawnai.assistant.llm.GemmaToolSelector
-import com.pawnai.assistant.platform.AndroidTimerService
 import com.pawnai.assistant.sdk.Card
 import com.pawnai.assistant.sdk.Lang
 import com.pawnai.assistant.sdk.Services
@@ -39,17 +38,17 @@ data class TurnEntry(
  * Shared by the text console and the voice session; speech output is the caller's job.
  */
 class AssistantBrain(context: Context) {
-    private val app = context.applicationContext
+    private val app = context.applicationContext as PawnApp
     val server = com.pawnai.assistant.settings.ServerSettings(app)
     private val services = Services.of(
         com.pawnai.assistant.skills.pawn.PawnServerSettings::class to server,
-        TimerService::class to AndroidTimerService(app),
+        TimerService::class to app.timers,
         com.pawnai.assistant.sdk.HandsFreeControl::class to com.pawnai.assistant.handsfree.AndroidHandsFreeControl(app),
         com.pawnai.assistant.sdk.PhoneBridgeControl::class to com.pawnai.assistant.bridge.AndroidPhoneBridgeControl(app),
-        com.pawnai.assistant.skills.pawn.PawnAccess::class to (app as PawnApp).access,
+        com.pawnai.assistant.skills.pawn.PawnAccess::class to app.access,
     )
     private val pawn = com.pawnai.assistant.skills.pawn.PawnSkill().apply {
-        relockOnReset = { (app as PawnApp).access.lock() } // the end of the conversation closes full access
+        relockOnReset = { app.access.lock() } // the end of the conversation closes full access
     }
     val registry = SkillRegistry(
         listOf(

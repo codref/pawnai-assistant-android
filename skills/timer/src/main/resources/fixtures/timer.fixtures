@@ -3,10 +3,38 @@ it | imposta un timer da dieci minuti | timer.set | duration=600
 it | timer di un'ora e mezza | timer.set | duration=5400
 it | avvisami tra mezz'ora | timer.set | duration=1800
 it | fai partire un timer di 2 minuti e 30 secondi | timer.set | duration=150
+it | metti un timer pasta di 10 minuti | timer.set | duration=600,name=pasta
 it | metti un timer di 30 ore | -
 it | metti un timer | -
+it | quanto manca | timer.status
+it | quanto tempo manca al timer | timer.status
+it | quanto manca al timer pasta | timer.status | name=pasta
+it | timer attivi | timer.status
+it | cancella il timer | timer.cancel
+it | ferma il timer pasta | timer.cancel | name=pasta
+it | metti in pausa il timer | timer.pause
+it | pausa il timer pasta | timer.pause | name=pasta
+it | riprendi il timer | timer.resume
+it | riprendi il timer pasta | timer.resume | name=pasta
+it | aggiungi 2 minuti al timer | timer.add | duration=120
+it | aggiungi 5 minuti al timer pasta | timer.add | duration=300,name=pasta
+it | silenzia il timer | timer.dismiss
+it | spegni l'allarme | timer.dismiss
 en | set a timer for 5 minutes | timer.set | duration=300
 en | start a 10 minute timer | timer.set | duration=600
 en | timer for an hour and a half | timer.set | duration=5400
 en | remind me in twenty five minutes | timer.set | duration=1500
+en | set a pasta timer for 10 minutes | timer.set | duration=600,name=pasta
 en | set a timer | -
+en | how much time is left | timer.status
+en | how much time left on the pasta timer | timer.status | name=pasta
+en | list the timers | timer.status
+en | cancel the timer | timer.cancel
+en | stop the pasta timer | timer.cancel | name=pasta
+en | pause the timer | timer.pause
+en | pause the pasta timer | timer.pause | name=pasta
+en | resume the timer | timer.resume
+en | add 2 minutes to the timer | timer.add | duration=120
+en | add five minutes to the pasta timer | timer.add | duration=300,name=pasta
+en | dismiss the alarm | timer.dismiss
+en | silence the timer | timer.dismiss

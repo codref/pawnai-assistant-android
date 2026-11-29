@@ -1,6 +1,8 @@
 package com.pawnai.assistant.sdk
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 import java.time.Clock
 import kotlin.reflect.KClass
 
@@ -74,9 +76,60 @@ class Services(private val map: Map<KClass<*>, Any> = emptyMap()) {
     }
 }
 
-/** System timer (the app hands it to the Clock app so it survives reboots and Doze). */
+/** Live countdown owned by the app (AlarmManager + HUD), not the system Clock. */
+data class TimerInfo(
+    val id: String,
+    /** Optional user name ("pasta"); null for anonymous timers. */
+    val name: String?,
+    /** Spoken/display label ("Timer di 5 minuti", "pasta"). */
+    val label: String,
+    val totalSeconds: Int,
+    val remainingSeconds: Int,
+    /** Wall-clock end; null while paused or ringing. */
+    val endsAtMillis: Long?,
+    val paused: Boolean,
+    val ringing: Boolean,
+    val startedAtMillis: Long,
+)
+
+sealed interface TimerEvent {
+    data class Fired(val timer: TimerInfo) : TimerEvent
+    data class Dismissed(val id: String) : TimerEvent
+}
+
+/**
+ * App-owned countdown timers. Skills stay JVM-testable; the Android impl persists, schedules exact
+ * alarms, and drives the cyberpunk HUD via [timers].
+ */
 interface TimerService {
-    suspend fun startTimer(seconds: Int, label: String): Boolean
+    val timers: StateFlow<List<TimerInfo>>
+    val events: SharedFlow<TimerEvent>
+
+    /**
+     * Start a countdown. [name] is an optional short handle the user can refer to later;
+     * [label] is the spoken/display string (defaults to [name] or "Timer").
+     */
+    suspend fun start(seconds: Int, name: String? = null, label: String? = null): TimerInfo?
+
+    fun list(): List<TimerInfo>
+
+    /**
+     * Resolve by id or case-insensitive name. Null [idOrName] picks the sole non-finished timer,
+     * or the sole ringing one when any are ringing. Ambiguous → null (caller should ask).
+     */
+    fun find(idOrName: String? = null): TimerInfo?
+
+    suspend fun cancel(idOrName: String? = null): TimerInfo?
+    suspend fun pause(idOrName: String? = null): TimerInfo?
+    suspend fun resume(idOrName: String? = null): TimerInfo?
+    suspend fun add(seconds: Int, idOrName: String? = null): TimerInfo?
+    /**
+     * Remove time from a running or paused timer. Remaining is clamped to at least 1 second
+     * (does not auto-fire). Null if ringing or [seconds] ≤ 0.
+     */
+    suspend fun subtract(seconds: Int, idOrName: String? = null): TimerInfo?
+    /** Stop a ringing alarm (or the sole ringing timer). */
+    suspend fun dismiss(idOrName: String? = null): TimerInfo?
 }
 
 /** Hands-free ("hey pawn") switch. Turning it on can fail when the app is not in the foreground. */

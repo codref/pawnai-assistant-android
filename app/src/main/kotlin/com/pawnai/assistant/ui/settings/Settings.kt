@@ -32,6 +32,7 @@ import com.pawnai.assistant.ui.Pawn
 /** Where the app is. A fixed two-level tree: Console → Settings → one page. */
 enum class Route(val title: String, val parent: Route?) {
     CONSOLE("Console", null),
+    TIMER_DETAIL("Timer", CONSOLE),
     SETTINGS("Settings", CONSOLE),
     SERVER("Pawn server", SETTINGS),
     PHONE_BRIDGE("Phone bridge", SETTINGS),

@@ -130,7 +130,7 @@ is the phone's identity.
   so pawn-agent's `assistant_speak` / `assistant_timer` reach the device you are near.
 - **More live tools** (Settings → Phone bridge, each off by default):
   - **Speak a message**: through the voice chain.
-  - **Start a timer**: in the Clock app.
+  - **Start a timer**: in-app countdown (voice-controllable).
   - **Approve other assistants**: when you say "sblocca col telefono" to the laptop, the phone shows
     "Allow laptop full access for N min?" and needs your fingerprint or screen lock. The expiry is
     checked again after the prompt, as for `sms_send`.

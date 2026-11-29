@@ -30,7 +30,14 @@ import com.pawnai.assistant.session.SessionState
 
 /** Assistant overlay: a HUD panel at the bottom of the screen over whatever app is open. */
 @Composable
-fun OverlayScreen(state: SessionState, turns: List<TurnEntry>, onDismiss: () -> Unit, onRing: () -> Unit) {
+fun OverlayScreen(
+    state: SessionState,
+    turns: List<TurnEntry>,
+    onDismiss: () -> Unit,
+    onRing: () -> Unit,
+    timers: com.pawnai.assistant.sdk.TimerService? = null,
+    onTimerClick: ((String) -> Unit)? = null,
+) {
     val noRipple = remember { MutableInteractionSource() }
     Box(
         Modifier.fillMaxSize()
@@ -48,7 +55,8 @@ fun OverlayScreen(state: SessionState, turns: List<TurnEntry>, onDismiss: () -> 
                 .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            turns.takeLast(2).forEach { TurnCard(it) }
+            if (timers != null) ActiveTimersBar(timers, onTimerClick = onTimerClick)
+            turns.takeLast(2).forEach { TurnCard(it, timers, onTimerClick) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Presence(Modifier.size(72.dp).clickable(onClick = onRing), state)
                 Spacer(Modifier.width(16.dp))

@@ -113,6 +113,12 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
         job?.cancel()
     }
 
+    /** Speak a proactive line (timer fired, etc.) into the current session's TTS queue. */
+    fun announce(text: String, lang: Lang) {
+        if (!running || text.isBlank()) return
+        scope.launch { tts.enqueue(text, lang) }
+    }
+
     /** Wave a hand over the top of the phone (proximity sensor) to stop the session at once. */
     private val sensors = app.getSystemService(android.hardware.SensorManager::class.java)
     private val proximity = sensors.getDefaultSensor(android.hardware.Sensor.TYPE_PROXIMITY)

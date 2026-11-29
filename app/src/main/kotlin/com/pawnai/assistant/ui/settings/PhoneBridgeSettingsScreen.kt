@@ -82,7 +82,7 @@ private fun toolDescribe(tool: String) = when (tool) {
     LiveTools.NOTIFY -> "Pawn can post a reminder or message on this phone."
     LiveTools.SMS_SEND -> "Every message is shown here first and needs your fingerprint or screen lock."
     LiveTools.SPEAK -> "Pawn can say a reminder aloud on this phone when you are near it."
-    LiveTools.TIMER_SET -> "Pawn can start a countdown in the Clock app."
+    LiveTools.TIMER_SET -> "Pawn can start a countdown timer on this phone."
     LiveTools.ACCESS_APPROVE -> "\"Sblocca col telefono\" on the laptop asks here; you confirm with your fingerprint or screen lock."
     else -> ""
 }

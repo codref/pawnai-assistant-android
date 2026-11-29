@@ -24,10 +24,12 @@ import com.pawnai.assistant.spike.SpikeLog
 import com.pawnai.assistant.spike.SpikeScreen
 import com.pawnai.assistant.spike.SttProbe
 import com.pawnai.assistant.spike.SuspendingTts
+import com.pawnai.assistant.platform.AndroidTimerService
 import com.pawnai.assistant.ui.ConsoleScreen
 import com.pawnai.assistant.ui.Pawn
 import com.pawnai.assistant.ui.PawnTheme
 import com.pawnai.assistant.ui.SessionStatusRow
+import com.pawnai.assistant.ui.TimerDetailScreen
 import com.pawnai.assistant.ui.settings.AudioSettingsScreen
 import com.pawnai.assistant.ui.settings.HandsFreeSettingsScreen
 import com.pawnai.assistant.ui.settings.Route
@@ -41,6 +43,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var console: ConsoleController
     private var probeRunning by mutableStateOf(false)
     private var route by mutableStateOf(Route.CONSOLE)
+    private var selectedTimerId by mutableStateOf<String?>(null)
     private var isAssistant by mutableStateOf(false)
     private var handsFree by mutableStateOf(false)
     private var serverStatus by mutableStateOf("")
@@ -59,9 +62,18 @@ class MainActivity : ComponentActivity() {
         setContent {
             PawnTheme {
                 Column(Modifier.fillMaxSize().background(Pawn.Void).safeDrawingPadding()) {
-                    BackHandler(enabled = route.parent != null) { route = route.parent ?: Route.CONSOLE }
+                    BackHandler(enabled = route.parent != null) {
+                        selectedTimerId = null
+                        route = route.parent ?: Route.CONSOLE
+                    }
                     if (route == Route.CONSOLE) Console()
-                    else SettingsScaffold(route.title, onBack = { route = route.parent ?: Route.CONSOLE }) { SettingsPage(route) }
+                    else SettingsScaffold(
+                        route.title,
+                        onBack = {
+                            selectedTimerId = null
+                            route = route.parent ?: Route.CONSOLE
+                        },
+                    ) { SettingsPage(route) }
                 }
             }
         }
@@ -83,13 +95,35 @@ class MainActivity : ComponentActivity() {
             statusRow = {
                 SessionStatusRow(app, handsFree, onAudio = { route = Route.AUDIO }, onHandsFree = { route = Route.HANDS_FREE })
             },
+            timers = app.timers,
+            onTimerClick = ::openTimerDetail,
         ) { text, lang -> lifecycleScope.launch { console.submit(text, lang) } }
+    }
+
+    private fun openTimerDetail(id: String) {
+        selectedTimerId = id
+        route = Route.TIMER_DETAIL
     }
 
     @androidx.compose.runtime.Composable
     private fun SettingsPage(r: Route) {
         when (r) {
             Route.CONSOLE -> {}
+            Route.TIMER_DETAIL -> {
+                val id = selectedTimerId
+                if (id == null) {
+                    route = Route.CONSOLE
+                } else {
+                    TimerDetailScreen(
+                        timerId = id,
+                        timers = app.timers,
+                        onGone = {
+                            selectedTimerId = null
+                            route = Route.CONSOLE
+                        },
+                    )
+                }
+            }
             Route.SETTINGS -> SettingsHome(app, handsFree, isAssistant, appVersion) { route = it }
             Route.SERVER -> ServerSettingsScreen(
                 url = app.brain.server.url, hasToken = app.brain.server.hasToken, status = serverStatus,
@@ -131,6 +165,7 @@ class MainActivity : ComponentActivity() {
         // adb provisioning of the server URL (the token is typed in Settings › Pawn server)
         intent?.getStringExtra("server_url")?.let { app.brain.server.save(it, null); route = Route.SERVER }
         if (intent?.getBooleanExtra("talk", false) == true) toggleSession(com.pawnai.assistant.sdk.Lang.IT)
+        intent?.getStringExtra(AndroidTimerService.EXTRA_ID)?.takeIf { it.isNotBlank() }?.let { openTimerDetail(it) }
     }
 
     private fun runProbe(which: String) {

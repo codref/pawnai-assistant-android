@@ -114,8 +114,7 @@ interface Skill {
 - **Initial skills:**
   - `core`: cancel, greeting, help/what-can-you-do (generated from the manifests).
   - `clock`
-  - `timer`: `AlarmClock.ACTION_SET_TIMER` to the system clock for reliability, plus an in-app
-    countdown card.
+  - `timer`: app-owned countdowns (AlarmManager + HUD + Alexa-like voice control).
   - `pawn`: conversation floor, SSE, biometric unlock.
 
 ## 5. UI: same look and feel, native performance

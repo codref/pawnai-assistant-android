@@ -1,16 +1,9 @@
 package com.pawnai.assistant.ui
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -39,17 +32,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pawnai.assistant.TurnEntry
-import com.pawnai.assistant.session.SessionState
-import androidx.compose.foundation.clickable
 import com.pawnai.assistant.sdk.Card
 import com.pawnai.assistant.sdk.Lang
+import com.pawnai.assistant.session.SessionState
 
 /** Text console over the real router + skills. Stand-in until the voice session UI lands. */
 @Composable
@@ -62,6 +52,8 @@ fun ConsoleScreen(
     onSettings: () -> Unit,
     onMic: (Lang) -> Unit,
     statusRow: @Composable () -> Unit = {},
+    timers: com.pawnai.assistant.sdk.TimerService? = null,
+    onTimerClick: ((String) -> Unit)? = null,
     onSubmit: (String, Lang) -> Unit,
 ) {
     var input by remember { mutableStateOf("") }
@@ -103,9 +95,13 @@ fun ConsoleScreen(
                 Text("Set Pawn as the phone's assistant (long-press home / power) ›", color = Pawn.Amber, fontSize = 13.sp)
             }
         }
+        if (timers != null) {
+            Spacer(Modifier.height(10.dp))
+            ActiveTimersBar(timers, onTimerClick = onTimerClick)
+        }
         Spacer(Modifier.height(16.dp))
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(turns) { TurnCard(it) }
+            items(turns) { TurnCard(it, timers, onTimerClick) }
         }
         Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -128,7 +124,11 @@ fun ConsoleScreen(
 }
 
 @Composable
-fun TurnCard(t: TurnEntry) {
+fun TurnCard(
+    t: TurnEntry,
+    timers: com.pawnai.assistant.sdk.TimerService? = null,
+    onTimerClick: ((String) -> Unit)? = null,
+) {
     Column(
         Modifier.fillMaxWidth()
             .background(Pawn.Panel, CutCornerShape(topEnd = 12.dp))
@@ -142,7 +142,7 @@ fun TurnCard(t: TurnEntry) {
         )
         if (t.reply.isNotEmpty()) Text(t.reply, color = Pawn.Speak, modifier = Modifier.padding(top = 4.dp))
         when (val c = t.card) {
-            is Card.Countdown -> Text("⏱ ${c.label}", color = Pawn.Amber, modifier = Modifier.padding(top = 4.dp))
+            is Card.Countdown -> CountdownHud(c, timers, Modifier.padding(top = 6.dp), onTimerClick)
             is Card.Message -> MarkdownLite(
                 c.body,
                 Modifier.padding(top = 6.dp).fillMaxWidth()

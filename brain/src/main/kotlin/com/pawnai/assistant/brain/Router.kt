@@ -13,17 +13,70 @@ import com.pawnai.assistant.sdk.SkillResult
 sealed interface Selection {
     /** A validated tool call (see [com.pawnai.assistant.sdk.ToolSchemas.decode]). */
     data class Call(val invocation: Invocation) : Selection
-    /** No tool fits; the model answered in words (used only when no fallback skill is configured). */
+    /** No tool fits; the model answered in words. */
     data class Reply(val text: String) : Selection
 }
 
 /**
  * Picks a tool for utterances the fast path did not understand. Implemented by the on-device LLM
- * (function calling over [com.pawnai.assistant.sdk.ToolSchemas]) or by pawn-server.
+ * (function calling over [com.pawnai.assistant.sdk.ToolSchemas]).
  * Null = no opinion (model unavailable, invalid call).
  */
 fun interface ToolSelector {
     suspend fun select(utterance: String, lang: Lang, registry: SkillRegistry): Selection?
+}
+
+/** What one backend of the reply chain made of an utterance. */
+sealed interface Reply {
+    /** Run a local skill (the on-device LLM picked a tool). */
+    data class Call(val invocation: Invocation) : Reply
+    /** Speak these words (the on-device LLM answered without a tool). */
+    data class Words(val text: String) : Reply
+    /** A conversational skill (pawn-server) answered; its floor rules apply. */
+    data class Converse(val skillId: String, val result: SkillResult) : Reply
+    /** Could not answer: try the next backend. */
+    data object Declined : Reply
+}
+
+/**
+ * One way of answering what no local skill matched: the phone's LLM or pawn-server. The user orders
+ * and toggles them (Settings → Brain), like the voices.
+ */
+interface ReplyBackend {
+    val id: String
+    /** The skill this backend talks through, if any (so a call to it counts as this backend). */
+    val skillId: String? get() = null
+    /** Why this backend cannot answer now, or null. Must be cheap (no network). */
+    fun unavailable(ctx: SkillContext): String? = null
+    suspend fun reply(utterance: String, ctx: SkillContext, registry: SkillRegistry): Reply
+}
+
+/** The on-device LLM: a tool call runs a local skill, otherwise its own words. */
+class SelectorBackend(
+    override val id: String,
+    private val selector: ToolSelector,
+    private val availability: (SkillContext) -> String? = { null },
+) : ReplyBackend {
+    override fun unavailable(ctx: SkillContext) = availability(ctx)
+    override suspend fun reply(utterance: String, ctx: SkillContext, registry: SkillRegistry): Reply =
+        when (val s = selector.select(utterance, ctx.lang, registry)) {
+            is Selection.Call -> Reply.Call(s.invocation)
+            is Selection.Reply -> if (s.text.isBlank()) Reply.Declined else Reply.Words(s.text)
+            null -> Reply.Declined
+        }
+}
+
+/** A conversational skill as a backend (pawn-server through the pawn skill). */
+class SkillBackend(
+    override val id: String,
+    override val skillId: String,
+    private val availability: (SkillContext) -> String? = { null },
+) : ReplyBackend {
+    override fun unavailable(ctx: SkillContext) = availability(ctx)
+    override suspend fun reply(utterance: String, ctx: SkillContext, registry: SkillRegistry): Reply {
+        val skill = registry.skill(skillId) ?: return Reply.Declined
+        return skill.tryConverse(utterance, ctx)?.let { Reply.Converse(skillId, it) } ?: Reply.Declined
+    }
 }
 
 /** How a turn was resolved: useful for the HUD, logs and latency metrics. */
@@ -34,26 +87,28 @@ data class Turn(
     val skillId: String?,
     val invocation: Invocation?,
     val result: SkillResult,
+    /** The chain backend that answered, if the chain ran. */
+    val backend: String? = null,
+    /** Backends passed over on the way, with the reason ("pawn: unreachable"). */
+    val skipped: List<String> = emptyList(),
 )
 
 /**
  * Turn routing, in order:
  * 1. a skill holding the floor (conversation mode) gets its own intents; then an exact (non-fuzzy)
  *    command for another skill runs locally without dropping the floor ("che ore sono" mid-chat);
- *    everything else is [Skill.converse]. A generic "stop" always works and releases the floor;
- * 2. the deterministic fast path over every skill;
- * 3. the [ToolSelector] (LLM), if configured: a tool call runs the skill;
- * 4. the fallback skill's [Skill.converse] (e.g. the pawn-server conversation);
- * 5. the selector's own words, if it answered without a tool;
- * 6. "I didn't understand".
+ *    everything else is [Skill.tryConverse]. When that cannot answer (server down) the rest of the
+ *    chain gets a go. A generic "stop" always works and releases the floor;
+ * 2. the deterministic fast path over every skill. Local skills therefore always stay local;
+ * 3. the reply [chain], in the user's order: the first available backend that does not decline;
+ * 4. "I didn't understand".
  *
  * Not thread-safe: the assistant handles one turn at a time.
  */
 class Router(
     val registry: SkillRegistry,
-    private val selector: ToolSelector? = null,
-    /** Mutable: the app enables the pawn-server fallback only once the server is configured. */
-    var fallbackSkillId: String? = null,
+    /** Mutable: the app rebuilds it when the Brain settings change. */
+    var chain: List<ReplyBackend> = emptyList(),
 ) {
     var floorHolder: String? = null
         private set
@@ -75,7 +130,12 @@ class Router(
                 if (m != null && !m.fuzzy) return run(Route.FLOOR_INTENT, m.toInvocation(lang, utterance), ctx)
                 val local = registry.matcher.match(utterance, lang)?.takeIf { !it.fuzzy }
                 if (local != null) return run(Route.FLOOR_LOCAL, local.toInvocation(lang, utterance), ctx)
+                holder.tryConverse(utterance, ctx)?.let { return apply(Route.FLOOR_CONVERSE, holder, null, it) }
+                // The holder (pawn-server) can't answer: let the rest of the chain try, else say why.
+                val skipped = listOf("${chain.firstOrNull { it.skillId == holderId }?.id ?: holderId}: unreachable")
+                chain(utterance, ctx, exclude = holderId, skipped)?.let { return it }
                 return apply(Route.FLOOR_CONVERSE, holder, null, holder.converse(utterance, ctx))
+                    .copy(skipped = skipped)
             }
         }
 
@@ -83,20 +143,44 @@ class Router(
             return run(if (m.fuzzy) Route.FUZZY else Route.FAST_PATH, m.toInvocation(lang, utterance), ctx)
         }
 
-        val selection = selector?.select(utterance, lang, registry)
-        if (selection is Selection.Call) return run(Route.TOOL_CALL, selection.invocation, ctx)
-
-        fallbackSkillId?.let(registry::skill)?.let { fb ->
-            return apply(Route.FALLBACK, fb, null, fb.converse(utterance, ctx))
-        }
-
-        if (selection is Selection.Reply && selection.text.isNotBlank()) {
-            return Turn(Route.LLM_REPLY, null, null, SkillResult.say(selection.text))
-        }
+        val skipped = mutableListOf<String>()
+        chain(utterance, ctx, exclude = null, skipped)?.let { return it }
 
         val msg = if (lang == Lang.IT) "Scusa, non ho capito." else "Sorry, I didn't get that."
-        return Turn(Route.UNKNOWN, null, null, SkillResult.say(msg))
+        return Turn(Route.UNKNOWN, null, null, SkillResult.say(msg), skipped = skipped)
     }
+
+    private suspend fun chain(utterance: String, ctx: SkillContext, exclude: String?, skippedIn: List<String>): Turn? {
+        val skipped = skippedIn.toMutableList()
+        val usable = chain.filter { exclude == null || it.skillId != exclude }
+        for (backend in usable) {
+            backend.unavailable(ctx)?.let { why -> skipped += "${backend.id}: $why"; continue }
+            val reply = backend.reply(utterance, ctx, registry)
+            val turn = when (reply) {
+                is Reply.Call -> {
+                    // A tool call into a remote skill (Gemma's "ask pawn") only counts while that
+                    // skill's backend is enabled and up; otherwise this backend declined.
+                    val target = reply.invocation.skillId
+                    val via = chain.firstOrNull { it.skillId == target }
+                    val blocked = target == exclude || registry.skill(target) == null ||
+                        (target in remoteSkills && (via == null || via !in usable || via.unavailable(ctx) != null))
+                    if (blocked) null else run(Route.TOOL_CALL, reply.invocation, ctx)
+                }
+                is Reply.Words -> Turn(Route.LLM_REPLY, null, null, SkillResult.say(reply.text))
+                is Reply.Converse -> registry.skill(reply.skillId)?.let { apply(Route.FALLBACK, it, null, reply.result) }
+                Reply.Declined -> null
+            }
+            if (turn != null) return turn.copy(backend = backend.id, skipped = skipped)
+            skipped += "${backend.id}: declined"
+        }
+        return null
+    }
+
+    /**
+     * Skills that talk to a remote backend (pawn). A tool call into one only runs while its backend is
+     * enabled and available, so turning "Pawn" off in Brain keeps everything on the phone.
+     */
+    var remoteSkills: Set<String> = emptySet()
 
     /** Hand the floor to [skillId] without a spoken trigger (e.g. a Headphones session opens a conversation). */
     fun hold(skillId: String, listenMs: Long) {

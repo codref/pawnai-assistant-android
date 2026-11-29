@@ -37,6 +37,7 @@ enum class Route(val title: String, val parent: Route?) {
     SERVER("Pawn server", SETTINGS),
     PHONE_BRIDGE("Phone bridge", SETTINGS),
     VOICE("Voice", SETTINGS),
+    BRAIN("Brain", SETTINGS),
     AUDIO("Audio & session", SETTINGS),
     HANDS_FREE("Hands-free & assistant", SETTINGS),
     DIAGNOSTICS("Diagnostics", SETTINGS),
@@ -119,6 +120,13 @@ fun SettingsHome(app: PawnApp, handsFree: Boolean, isAssistant: Boolean, version
             voice.chain.joinToString(" → ") { it.title }.ifEmpty { "no voice enabled" },
             warn = voice.chain.isEmpty(),
         ) { onOpen(Route.VOICE) }
+        val brain by app.brainSettings.config.collectAsState()
+        SettingsRow(
+            Route.BRAIN.title,
+            brain.chain.joinToString(" → ") { it.title }.ifEmpty { "local skills only" } +
+                if (brain.pawnModel.isNotBlank()) " · ${brain.pawnModel}" else "",
+            warn = brain.chain.isEmpty(),
+        ) { onOpen(Route.BRAIN) }
         val btMic = headset?.kind == Headset.Kind.BLUETOOTH && headset?.hasMic == true
         SettingsRow(
             Route.AUDIO.title,

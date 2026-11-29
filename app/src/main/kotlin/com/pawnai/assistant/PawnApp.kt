@@ -12,6 +12,7 @@ class PawnApp : Application() {
     val timers by lazy { com.pawnai.assistant.platform.AndroidTimerService(this) }
     val brain by lazy { AssistantBrain(this) }
     val voiceSettings by lazy { com.pawnai.assistant.voice.VoiceSettings(this) }
+    val brainSettings by lazy { com.pawnai.assistant.llm.BrainSettings(this) }
     val voices by lazy { com.pawnai.assistant.voice.VoiceEngines(this, brain.server) }
     val sessionPrefs by lazy { com.pawnai.assistant.audio.SessionPrefs(this) }
     val audioRoutes by lazy { com.pawnai.assistant.audio.AudioRoutes(this) }

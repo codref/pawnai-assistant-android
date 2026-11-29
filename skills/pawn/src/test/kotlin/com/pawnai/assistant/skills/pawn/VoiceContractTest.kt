@@ -40,7 +40,18 @@ class VoiceContractTest {
             assertThat(a.controls).describedAs(file).isEqualTo((want["controls"] as JsonArray).map { it.jsonPrimitive.content })
             assertThat(a.display).describedAs(file).isEqualTo(want["display"].nullableString())
             assertThat(a.runId).describedAs(file).isEqualTo(want["run_id"].nullableString())
+            assertThat(a.model).describedAs(file).isEqualTo(c["model"].nullableString())
         }
+    }
+
+    @Test fun goldenSession() {
+        val file = cases["session"]!!.jsonObject["file"]!!.jsonPrimitive.content
+        val body = Json.parseToJsonElement(resource(file).bufferedReader().readText()).jsonObject
+        val s = PawnServerClient.parseSession(body)
+        assertThat(s.conversation).startsWith("voice:")
+        assertThat(s.resumed).isTrue()
+        assertThat(s.turns).isEqualTo(body["turns"]!!.jsonPrimitive.content.toInt())
+        assertThat(s.model).isEqualTo(body["model"]!!.jsonPrimitive.content)
     }
 
     @Test fun goldenDeviceStream() {

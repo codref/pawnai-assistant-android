@@ -24,6 +24,9 @@ class ServerSettings(context: Context) : PawnServerSettings {
     private val bridgePrefs = context.applicationContext.getSharedPreferences("bridge", Context.MODE_PRIVATE)
     /** The phone bridge registration doubles as this assistant's identity (hand-off, presence). */
     override val deviceId: String get() = bridgePrefs.getString("device_id", "").orEmpty()
+    private val brainPrefs = context.applicationContext.getSharedPreferences(com.pawnai.assistant.llm.BrainSettings.PREFS, Context.MODE_PRIVATE)
+    /** Settings → Brain → Pawn model; empty = the server's voice model. */
+    override val model: String get() = brainPrefs.getString(com.pawnai.assistant.llm.BrainSettings.KEY_MODEL, "").orEmpty()
 
     fun save(url: String, token: String?) {
         prefs.edit().apply {

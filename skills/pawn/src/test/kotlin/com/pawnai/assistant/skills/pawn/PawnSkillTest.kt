@@ -56,11 +56,11 @@ class PawnSkillTest {
         val skill = PawnSkill(newId = { "voice:u" })
         val r = skill.handle(call("pawn.unlock"), ctx())
         assertThat(access.requests).isEqualTo(1)
-        assertThat(skill.conversation).isEqualTo("voice:u") // unlocking opens the conversation
         assertThat(r.floor).isEqualTo(Floor.Hold(PawnSkill.UNLOCK_WAIT_MS))
 
         reply = sse("answer" to """{"content":"ok","controls":[]}""", "done" to "{}")
         skill.converse("quali sessioni ho?", ctx())
+        assertThat(skill.conversation).isEqualTo("voice:u")
         assertThat(requests.last().second).contains("\"access\":\"chat\"") // not verified yet
 
         access.unlocked = true // the user authenticated on the phone
@@ -123,7 +123,57 @@ class PawnSkillTest {
         val r = skill.converse("ciao", ctx())
         assertThat(r.floor).isEqualTo(Floor.Release)
         assertThat(r.endSession).isTrue()
-        assertThat(skill.conversation).isNull()
+        // The session rolls on: the next wake continues the same conversation.
+        val conv = skill.conversation
+        assertThat(conv).isNotNull()
+        reply = sse("answer" to """{"content":"Eccomi.","controls":[]}""", "done" to "{}")
+        skill.converse("ci sei?", ctx())
+        assertThat(requests.last().second).contains("\"conversation\":\"$conv\"")
+    }
+
+    @Test fun registeredPhoneUsesTheServerSessionAndCanStartOver() = runTest {
+        val sessions = mutableListOf<String>()
+        var next = "voice:pixel:1"
+        server.createContext("/v1/pawn/voice/session") { ex ->
+            val body = ex.requestBody.readBytes().decodeToString()
+            sessions += body
+            if ("\"new\":true" in body) next = "voice:pixel:2"
+            val bytes = """{"conversation":"$next","resumed":true,"turns":3,"model":"groq@fast"}""".toByteArray()
+            ex.sendResponseHeaders(200, bytes.size.toLong()); ex.responseBody.use { it.write(bytes) }
+        }
+        val registered = object : PawnServerSettings {
+            override val url = "http://127.0.0.1:${server.address.port}"
+            override val token = "secret"
+            override val deviceId = "pixel"
+            override val model = "groq@fast"
+        }
+        val skill = PawnSkill(newId = { error("must use the server session") })
+        reply = sse("answer" to """{"content":"Ok.","controls":[]}""", "done" to """{"model":"groq@fast"}""")
+        skill.converse("ciao", ctx(registered))
+        skill.converse("e poi?", ctx(registered))
+        assertThat(sessions).hasSize(1) // asked once per wake, not per turn
+        assertThat(requests.last().second).contains("\"conversation\":\"voice:pixel:1\"").contains("\"model\":\"groq@fast\"")
+        assertThat(skill.serverModel).isEqualTo("groq@fast")
+
+        skill.release() // floor timed out: the next wake asks again (server resumes)
+        skill.converse("ancora", ctx(registered))
+        assertThat(sessions).hasSize(2)
+
+        val r = skill.handle(call("pawn.new"), ctx(registered))
+        assertThat((r.speech as Speech.Text).text).contains("nuova conversazione")
+        assertThat(sessions.last()).contains("\"new\":true")
+        skill.converse("di cosa parliamo?", ctx(registered))
+        assertThat(requests.last().second).contains("\"conversation\":\"voice:pixel:2\"")
+    }
+
+    @Test fun unreachableServerDeclinesAndTripsTheBreaker() = runTest {
+        val skill = PawnSkill()
+        val down = ctx(settings("http://127.0.0.1:1"))
+        assertThat(skill.unavailable(down)).isNull()
+        assertThat(skill.tryConverse("ciao", down)).isNull()
+        assertThat(skill.unavailable(down)).contains("retrying")
+        assertThat(skill.unavailable(ctx())).isNull() // another server URL is not affected
+        assertThat(skill.unavailable(ctx(null))).isEqualTo("no server configured")
     }
 
     @Test fun errorsAreSpokenAndGiveUpAfterThree() = runTest {

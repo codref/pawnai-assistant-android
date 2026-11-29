@@ -1,0 +1,10 @@
+# note skill (quick drops): raw-text match, the colon or comma is required
+it | nota: chiama Anna per il preventivo | note.drop | text=chiama Anna per il preventivo
+it | Nota, comprare il latte. | note.drop | text=comprare il latte.
+it | ok pawn appunta: !task rivedere il budget | note.drop | text=!task rivedere il budget
+it | segna : dentista giovedì | note.drop | text=dentista giovedì
+it | annota: idea per il blog | note.drop | text=idea per il blog
+en | note: call Anna about the quote | note.drop | text=call Anna about the quote
+en | Drop: ask for three quotes | note.drop | text=ask for three quotes
+it | note che cosa hai detto | -
+it | nota | -

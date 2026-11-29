@@ -23,3 +23,8 @@ en | pick up where we left off | pawn.resume
 it | sblocca col telefono | pawn.unlock_phone
 it | sblocca dal cellulare | pawn.unlock_phone
 en | unlock with the phone | pawn.unlock_phone
+it | nuova conversazione | pawn.new
+it | ricominciamo da capo | pawn.new
+it | cambiamo argomento | pawn.new
+en | new conversation | pawn.new
+en | start over | pawn.new

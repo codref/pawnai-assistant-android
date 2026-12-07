@@ -20,5 +20,21 @@ class SkillRegistry(skills: List<Skill>) {
     }
 
     fun skill(id: String): Skill? = skills.firstOrNull { it.manifest.id == id }
+
+    private val cues: Map<Lang, List<Pair<String, Regex>>> = Lang.entries.associateWith { lang ->
+        skills.flatMap { s ->
+            s.manifest.cues[lang].orEmpty().mapNotNull { c ->
+                val stem = c.trimEnd().endsWith("*")
+                val words = Text.normalize(c.trimEnd().removeSuffix("*")).takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                s.manifest.id to Regex("(^| )" + Regex.escape(words) + if (stem) "" else "( |$)")
+            }
+        }
+    }
+
+    /** The first skill outside [exclude] whose [SkillManifest.cues] [utterance] mentions, or null. */
+    fun cuedSkill(utterance: String, lang: Lang, exclude: Set<String> = emptySet()): String? {
+        val text = Text.normalize(utterance)
+        return cues.getValue(lang).firstOrNull { (id, re) -> id !in exclude && re.containsMatchIn(text) }?.first
+    }
     fun manifests(): List<SkillManifest> = skills.map { it.manifest }
 }

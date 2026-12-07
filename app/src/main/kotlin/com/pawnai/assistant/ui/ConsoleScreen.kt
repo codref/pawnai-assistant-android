@@ -22,6 +22,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,6 +52,8 @@ fun ConsoleScreen(
     isAssistant: Boolean,
     onSetAssistant: () -> Unit,
     onSettings: () -> Unit,
+    handsFree: Boolean = false,
+    onHandsFree: ((Boolean) -> Unit)? = null,
     onMic: (Lang) -> Unit,
     statusRow: @Composable () -> Unit = {},
     timers: com.pawnai.assistant.sdk.TimerService? = null,
@@ -85,8 +89,28 @@ fun ConsoleScreen(
                 }
                 if (live.isNotEmpty()) Text("› $live", color = Pawn.Text, fontSize = 14.sp)
             }
-            TextButton(onClick = onSettings, modifier = Modifier.align(Alignment.Top)) {
-                Text("⚙", color = Pawn.Cyan, fontSize = 24.sp)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                TextButton(onClick = onSettings) {
+                    Text("⚙", color = Pawn.Cyan, fontSize = 24.sp)
+                }
+                if (onHandsFree != null) {
+                    Switch(
+                        checked = handsFree,
+                        onCheckedChange = onHandsFree,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Pawn.Void,
+                            checkedTrackColor = Pawn.Speak,
+                            uncheckedThumbColor = Pawn.Muted,
+                            uncheckedTrackColor = Pawn.Panel,
+                            uncheckedBorderColor = Pawn.CyanDim,
+                        ),
+                    )
+                    Text(
+                        "hands-free",
+                        color = if (handsFree) Pawn.Speak else Pawn.Muted,
+                        fontFamily = FontFamily.Monospace, fontSize = 10.sp,
+                    )
+                }
             }
         }
         statusRow()

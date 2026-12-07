@@ -156,7 +156,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
         tts.attributes = plan.playback
         tts.prewarm(lang)
         debugPcm = java.io.ByteArrayOutputStream()
-        capture.start(plan.captureSource, routes.mic(plan))
+        capture.gainDb = pawnApp.sessionPrefs.gainFor(plan); capture.start(plan.captureSource, routes.mic(plan))
         val unplugged = plan.headset?.let { scope.launch { routes.headset.first { it == null }; stop("headset disconnected") } }
         val buttons = if (conversation) HeadsetButtons(app, ::button).also { it.open() } else null
         val talking = conversation && brain.beginConversation()
@@ -203,7 +203,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
                 pawnApp.link.reportPresence(inSession = true, headset = headset)
                 delay(RESUME_SETTLE_MS) // the call path is still being torn down
                 routes.apply(plan)
-                capture.start(plan.captureSource, routes.mic(plan))
+                capture.gainDb = pawnApp.sessionPrefs.gainFor(plan); capture.start(plan.captureSource, routes.mic(plan))
                 buttons?.active(true)
                 tapped = false
                 withTimeoutOrNull(RESUME_CUE_MAX_MS) { tts.enqueue(if (lang == Lang.IT) "Eccomi, riprendiamo." else "I'm back, go on.", lang).await() }

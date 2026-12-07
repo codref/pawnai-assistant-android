@@ -95,13 +95,19 @@ data class Turn(
 
 /**
  * Turn routing, in order:
- * 1. a skill holding the floor (conversation mode) gets its own intents; then an exact (non-fuzzy)
- *    command for another skill runs locally without dropping the floor ("che ore sono" mid-chat);
- *    everything else is [Skill.tryConverse]. When that cannot answer (server down) the rest of the
- *    chain gets a go. A generic "stop" always works and releases the floor;
+ * 1. a skill holding the floor (conversation mode) gets its own intents; then a fast-path command
+ *    for another skill (exact, or a fuzzy STT slip of a whole phrase) runs locally without dropping
+ *    the floor ("che ore sono" mid-chat); then a cued command (see below); everything else is
+ *    [Skill.tryConverse]. When that cannot answer (server down) the rest of the chain gets a go.
+ *    A generic "stop" always works and releases the floor;
  * 2. the deterministic fast path over every skill. Local skills therefore always stay local;
  * 3. the reply [chain], in the user's order: the first available backend that does not decline;
  * 4. "I didn't understand".
+ *
+ * Local first: when a conversational backend (pawn-server) would get an utterance that mentions a
+ * local skill's [com.pawnai.assistant.sdk.SkillManifest.cues] ("mi fai partire un timer da dieci
+ * minuti"), the chain's tool selectors (the phone's LLM) are asked first, and only a call into a
+ * local skill counts. Otherwise the words go to the conversation as before.
  *
  * Not thread-safe: the assistant handles one turn at a time.
  */
@@ -119,6 +125,7 @@ class Router(
     suspend fun handle(utterance: String, ctx: SkillContext): Turn {
         val lang = ctx.lang
         if (utterance.isBlank()) return Turn(Route.EMPTY, null, null, SkillResult.Silent)
+        asked.clear()
 
         floorHolder?.let { holderId ->
             val holder = registry.skill(holderId)
@@ -128,8 +135,9 @@ class Router(
                 val own = holder.intents.map { it.id }.toSet() + BuiltinIntents.CANCEL
                 val m = registry.matcher.match(utterance, lang, only = own)
                 if (m != null && !m.fuzzy) return run(Route.FLOOR_INTENT, m.toInvocation(lang, utterance), ctx)
-                val local = registry.matcher.match(utterance, lang)?.takeIf { !it.fuzzy }
+                val local = registry.matcher.match(utterance, lang)
                 if (local != null) return run(Route.FLOOR_LOCAL, local.toInvocation(lang, utterance), ctx)
+                localFirst(utterance, ctx, holderId)?.let { return it }
                 holder.tryConverse(utterance, ctx)?.let { return apply(Route.FLOOR_CONVERSE, holder, null, it) }
                 // The holder (pawn-server) can't answer: let the rest of the chain try, else say why.
                 val skipped = listOf("${chain.firstOrNull { it.skillId == holderId }?.id ?: holderId}: unreachable")
@@ -144,18 +152,42 @@ class Router(
         }
 
         val skipped = mutableListOf<String>()
+        val firstUp = chain.firstOrNull { it.unavailable(ctx) == null }
+        firstUp?.skillId?.let { conv -> localFirst(utterance, ctx, conv)?.let { return it } }
         chain(utterance, ctx, exclude = null, skipped)?.let { return it }
 
         val msg = if (lang == Lang.IT) "Scusa, non ho capito." else "Sorry, I didn't get that."
         return Turn(Route.UNKNOWN, null, null, SkillResult.say(msg), skipped = skipped)
     }
 
+    /**
+     * The local-first pass (see the class doc): ask the chain's tool selectors about a cued utterance
+     * before [conversational] gets it. Only a call into a local skill runs now; any other reply is kept
+     * in [asked], so if the chain reaches that backend later it answers without a second model run.
+     */
+    private suspend fun localFirst(utterance: String, ctx: SkillContext, conversational: String): Turn? {
+        registry.cuedSkill(utterance, ctx.lang, exclude = remoteSkills + conversational) ?: return null
+        for (backend in chain) {
+            if (backend.skillId != null || backend.unavailable(ctx) != null) continue
+            val reply = backend.reply(utterance, ctx, registry)
+            val call = (reply as? Reply.Call)?.invocation
+            if (call != null && call.skillId !in remoteSkills && call.skillId != conversational && registry.skill(call.skillId) != null) {
+                return run(Route.TOOL_CALL, call, ctx).copy(backend = backend.id)
+            }
+            asked[backend.id] = reply
+        }
+        return null
+    }
+
+    /** Replies the local-first pass already got this turn, by backend id (the chain reuses them). */
+    private val asked = mutableMapOf<String, Reply>()
+
     private suspend fun chain(utterance: String, ctx: SkillContext, exclude: String?, skippedIn: List<String>): Turn? {
         val skipped = skippedIn.toMutableList()
         val usable = chain.filter { exclude == null || it.skillId != exclude }
         for (backend in usable) {
             backend.unavailable(ctx)?.let { why -> skipped += "${backend.id}: $why"; continue }
-            val reply = backend.reply(utterance, ctx, registry)
+            val reply = asked[backend.id] ?: backend.reply(utterance, ctx, registry)
             val turn = when (reply) {
                 is Reply.Call -> {
                     // A tool call into a remote skill (Gemma's "ask pawn") only counts while that

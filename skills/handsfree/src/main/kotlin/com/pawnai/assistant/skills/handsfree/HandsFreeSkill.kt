@@ -16,6 +16,10 @@ class HandsFreeSkill : Skill {
         id = "handsfree",
         name = mapOf(Lang.IT to "Mani libere", Lang.EN to "Hands-free"),
         summary = mapOf(Lang.IT to "attivare o spegnere l'ascolto a mani libere", Lang.EN to "turn hands-free listening on or off"),
+        cues = mapOf(
+            Lang.IT to listOf("mani libere", "hands free", "parola di attivazione", "ascolto continuo"),
+            Lang.EN to listOf("hands free", "handsfree", "wake word"),
+        ),
     )
 
     private val itMode = "[la] [modalita] (mani libere|hands free|ascolto continuo|parola di attivazione)"

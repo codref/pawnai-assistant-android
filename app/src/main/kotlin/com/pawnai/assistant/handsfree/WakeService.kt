@@ -27,6 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -67,7 +68,9 @@ class WakeService : Service() {
             wake = GatedWake(this)
             // Pause wake listening whenever a session (from any trigger) owns the microphone.
             scope.launch {
-                app.session.state.map { it == SessionState.Idle }.distinctUntilChanged().collectLatest { idle ->
+                // ...and while the diagnostics audio test is recording.
+                combine(app.session.state.map { it == SessionState.Idle }, com.pawnai.assistant.audio.AudioTester.busy) { idle, test -> idle && !test }
+                    .distinctUntilChanged().collectLatest { idle ->
                     when {
                         !idle -> stopCapture()
                         // Turned off by voice during the session: leave now that the mic is free.

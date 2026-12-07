@@ -19,6 +19,10 @@ class PhoneSkill : Skill {
             Lang.IT to "mettere in pausa o riprendere la condivisione di posizione, notifiche, SMS e chiamate",
             Lang.EN to "pause or resume sharing your location, notifications, texts and calls",
         ),
+        cues = mapOf(
+            Lang.IT to listOf("condivi*"),
+            Lang.EN to listOf("sharing", "share my", "stop sharing"),
+        ),
     )
 
     private val category = SlotType.Choice(

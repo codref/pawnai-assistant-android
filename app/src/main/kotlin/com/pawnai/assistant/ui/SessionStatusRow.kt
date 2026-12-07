@@ -1,7 +1,18 @@
 package com.pawnai.assistant.ui
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -11,7 +22,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import com.pawnai.assistant.settings.ServerStatus
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.sp
 import com.pawnai.assistant.PawnApp
@@ -22,12 +43,19 @@ import com.pawnai.assistant.access.AccessState
  * The choices behind these live in Settings; tapping a line opens the page that changes it.
  */
 @Composable
-fun SessionStatusRow(app: PawnApp, handsFree: Boolean, onAudio: () -> Unit, onHandsFree: () -> Unit) {
+fun SessionStatusRow(
+    app: PawnApp,
+    handsFree: Boolean,
+    onAudio: () -> Unit,
+    onHandsFree: () -> Unit,
+    onServerSettings: () -> Unit,
+) {
     val mode by app.sessionPrefs.mode.collectAsState()
     val headset by app.audioRoutes.headset.collectAsState()
     val info by app.session.info.collectAsState()
     val access by app.access.state.collectAsState()
     Column {
+        ServerStatusLine(app, onServerSettings)
         val conversation = app.audioRoutes.conversational(mode)
         val line = info?.let { (if (it.conversation) "conversation" else "speaker") + " · " + it.route }
             ?: (headset?.let { "headset: ${it.label}" } ?: "no headset") + " → " + if (conversation) "conversation" else "speaker session"
@@ -50,3 +78,47 @@ fun SessionStatusRow(app: PawnApp, handsFree: Boolean, onAudio: () -> Unit, onHa
         }
     }
 }
+
+/** Coloured dot + one line for pawn-server, re-probed every [POLL_MS] while the console is visible. */
+@Composable
+private fun ServerStatusLine(app: PawnApp, onServerSettings: () -> Unit) {
+    val health = app.serverHealth
+    val status by health.status.collectAsState()
+    val checking by health.checking.collectAsState()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) { health.check(); kotlinx.coroutines.delay(POLL_MS) }
+        }
+    }
+    val scope = rememberCoroutineScope()
+    val (color, label) = when (val s = status) {
+        ServerStatus.Unconfigured -> Pawn.Muted to "server not set · tap to configure"
+        ServerStatus.Checking -> Pawn.Amber to "server · checking…"
+        is ServerStatus.Online -> Pawn.Speak to "server online · ${s.millis} ms"
+        is ServerStatus.Unauthorized -> Pawn.Amber to "server reachable · token refused (${s.code})"
+        is ServerStatus.Offline -> Pawn.Fault to "server offline · ${s.reason.take(40)}"
+    }
+    val pulse = rememberInfiniteTransition(label = "server-pulse")
+        .animateFloat(1f, 0.25f, infiniteRepeatable(tween(500), RepeatMode.Reverse), label = "alpha")
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.clickable {
+            when (status) {
+                ServerStatus.Unconfigured, is ServerStatus.Unauthorized -> onServerSettings()
+                else -> scope.launch { health.check() }
+            }
+        },
+    ) {
+        StatusDot(color, Modifier.alpha(if (checking || status == ServerStatus.Checking) pulse.value else 1f))
+        Spacer(Modifier.width(6.dp))
+        Text(label, color = color, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun StatusDot(color: Color, modifier: Modifier = Modifier) {
+    androidx.compose.foundation.layout.Box(modifier.size(8.dp).background(color, CircleShape))
+}
+
+private const val POLL_MS = 30_000L

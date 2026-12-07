@@ -12,6 +12,13 @@ data class SkillManifest(
     /** One line for "what can you do?". Empty = not listed. */
     val summary: Map<Lang, String> = emptyMap(),
     val version: String = "1",
+    /**
+     * Words or short phrases that say "this is a command for me" however it is phrased ("timer",
+     * "sveglia", "che ore"). A trailing `*` matches any ending ("condivi*"). When an utterance misses
+     * the fast path but carries a cue, the router asks the phone's LLM for a local tool before handing
+     * it to a conversation (pawn-server). Keep them distinctive: each hit costs an LLM pass.
+     */
+    val cues: Map<Lang, List<String>> = emptyMap(),
 ) {
     fun name(lang: Lang) = name[lang] ?: name.values.first()
 }

@@ -23,15 +23,19 @@ import com.pawnai.assistant.ui.Pawn
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SpikeScreen(running: Boolean, onRun: (String) -> Unit) {
+fun SpikeScreen(running: Boolean, onRun: (String) -> Unit, header: @Composable () -> Unit = {}) {
     val lines by SpikeLog.lines.collectAsState()
-    Column(Modifier.fillMaxSize().background(Pawn.Void).padding(16.dp)) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            listOf("stt", "echo", "bargein", "wakefile", "battery", "llm").forEach { p ->
-                OutlinedButton(onClick = { onRun(p) }, enabled = !running) { Text(p.uppercase()) }
+    Column(Modifier.fillMaxSize().background(Pawn.Void).padding(horizontal = 16.dp)) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+            item { Column(Modifier.padding(vertical = 8.dp)) { header() } }
+            item {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf("stt", "echo", "bargein", "wakefile", "battery", "llm").forEach { p ->
+                        OutlinedButton(onClick = { onRun(p) }, enabled = !running) { Text(p.uppercase()) }
+                    }
+                }
             }
-        }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(top = 12.dp)) {
+            item { androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 12.dp)) }
             items(lines) {
                 Text(it, color = if (it.startsWith("==")) Pawn.Cyan else Pawn.Text, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
             }

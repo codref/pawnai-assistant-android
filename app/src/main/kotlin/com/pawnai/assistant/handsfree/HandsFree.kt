@@ -2,21 +2,30 @@ package com.pawnai.assistant.handsfree
 
 import android.content.Context
 import android.content.Intent
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 /** The user's hands-free preference (manual opt-in: it costs ~20 mA, see SPIKE-RESULTS). */
 object HandsFree {
     private const val PREFS = "pawn"
     private const val KEY = "hands_free"
 
-    fun enabled(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY, false)
+    private val _on = MutableStateFlow(false)
+    /** The preference as a flow, so the console switch follows voice commands ("hands-free off"). */
+    val on: StateFlow<Boolean> = _on
+
+    fun enabled(context: Context) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY, false).also { _on.value = it }
 
     fun set(context: Context, on: Boolean) {
         remember(context, on)
         if (on) start(context) else stop(context)
     }
 
-    fun remember(context: Context, on: Boolean) =
+    fun remember(context: Context, on: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY, on).apply()
+        _on.value = on
+    }
 
     /**
      * Must be called while the app is visible: Android only lets a microphone foreground service

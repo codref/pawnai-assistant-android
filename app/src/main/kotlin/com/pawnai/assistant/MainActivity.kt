@@ -78,6 +78,8 @@ class MainActivity : ComponentActivity() {
             }
         }
         handleIntent(intent)
+        // Follow hands-free changes made elsewhere (voice command, settings page) on the console switch.
+        lifecycleScope.launch { com.pawnai.assistant.handsfree.HandsFree.on.collect { handsFree = it } }
     }
 
     @androidx.compose.runtime.Composable
@@ -91,9 +93,16 @@ class MainActivity : ComponentActivity() {
             isAssistant = isAssistant,
             onSetAssistant = ::openAssistantSettings,
             onSettings = { route = Route.SETTINGS },
+            handsFree = handsFree,
+            onHandsFree = ::toggleHandsFree,
             onMic = { lang -> toggleSession(lang) },
             statusRow = {
-                SessionStatusRow(app, handsFree, onAudio = { route = Route.AUDIO }, onHandsFree = { route = Route.HANDS_FREE })
+                SessionStatusRow(
+                    app, handsFree,
+                    onAudio = { route = Route.AUDIO },
+                    onHandsFree = { route = Route.HANDS_FREE },
+                    onServerSettings = { route = Route.SERVER },
+                )
             },
             timers = app.timers,
             onTimerClick = ::openTimerDetail,
@@ -127,7 +136,10 @@ class MainActivity : ComponentActivity() {
             Route.SETTINGS -> SettingsHome(app, handsFree, isAssistant, appVersion) { route = it }
             Route.SERVER -> ServerSettingsScreen(
                 url = app.brain.server.url, hasToken = app.brain.server.hasToken, status = serverStatus,
-                onSave = { u, t -> app.brain.server.save(u, t); serverStatus = "saved" },
+                onSave = { u, t ->
+                    app.brain.server.save(u, t); serverStatus = "saved"
+                    lifecycleScope.launch { app.serverHealth.check() }
+                },
                 onTest = ::testServer,
             )
             Route.PHONE_BRIDGE -> com.pawnai.assistant.ui.settings.PhoneBridgeSettingsScreen(app)
@@ -135,7 +147,7 @@ class MainActivity : ComponentActivity() {
             Route.BRAIN -> com.pawnai.assistant.ui.settings.BrainSetupScreen(app)
             Route.AUDIO -> AudioSettingsScreen(app)
             Route.HANDS_FREE -> HandsFreeSettingsScreen(handsFree, ::toggleHandsFree, isAssistant, ::openAssistantSettings)
-            Route.DIAGNOSTICS -> SpikeScreen(probeRunning, ::runProbe)
+            Route.DIAGNOSTICS -> SpikeScreen(probeRunning, ::runProbe) { com.pawnai.assistant.ui.AudioTestPanel(app) }
         }
     }
 

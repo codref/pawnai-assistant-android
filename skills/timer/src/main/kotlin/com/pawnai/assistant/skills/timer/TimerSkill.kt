@@ -22,6 +22,11 @@ class TimerSkill : Skill {
             Lang.IT to "impostare, controllare e fermare timer",
             Lang.EN to "set, check and control timers",
         ),
+        cues = mapOf(
+            Lang.IT to listOf("timer", "sveglia", "svegliami", "countdown", "conto alla rovescia", "cronometro",
+                "avvisami tra", "avvisami fra", "avvisami dopo", "ricordami tra", "ricordami fra"),
+            Lang.EN to listOf("timer*", "alarm", "countdown", "count down", "wake me", "remind me in", "stopwatch"),
+        ),
     )
 
     private val duration = SlotType.Duration(MAX_SECONDS)

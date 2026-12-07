@@ -139,7 +139,7 @@ fun SettingsHome(app: PawnApp, handsFree: Boolean, isAssistant: Boolean, version
         ) { onOpen(Route.HANDS_FREE) }
 
         SectionHeader("Advanced")
-        SettingsRow(Route.DIAGNOSTICS.title, "probes & log") { onOpen(Route.DIAGNOSTICS) }
+        SettingsRow(Route.DIAGNOSTICS.title, "audio test, probes & log") { onOpen(Route.DIAGNOSTICS) }
 
         Text(
             "Pawn $version", color = Pawn.Muted, fontFamily = FontFamily.Monospace, fontSize = 11.sp,

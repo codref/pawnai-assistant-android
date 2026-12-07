@@ -17,6 +17,10 @@ class ClockSkill : Skill {
         id = "clock",
         name = mapOf(Lang.IT to "Orologio", Lang.EN to "Clock"),
         summary = mapOf(Lang.IT to "dirti l'ora e la data", Lang.EN to "tell you the time and date"),
+        cues = mapOf(
+            Lang.IT to listOf("che ore", "che ora", "orario", "che giorno", "che data", "data di oggi"),
+            Lang.EN to listOf("what time", "the time", "what day", "the date", "todays date"),
+        ),
     )
 
     override val intents = listOf(

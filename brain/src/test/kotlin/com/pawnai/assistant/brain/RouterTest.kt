@@ -208,4 +208,80 @@ class RouterTest {
         r.chain = listOf(SelectorBackend("local", askChat), SkillBackend("pawn", "chat"))
         assertThat(r.handle("chiedi al server una cosa", ctx).route).isEqualTo(Route.TOOL_CALL)
     }
+
+    /** The phone's LLM as a tool router: starts a 10-minute timer, and counts its runs. */
+    private class TimerPicker : ToolSelector {
+        var runs = 0
+        override suspend fun select(utterance: String, lang: Lang, registry: SkillRegistry): Selection {
+            runs++
+            return Selection.Call(Invocation("timer", "timer.set", mapOf("duration" to 600), lang, utterance, Invocation.Source.TOOL_CALL))
+        }
+    }
+
+    @Test fun fuzzyLocalCommandRunsMidConversation() = runTest {
+        val r = Router(SkillRegistry(skills))
+        r.handle("parliamo", ctx)
+        val t = r.handle("che ore sonno", ctx) // an STT slip of a whole command
+        assertThat(t.route).isEqualTo(Route.FLOOR_LOCAL)
+        assertThat(t.skillId).isEqualTo("clock")
+        assertThat(r.floorHolder).isEqualTo("chat")
+        assertThat(chat.heard).isEmpty()
+    }
+
+    @Test fun cuedCommandGoesToTheLocalLlmBeforePawn() = runTest {
+        val picker = TimerPicker()
+        val r = Router(SkillRegistry(skills), listOf(SkillBackend("pawn", "chat"), SelectorBackend("local", picker)))
+            .apply { remoteSkills = setOf("chat") }
+        val t = r.handle("mi fai partire un timer da dieci minuti per la pasta", ctx)
+        assertThat(t.route).isEqualTo(Route.TOOL_CALL)
+        assertThat(t.backend).isEqualTo("local")
+        assertThat(t.skillId).isEqualTo("timer")
+        assertThat(chat.heard).isEmpty()
+        assertThat(r.floorHolder).isNull()
+
+        // No cue: straight to pawn, the LLM never runs.
+        val talk = r.handle("raccontami una barzelletta", ctx)
+        assertThat(talk.route).isEqualTo(Route.FALLBACK)
+        assertThat(picker.runs).isEqualTo(1)
+    }
+
+    @Test fun cuedCommandMidConversationRunsLocallyAndKeepsTheFloor() = runTest {
+        val picker = TimerPicker()
+        val r = Router(SkillRegistry(skills), listOf(SkillBackend("pawn", "chat"), SelectorBackend("local", picker)))
+            .apply { remoteSkills = setOf("chat") }
+        r.handle("parliamo", ctx)
+        val t = r.handle("ah, e mettimi pure una sveglia tra dieci minuti", ctx)
+        assertThat(t.route).isEqualTo(Route.TOOL_CALL)
+        assertThat(t.skillId).isEqualTo("timer")
+        assertThat(chat.heard).isEmpty()
+        assertThat(r.floorHolder).isEqualTo("chat")
+    }
+
+    @Test fun cuedTalkStillReachesPawnAndTheLlmRunsOnce() = runTest {
+        var runs = 0
+        val chatty = ToolSelector { _, _, _ -> runs++; Selection.Reply("Ecco.") }
+        val flaky = FlakyChat()
+        val r = Router(SkillRegistry(skills + flaky), listOf(SkillBackend("pawn", "flaky"), SelectorBackend("local", chatty)))
+            .apply { remoteSkills = setOf("flaky") }
+        val t = r.handle("qual è il miglior timer da cucina da comprare", ctx)
+        assertThat(t.route).isEqualTo(Route.FALLBACK)
+        assertThat(t.backend).isEqualTo("pawn")
+        assertThat(runs).isEqualTo(1)
+
+        // pawn-server down: the LLM's answer from the local-first pass is reused, not asked again.
+        flaky.online = false
+        val down = r.handle("qual è il miglior timer da cucina da comprare", ctx)
+        assertThat(down.route).isEqualTo(Route.LLM_REPLY)
+        assertThat(down.backend).isEqualTo("local")
+        assertThat(runs).isEqualTo(2)
+    }
+
+    @Test fun cuesMatchWholeWordsAndStems() {
+        val reg = SkillRegistry(skills + com.pawnai.assistant.skills.phone.PhoneSkill())
+        assertThat(reg.cuedSkill("puoi impostare un Timer?", Lang.IT)).isEqualTo("timer")
+        assertThat(reg.cuedSkill("smetti di condividere la posizione", Lang.IT)).isEqualTo("phone")
+        assertThat(reg.cuedSkill("ho visto un timeriano", Lang.IT)).isNull()
+        assertThat(reg.cuedSkill("start two timers", Lang.EN)).isEqualTo("timer")
+        assertThat(reg.cuedSkill("che ore sono", Lang.IT, exclude = setOf("clock"))).isNull()
+    }
 }

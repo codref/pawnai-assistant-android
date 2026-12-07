@@ -28,6 +28,19 @@ class SessionPrefs(context: Context) {
 
     fun setMode(m: ModePref) { _mode.value = m; prefs.edit().putString("mode", m.name).apply() }
     fun setBtPhoneMic(on: Boolean) { _btPhoneMic.value = on; prefs.edit().putBoolean("btPhoneMic", on).apply() }
+
+    private val _headsetMicGainDb = MutableStateFlow(prefs.getFloat("headsetMicGainDb", 0f))
+    /** Digital boost for a headset's own mic (Bluetooth call mics are often very quiet). Phone mic: never boosted. */
+    val headsetMicGainDb: StateFlow<Float> = _headsetMicGainDb.asStateFlow()
+    fun setHeadsetMicGainDb(db: Float) {
+        val v = db.coerceIn(0f, MAX_GAIN_DB)
+        _headsetMicGainDb.value = v; prefs.edit().putFloat("headsetMicGainDb", v).apply()
+    }
+
+    /** Input gain for a capture on [plan]. */
+    fun gainFor(plan: RoutePlan): Float = if (plan.headsetMic) _headsetMicGainDb.value else 0f
+
+    companion object { const val MAX_GAIN_DB = 30f }
 }
 
 /** A connected headset, as far as the session cares. */
@@ -50,7 +63,10 @@ data class RoutePlan(
     val micTypes: List<Int>,
     /** Our own voice cannot reach the mic (headphones), so barge-in can be more eager. */
     val echoFree: Boolean,
-)
+) {
+    /** The capture comes from the headset's own mic (not the phone's). */
+    val headsetMic: Boolean get() = headset != null && headset.hasMic && AudioDeviceInfo.TYPE_BUILTIN_MIC !in micTypes
+}
 
 /**
  * Watches audio devices and enters/leaves the route a session should use:

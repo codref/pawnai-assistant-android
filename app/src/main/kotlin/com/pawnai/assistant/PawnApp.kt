@@ -23,6 +23,7 @@ class PawnApp : Application() {
     val playback by lazy { com.pawnai.assistant.playback.PlaybackHub(this) }
     val recorderSettings by lazy { com.pawnai.assistant.recording.RecorderSettings(this) }
     val recorder by lazy { com.pawnai.assistant.recording.RecorderHost(this) }
+    val ambient by lazy { com.pawnai.assistant.recording.AmbientHost(this) }
 
     // Phone bridge (push half): opt-in context for pawn-server. Its own ServerSettings instance so a
     // background upload does not have to build the whole brain.

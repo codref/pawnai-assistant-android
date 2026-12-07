@@ -238,6 +238,9 @@ class AmbientCheckerTest {
         val c = AmbientChecker({ pieces += it.size; words }, listOf({ error("down") }, { "nothing" }, { "{\"coherent\": false, \"reason\": \"tv\"}" }))
         assertThat(c.check(pcm, 16_000)).isEqualTo(Verdict(false, reason = "tv"))
         assertThat(pieces).containsExactly(480_000, 480_000, 160_000)
+
+        val down = AmbientChecker({ null }, listOf { "{\"coherent\": true}" })
+        assertThat(down.check(pcm, 16_000).coherent).isNull()
     }
 
     @Test fun namesArePathSafe() {

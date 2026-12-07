@@ -62,7 +62,7 @@ phases) is in [docs/PLAN.md](docs/PLAN.md).
 | `skill-testkit` | JVM | `FakeSkillContext`, utterance fixtures runner |
 | `brain` | JVM | `Router`: conversation floor → fast path → reply chain (pawn-server / Gemma, user-ordered). Utterances that carry a skill's `cues` ("timer", "sveglia") ask Gemma for a local tool before pawn gets them |
 | `skills/*` | JVM | One module per skill (`core`, `clock`, `timer`, `handsfree`, `pawn`, `phone`, `language`, `media`, `radio`, `recording`) |
-| `recorder` | JVM | Session recording: time-based chunks, notes, S3 upload and PawnQueue `transcribe-diarize` jobs (pawnai-recorder's contract) |
+| `recorder` | JVM | Session and ambient recording: time-based chunks, notes, S3 upload and PawnQueue `transcribe-diarize` jobs (pawnai-recorder's contract); the ambient segmenter, candidates and coherence check |
 | `edge` | JVM | pawn-server edge models: `EdgeClient` (intent, phrase, ASR, warm), `RemoteGate` per-role breaker, `RemoteToolSelector`, `Phraser` with the fact guard |
 | `phone-bridge` | JVM | pawn-server `/v1/devices/*` client, event and command DTOs, `CommandRunner`, presence, wake clips/models |
 | `app` | Android | Compose app, platform services (TTS, timers, the Media3 player), phone-bridge collectors |
@@ -171,6 +171,25 @@ Stop and Save chunk.
   - then `analyze` if it is switched on.
 - **Build dependency:** `pawn-queue` comes from the sibling `../pawnai-sqs/kotlin` checkout through a
   composite build.
+
+## Ambient recording
+
+"Attiva l'ascolto ambientale" (or Settings → **Ambient recording**) listens all the time and keeps
+only real conversations. It ports pawnai-recorder's `AmbientMonitor` (`recorder/.../ambient/`):
+- **Segmenting:** Silero VAD on a low-priority `MicHub` tap. 8 s of speech within 30 s opens a
+  candidate (with 10 s of pre-roll); 2 minutes of silence or 3 hours close it.
+- **Coherence check:** after 90 s of speech, pawn-server transcribes up to 3 minutes in 30 s pieces
+  (`/edge/asr`) and one LLM call decides (`/edge/intent` with a JSON schema, then `/edge/phrase`),
+  on the server's `background` model unless one is set. Under 25 words is not a conversation; with
+  the server down the candidate stays *undecided*.
+- **Upload:** kept candidates are named `amb-<yymmdd-HHMM>-<slug>` and, when they close, uploaded like
+  a take with one `transcribe-diarize` job carrying `kind: ambient`.
+- **Pausing:** a manual take closes the open candidate; a voice session only drops its frames.
+- **Voice:** "scarta questa conversazione" discards the open one; "chiudi e invia questa
+  conversazione" closes and sends it now.
+- **On the phone:** rejected, undecided, discarded and failed candidates stay in
+  `files/recordings/ambient/` (a JSON sidecar each), can be kept, renamed or discarded from the
+  settings page, and are deleted after 3 days.
 
 ## Working with the laptop assistant
 

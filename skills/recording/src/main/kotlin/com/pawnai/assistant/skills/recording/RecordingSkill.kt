@@ -1,5 +1,6 @@
 package com.pawnai.assistant.skills.recording
 
+import com.pawnai.assistant.sdk.AmbientControl
 import com.pawnai.assistant.sdk.FastMatch
 import com.pawnai.assistant.sdk.Invocation
 import com.pawnai.assistant.sdk.Lang
@@ -24,6 +25,7 @@ import kotlin.math.roundToInt
 class RecordingSkill(
     /** The app's recorder; also reachable as a [RecorderControl] service (tests). Needed by [active]. */
     private val recorder: RecorderControl? = null,
+    private val ambient: AmbientControl? = null,
 ) : Skill {
     override val manifest = SkillManifest(
         id = "recording",
@@ -59,6 +61,24 @@ class RecordingSkill(
             phrases(Lang.IT, "stai registrando", "da quanto stai registrando", "sei in registrazione")
             phrases(Lang.EN, "are you recording", "how long have you been recording")
         },
+        intent("recording.ambient") {
+            description = "The user turns always-on ambient conversation recording on or off"
+            slot("action", SlotType.FreeText(maxLength = 10), "on | off", required = false)
+            phrase = false
+            phrases(Lang.IT, "registra in automatico le conversazioni")
+        },
+        intent("recording.ambient_discard") {
+            description = "The user wants the conversation being recorded automatically to be thrown away"
+            phrase = false
+            phrases(Lang.IT, "scarta questa conversazione", "non registrare questa conversazione", "butta via questa registrazione")
+            phrases(Lang.EN, "discard this conversation")
+        },
+        intent("recording.ambient_cut") {
+            description = "The user wants the conversation being recorded automatically to be closed now, kept and sent"
+            phrase = false
+            phrases(Lang.IT, "chiudi e invia questa conversazione", "taglia qui la registrazione ambientale", "salva questa conversazione e ricomincia")
+            phrases(Lang.EN, "cut and send this conversation")
+        },
     )
 
     override fun fastMatch(text: String, lang: Lang): FastMatch? {
@@ -68,6 +88,9 @@ class RecordingSkill(
         }
         START_AS_RE.matchEntire(text)?.groups?.get("name")?.value?.trim()?.takeIf { it.isNotEmpty() }
             ?.let { return FastMatch("recording.start", mapOf("name" to it)) }
+        AMBIENT_RE.matchEntire(text)?.let { m ->
+            return FastMatch("recording.ambient", mapOf("action" to if (m.groupValues[1] in OFF_VERBS) "off" else "on"))
+        }
         return null
     }
 
@@ -76,6 +99,7 @@ class RecordingSkill(
     private fun recorder(ctx: SkillContext) = ctx.services.get<RecorderControl>() ?: recorder
 
     override suspend fun handle(call: Invocation, ctx: SkillContext): SkillResult {
+        if (call.intentId.startsWith("recording.ambient")) return SkillResult.say(ambient(call, ctx))
         val rec = recorder(ctx) ?: return SkillResult.say(ctx.t("Qui non posso registrare.", "I can't record here."))
         return try {
             SkillResult.say(run(call, ctx, rec))
@@ -111,6 +135,38 @@ class RecordingSkill(
         else -> ""
     }
 
+    private suspend fun ambient(call: Invocation, ctx: SkillContext): String {
+        val amb = ctx.services.get<AmbientControl>() ?: ambient
+            ?: return ctx.t("L'ascolto ambientale non è configurato.", "Ambient recording is not configured.")
+        return when (call.intentId) {
+            "recording.ambient" -> {
+                val on = call.slot<String>("action")?.trim()?.lowercase() !in OFF_WORDS
+                try {
+                    amb.setEnabled(on)
+                } catch (e: RecorderException) {
+                    return fail(call.intentId, e, ctx)
+                }
+                if (on) ctx.t("Ascolto ambientale attivo: registro le conversazioni da solo.", "Ambient recording on: I'll record conversations by myself.")
+                else ctx.t("Ascolto ambientale spento.", "Ambient recording off.")
+            }
+            "recording.ambient_discard" -> {
+                val target = amb.current() ?: amb.candidates().firstOrNull { it.state in OPEN_STATES }
+                    ?: return ctx.t("Non c'è nessuna conversazione da scartare.", "There's no conversation to discard.")
+                try {
+                    amb.discard(target.id)
+                    ctx.t("Conversazione scartata.", "Conversation discarded.")
+                } catch (e: IllegalStateException) {
+                    ctx.t("È già stata inviata, non posso più scartarla.", "It was already sent; I can't discard it.")
+                }
+            }
+            "recording.ambient_cut" -> {
+                val c = amb.cut() ?: return ctx.t("Non c'è nessuna conversazione in corso.", "There's no conversation in progress.")
+                ctx.t("Chiusa e inviata come ${c.label}.", "Closed and sent as ${c.label}.")
+            }
+            else -> ""
+        }
+    }
+
     private fun fail(intent: String, e: RecorderException, ctx: SkillContext): String = when (e.reason) {
         Reason.ALREADY_RECORDING -> ctx.t("Sto già registrando.", "I'm already recording.")
         Reason.NOT_RECORDING -> when (intent) {
@@ -133,6 +189,15 @@ class RecordingSkill(
                 "|start recording|record(?: the meeting| the session)?)" +
                 "(?: come| con nome| chiamata| nella sessione| as| named| called| into(?: session)?)[ :]+(?<name>.+)$",
         )
+
+        // "attiva / disattiva l'ascolto ambientale", "enable / disable ambient recording"
+        private val AMBIENT_RE = Regex(
+            "^(attiva|disattiva|accendi|spegni|enable|disable|turn on|turn off)" +
+                " (?:l'|l |la |the )?(?:ascolto ambientale|registrazione ambientale|registrazione automatica|ambient recording|ambient mode)$",
+        )
+        private val OFF_VERBS = setOf("disattiva", "spegni", "disable", "turn off")
+        private val OFF_WORDS = setOf("off", "disable", "disattiva", "spegni", "ferma", "stop", "false", "no")
+        private val OPEN_STATES = setOf("promoted", "checking", "listening")
 
         /** "12 minuti", "1 ore e 5 minuti", "40 secondi" (as the Linux assistant says it). */
         fun clock(seconds: Double, ctx: SkillContext): String {

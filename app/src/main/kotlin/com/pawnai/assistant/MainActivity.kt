@@ -156,6 +156,7 @@ class MainActivity : ComponentActivity() {
             Route.AUDIO -> AudioSettingsScreen(app)
             Route.PLAYBACK -> com.pawnai.assistant.ui.settings.PlaybackSettingsScreen(app)
             Route.RECORDING -> com.pawnai.assistant.ui.settings.RecordingSettingsScreen(app)
+            Route.AMBIENT -> com.pawnai.assistant.ui.settings.AmbientSettingsScreen(app)
             Route.HANDS_FREE -> HandsFreeSettingsScreen(handsFree, ::toggleHandsFree, isAssistant, ::openAssistantSettings)
             Route.DIAGNOSTICS -> SpikeScreen(probeRunning, ::runProbe) { com.pawnai.assistant.ui.AudioTestPanel(app) }
         }
@@ -173,6 +174,7 @@ class MainActivity : ComponentActivity() {
         if (handsFree && !com.pawnai.assistant.handsfree.WakeService.running &&
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         ) com.pawnai.assistant.handsfree.HandsFree.start(this)
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) app.ambient.resumeIfEnabled()
         // Warm Gemma while the user is looking at the app, so the first LLM turn is not a cold start.
         app.brain.llm?.prewarm()
     }

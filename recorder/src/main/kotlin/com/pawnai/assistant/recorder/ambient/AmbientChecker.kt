@@ -33,6 +33,7 @@ class AmbientChecker(
     override suspend fun check(pcm: ShortArray, rate: Int): Verdict {
         if (transcribe == null) return Verdict(null, reason = "no ASR backend")
         val text = transcript(pcm, rate)
+            ?: return Verdict(null, reason = "ASR unavailable") // every piece failed: keep it for later
         val words = text.split(Regex("\\s+")).count { it.isNotEmpty() }
         if (words < MIN_WORDS) return Verdict(false, reason = "only $words words")
         val clipped = text.take(MAX_CHARS)
@@ -43,17 +44,23 @@ class AmbientChecker(
         return Verdict(null, reason = "no LLM verdict")
     }
 
-    suspend fun transcript(pcm: ShortArray, rate: Int): String {
+    /** The pieces' text joined; null when every piece failed (null or an error from [transcribe]). */
+    suspend fun transcript(pcm: ShortArray, rate: Int): String? {
         val step = (PIECE_S * rate).toInt()
         val parts = mutableListOf<String>()
+        var tried = 0
+        var answered = 0
         var start = 0
         while (start < pcm.size) {
             val piece = pcm.copyOfRange(start, minOf(pcm.size, start + step))
             start += step
             if (piece.size < rate) continue // < 1 s tail
-            val text = runCatching { transcribe!!(piece) }.getOrNull()?.trim()
-            if (!text.isNullOrEmpty()) parts += text
+            tried++
+            val text = runCatching { transcribe!!(piece) }.getOrNull()?.trim() ?: continue
+            answered++
+            if (text.isNotEmpty()) parts += text
         }
+        if (tried > 0 && answered == 0) return null
         return parts.joinToString(" ").trim()
     }
 

@@ -25,3 +25,21 @@ interface RecorderControl {
     suspend fun flush()
     suspend fun note(text: String)
 }
+
+/** An ambient candidate as skills see it. */
+data class AmbientCandidateInfo(val id: String, val state: String, val label: String?)
+
+/** Ambient recording: always-on listening that keeps only real conversations. */
+interface AmbientControl {
+    val enabled: Boolean
+    /** Throws [RecorderException] (NO_MIC when the microphone service cannot start). */
+    suspend fun setEnabled(on: Boolean)
+    /** The open candidate, if any. */
+    fun current(): AmbientCandidateInfo?
+    /** Newest first. */
+    fun candidates(): List<AmbientCandidateInfo>
+    /** Throws [IllegalStateException] when it was already published. */
+    fun discard(id: String)
+    /** Close the open conversation, keep it and upload it; null when nothing is open. */
+    fun cut(): AmbientCandidateInfo?
+}

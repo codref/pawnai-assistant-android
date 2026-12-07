@@ -10,3 +10,12 @@ it | stai registrando                         | recording.status
 en | are you recording                        | recording.status
 # Not recording: notes are not ours ("nota: …" is always the quick drop).
 it | nota: chiama Anna                        | note.drop
+# Ambient recording
+it | attiva l'ascolto ambientale              | recording.ambient | action=on
+it | disattiva la registrazione automatica    | recording.ambient | action=off
+en | turn off ambient recording               | recording.ambient | action=off
+en | enable ambient mode                      | recording.ambient | action=on
+it | scarta questa conversazione              | recording.ambient_discard
+en | discard this conversation                | recording.ambient_discard
+it | chiudi e invia questa conversazione      | recording.ambient_cut
+en | cut and send this conversation           | recording.ambient_cut

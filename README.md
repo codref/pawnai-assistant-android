@@ -62,6 +62,7 @@ phases) is in [docs/PLAN.md](docs/PLAN.md).
 | `skill-testkit` | JVM | `FakeSkillContext`, utterance fixtures runner |
 | `brain` | JVM | `Router`: conversation floor → fast path → reply chain (pawn-server / Gemma, user-ordered). Utterances that carry a skill's `cues` ("timer", "sveglia") ask Gemma for a local tool before pawn gets them |
 | `skills/*` | JVM | One module per skill (`core`, `clock`, `timer`, `handsfree`, `pawn`, `phone`, `language`) |
+| `edge` | JVM | pawn-server edge models: `EdgeClient` (intent, phrase, ASR, warm), `RemoteGate` per-role breaker, `RemoteToolSelector`, `Phraser` with the fact guard |
 | `phone-bridge` | JVM | pawn-server `/v1/devices/*` client, event and command DTOs, `CommandRunner`, presence, wake clips/models |
 | `app` | Android | Compose app, platform services (TTS, timers), phone-bridge collectors |
 

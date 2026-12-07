@@ -1,5 +1,6 @@
 package com.pawnai.assistant.skills.pawn
 
+import com.pawnai.assistant.sdk.Sse
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -229,29 +230,3 @@ class PawnServerClient(
 private fun JsonObject.str(key: String) = (this[key] as? JsonPrimitive)?.takeUnless { it is kotlinx.serialization.json.JsonNull }?.contentOrNull
 
 /** Minimal SSE parser (comments skipped, multi-line data joined), as in the Linux client. */
-object Sse {
-    fun events(reader: BufferedReader): Sequence<Pair<String, JsonObject>> = sequence {
-        var event = "message"
-        val data = mutableListOf<String>()
-        suspend fun SequenceScope<Pair<String, JsonObject>>.flush() {
-            if (data.isNotEmpty()) yield(event to parse(data.joinToString("\n")))
-            event = "message"; data.clear()
-        }
-        while (true) {
-            val line = reader.readLine() ?: break
-            when {
-                line.isEmpty() -> flush()
-                line.startsWith(":") -> {}
-                else -> {
-                    val field = line.substringBefore(':')
-                    val value = line.substringAfter(':', "").removePrefix(" ")
-                    if (field == "event") event = value else if (field == "data") data += value
-                }
-            }
-        }
-        flush()
-    }
-
-    private fun parse(s: String): JsonObject = runCatching { Json.parseToJsonElement(s) as? JsonObject }.getOrNull()
-        ?: buildJsonObject { put("raw", s) }
-}

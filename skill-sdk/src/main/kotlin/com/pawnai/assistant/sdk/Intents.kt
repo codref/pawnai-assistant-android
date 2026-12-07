@@ -24,6 +24,11 @@ class IntentSpec internal constructor(
     val exposeToLlm: Boolean,
     /** Raw-text patterns (see the class doc), per language. */
     val raw: Map<Lang, List<Regex>> = emptyMap(),
+    /**
+     * The reply may be reworded by the remote phraser (Settings → Brain). Off for replies that must
+     * be said verbatim: server answers, confirmations in another language, playback announcements.
+     */
+    val phrase: Boolean = true,
 ) {
     fun slot(name: String): SlotSpec? = slots.firstOrNull { it.name == name }
     override fun toString() = "IntentSpec($id)"
@@ -32,6 +37,8 @@ class IntentSpec internal constructor(
 class IntentBuilder internal constructor(private val id: String) {
     var description: String = ""
     var exposeToLlm: Boolean = true
+    /** See [IntentSpec.phrase]. */
+    var phrase: Boolean = true
     private val slots = mutableListOf<SlotSpec>()
     private val phrases = mutableMapOf<Lang, MutableList<String>>()
     private val raw = mutableMapOf<Lang, MutableList<Regex>>()
@@ -56,7 +63,7 @@ class IntentBuilder internal constructor(private val id: String) {
         require(phrases.isNotEmpty() || raw.isNotEmpty() || exposeToLlm) { "Intent $id has no phrases and is hidden from the LLM: unreachable" }
         val spec = IntentSpec(
             id, description, slots.toList(), phrases.mapValues { it.value.toList() }, exposeToLlm,
-            raw.mapValues { it.value.toList() },
+            raw.mapValues { it.value.toList() }, phrase,
         )
         // Compile every template now so mistakes fail at startup / in unit tests, not mid-conversation.
         for ((_, list) in spec.phrases) for (t in list) Template.parse(t, spec)

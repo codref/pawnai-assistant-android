@@ -1,24 +1,31 @@
 package com.pawnai.assistant.sdk
 
+import java.util.concurrent.ConcurrentHashMap
+
 /**
  * Skip a remote backend for a while after it failed, so the next turn goes straight to the next one
- * in the chain instead of waiting on a timeout again. Keyed by [key] (the server URL): changing the
- * server clears it. Thread-safe enough for one-turn-at-a-time use.
+ * in the chain instead of waiting on a timeout again. Each [key] (a server URL, or `url#role` for one
+ * role of it) trips on its own; a changed server URL is a different key. There are no background
+ * probes: a tripped key is simply tried again once its time is up.
  */
 class CircuitBreaker(private val now: () -> Long = System::currentTimeMillis) {
-    @Volatile private var downUntil = 0L
-    @Volatile private var downKey = ""
-    @Volatile private var reason = ""
+    private class Trip(val until: Long, val reason: String)
+    private val trips = ConcurrentHashMap<String, Trip>()
 
     fun trip(key: String, why: String, forMs: Long) {
-        downKey = key; reason = why; downUntil = now() + forMs
+        trips[key] = Trip(now() + forMs, why)
     }
 
-    fun reset() { downUntil = 0L }
+    /** Clear every trip. */
+    fun reset() = trips.clear()
+
+    fun reset(key: String) { trips.remove(key) }
 
     /** Why [key] is skipped right now, or null when it may be tried. */
     fun open(key: String): String? {
-        val left = downUntil - now()
-        return if (left > 0 && key == downKey) "$reason; retrying in ${left / 1000 + 1} s" else null
+        val t = trips[key] ?: return null
+        val left = t.until - now()
+        if (left <= 0) { trips.remove(key, t); return null }
+        return "${t.reason}; retrying in ${(left + 999) / 1000} s"
     }
 }

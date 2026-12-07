@@ -80,8 +80,10 @@ fun BrainSetupScreen(app: PawnApp) {
             delay(1_000)
         }
     }
-    LaunchedEffect(expanded) {
-        if (expanded == BackendId.PAWN && models == null && app.brain.server.configured) {
+    var openPicker by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(expanded, openPicker) {
+        val wantsModels = expanded == BackendId.PAWN || expanded == BackendId.REMOTE || openPicker == "phrase"
+        if (wantsModels && models == null && app.brain.server.configured) {
             val s = app.brain.server
             runCatching { withContext(Dispatchers.IO) { PawnServerClient(s.url, s.token).models() } }
                 .onSuccess { models = it; modelsError = null }
@@ -132,8 +134,45 @@ fun BrainSetupScreen(app: PawnApp) {
                 onExpand = { expanded = if (expanded == id) null else id },
                 onMove = { settings.move(id, it) },
                 onEnable = { settings.setEnabled(id, it) },
-                onModel = { settings.setPawnModel(it) },
+                onModel = { if (id == BackendId.REMOTE) settings.setIntentModel(it) else settings.setPawnModel(it) },
             )
+        }
+
+        SectionHeader("Server models")
+        Text(
+            "Speech recognition and reply wording can also use pawn-server's models. Each falls back to the phone " +
+                "when the server is slow or unreachable.",
+            color = Pawn.Muted, fontSize = 13.sp,
+        )
+        val asrStatus = app.brain.edge.gate.unavailable(com.pawnai.assistant.edge.EdgeRole.ASR)
+        ToggleRow(
+            "Server speech recognition",
+            "Whisper on the server hears every enabled language and switches language on its own. " +
+                (if (config.remoteAsr) asrStatus?.let { "Now: $it." } ?: "Now: ready." else "Off: the phone's recognizer only."),
+            config.remoteAsr,
+        ) { settings.setRemoteAsr(it) }
+        if (config.remoteAsr) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("" to "default", "base" to "base", "small" to "small", "medium" to "medium").forEach { (v, label) ->
+                    FilterChip(selected = config.asrModel == v, onClick = { settings.setAsrModel(v) }, label = { Text(label) })
+                }
+            }
+        }
+        ToggleRow(
+            "Reword replies",
+            "Local skills' replies (\"Timer di 5 minuti avviato\") are reworded by the server's model, keeping every " +
+                "number and date; in French, German… they are also translated. Server answers are never reworded.",
+            config.phrase,
+        ) { settings.setPhrase(it) }
+        if (config.phrase) {
+            Row(Modifier.fillMaxWidth().clickable { openPicker = if (openPicker == "phrase") null else "phrase" }, verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(config.phraseModel.ifBlank { "Server default" }, color = Pawn.Cyan)
+                    Text("model for wording", color = Pawn.Muted, fontSize = 12.sp)
+                }
+                Text(if (openPicker == "phrase") "▴" else "▾", color = Pawn.Cyan, fontSize = 18.sp)
+            }
+            if (openPicker == "phrase") ModelList(models, modelsError, config.phraseModel) { settings.setPhraseModel(it) }
         }
         Spacer(Modifier.size(24.dp))
     }
@@ -176,7 +215,16 @@ private fun BackendCard(
             Switch(checked = enabled, onCheckedChange = onEnable)
         }
         Text(id.blurb, color = Pawn.Muted, fontSize = 12.sp)
-        if (id == BackendId.PAWN) {
+        if (id == BackendId.REMOTE) {
+            Row(Modifier.fillMaxWidth().clickable(onClick = onExpand), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(config.intentModel.ifBlank { "Server default" }, color = Pawn.Cyan)
+                    Text("model for commands", color = Pawn.Muted, fontSize = 12.sp)
+                }
+                Text(if (expanded) "▴" else "▾", color = Pawn.Cyan, fontSize = 18.sp)
+            }
+            if (expanded) ModelList(models, modelsError, config.intentModel, onModel)
+        } else if (id == BackendId.PAWN) {
             val label = config.pawnModel.ifBlank { "Server voice model" + (serverModel?.let { " ($it)" } ?: "") }
             Row(Modifier.fillMaxWidth().clickable(onClick = onExpand), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -196,6 +244,28 @@ private fun BackendCard(
         } else {
             Text("Its answers have no server memory; it keeps only this phone's skills as tools.", color = Pawn.Muted, fontSize = 11.sp)
         }
+    }
+}
+
+/** "Server default" plus the server's catalog; [selected] empty = the default. */
+@Composable
+private fun ModelList(models: List<String>?, error: String?, selected: String, onModel: (String) -> Unit) {
+    ModelRow("Server default", null, selected.isBlank()) { onModel("") }
+    when {
+        error != null -> Text("Can't list models: $error", color = Pawn.Amber, fontSize = 12.sp)
+        models == null -> Text("Loading models…", color = Pawn.Muted, fontSize = 12.sp)
+        else -> models.forEach { m -> ModelRow(m, null, selected == m) { onModel(m) } }
+    }
+}
+
+@Composable
+private fun ToggleRow(title: String, blurb: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Pawn.Text, fontWeight = FontWeight.SemiBold)
+            Text(blurb, color = Pawn.Muted, fontSize = 12.sp)
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
     }
 }
 

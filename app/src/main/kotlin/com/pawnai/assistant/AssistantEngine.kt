@@ -69,6 +69,11 @@ class AssistantBrain(context: Context) {
     val llm: GemmaToolSelector? = GemmaToolSelector.modelFile(app).takeIf { it.exists() }
         ?.let { GemmaToolSelector(app, it, registry) }
     private val brainSettings = (app as PawnApp).brainSettings
+    /** pawn-server's edge models: intent parsing, phrasing, speech recognition. */
+    val edge = com.pawnai.assistant.llm.EdgeHub(server, brainSettings)
+    private val remoteBackend: ReplyBackend = SelectorBackend(BackendId.REMOTE.name.lowercase(), edge.selector) {
+        edge.gate.unavailable(com.pawnai.assistant.edge.EdgeRole.LLM)
+    }
     private val localBackend: ReplyBackend? = llm?.let { SelectorBackend(BackendId.LOCAL.name.lowercase(), it) }
     private val pawnBackend: ReplyBackend = SkillBackend(BackendId.PAWN.name.lowercase(), "pawn") { ctx -> pawn.unavailable(ctx) }
     private val router = Router(registry).apply { remoteSkills = setOf("pawn") }
@@ -78,6 +83,7 @@ class AssistantBrain(context: Context) {
         when (it) {
             BackendId.PAWN -> pawnBackend
             BackendId.LOCAL -> localBackend
+            BackendId.REMOTE -> remoteBackend
         }
     }
 
@@ -85,6 +91,7 @@ class AssistantBrain(context: Context) {
     fun unavailable(id: BackendId): String? = when (id) {
         BackendId.PAWN -> pawn.unavailable(context(Lang.IT) {})
         BackendId.LOCAL -> if (llm == null) "model not installed (${GemmaToolSelector.MODEL_FILE})" else null
+        BackendId.REMOTE -> edge.gate.unavailable(com.pawnai.assistant.edge.EdgeRole.LLM)
     }
     private val mutex = Mutex()
 
@@ -131,8 +138,23 @@ class AssistantBrain(context: Context) {
     suspend fun handle(utterance: String, lang: Lang, announce: (String) -> Unit = {}): Turn =
         mutex.withLock {
             router.chain = chain()
-            router.handle(utterance, context(lang, announce))
+            phrased(router.handle(utterance, context(lang, announce)), utterance, lang)
         }
+
+    /**
+     * A local skill's plain reply, reworded by the server's model when phrasing is on (the canonical
+     * text when it is off, unreachable, slow, or changes a fact). Never server answers or verbatim intents.
+     */
+    private suspend fun phrased(turn: Turn, utterance: String, lang: Lang): Turn {
+        if (!brainSettings.current.phrase) return turn
+        val call = turn.invocation ?: return turn
+        val text = (turn.result.speech as? com.pawnai.assistant.sdk.Speech.Text)?.text ?: return turn
+        if (call.skillId in setOf("pawn")) return turn
+        val spec = registry.skill(call.skillId)?.intents?.firstOrNull { it.id == call.intentId } ?: return turn
+        if (!spec.phrase) return turn
+        val speech = edge.phraser.phrase(call.intentId, utterance, text, lang, edge.scope)
+        return turn.copy(result = turn.result.copy(speech = speech))
+    }
 
     /**
      * Brain screen test: route [text] like a spoken turn and describe who answered. The floor is

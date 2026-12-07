@@ -39,6 +39,7 @@ class LanguageSkill : Skill {
         intent("language.set") {
             description = "Switch the assistant to a language, or back to automatic language detection"
             exposeToLlm = true
+            phrase = false // the confirmation is already in the new language
             slot("language", language, "The language code (it, en, fr, de, es, pt) or auto", required = false)
             val lock = "[$POLITE] ($VERBS) [$PREPS] [l] {language}"
             val auto = listOf(

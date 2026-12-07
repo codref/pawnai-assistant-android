@@ -155,6 +155,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
         }
         tts.attributes = plan.playback
         tts.prewarm(lang)
+        brain.edge.warm() // load the server models this session will use, while the user starts talking
         debugPcm = java.io.ByteArrayOutputStream()
         capture.gainDb = pawnApp.sessionPrefs.gainFor(plan); capture.start(plan.captureSource, routes.mic(plan))
         val unplugged = plan.headset?.let { scope.launch { routes.headset.first { it == null }; stop("headset disconnected") } }
@@ -252,7 +253,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
             preroll = emptyList()
             if (heard.text.isNotBlank()) pawnApp.link.resolveClip("confirmed") // the wake led to a request
             // On-device recognition hears the language it was started in: that is the turn's language.
-            if (heard.text.isNotBlank()) lang = pawnApp.language.commit(heard.lang ?: lang, heard.langProb)
+            if (heard.text.isNotBlank()) lang = pawnApp.language.commit(heard.lang ?: lang, heard.langProb, heard.short)
             if (conversation && hushed && isHush(heard.text)) {
                 // "stop" / "basta" said over the reply: it was meant to silence Pawn, not end the talk.
                 Log.i(TAG, "hush: \"${heard.text}\"")
@@ -329,7 +330,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
         com.pawnai.assistant.sdk.Text.normalize(text) in HUSH
 
     /** [lang]/[langProb]: the language the recognizer reported (remote ASR), null when it was the one asked for. */
-    private class Heard(val text: String, val endToTextMs: Long, val lang: Lang? = null, val langProb: Double = 1.0)
+    private class Heard(val text: String, val endToTextMs: Long, val lang: Lang? = null, val langProb: Double = 1.0, val short: Boolean = false)
 
     /** Listen for one utterance. Null = nothing said before [noSpeechMs]. */
     /**
@@ -349,6 +350,9 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
             endpointer.reset()
             vad.reset()
             stt.begin(lang)
+            // Remote recognition (Settings → Brain) gets the whole utterance at the end; keep it.
+            val remote = brain.edge.asrFirst()
+            val heardPcm = if (remote) ArrayList<ShortArray>(preroll) else null
             val partialJob = scope.launch { stt.partial.collect { p -> (_state.value as? SessionState.Listening)?.let { _state.value = it.copy(partial = p) } } }
             preroll.forEach { stt.write(it) }
             // A real onset (VAD pre-roll) means speech has started; a single silent frame is a button tap.
@@ -362,6 +366,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
                 val t0 = System.nanoTime()
                 val text = stt.finish()
                 Log.i(TAG, "end of speech ($reason) after ${System.currentTimeMillis() - begin} ms: \"$text\"")
+                heardPcm?.let { frames -> transcribeRemote(frames, text, t0)?.let { return it } }
                 return if (text.isNotBlank()) Heard(text, (System.nanoTime() - t0) / 1_000_000) else null
             }
             try {
@@ -378,6 +383,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
 
                     val frame = withTimeoutOrNull(200) { capture.frames.receive() } ?: continue
                     stt.write(frame)
+                    heardPcm?.add(frame)
                     debugPcm?.write(frame)
                     val p = vad.prob(frame)
                     secMaxP = maxOf(secMaxP, p); secMaxDb = maxOf(secMaxDb, dbfs(frame))
@@ -392,7 +398,8 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
                         }
                         Endpointer.Event.SPEECH_END -> {
                             // A pause mid-sentence: only end if the recognizer agrees nothing new is coming.
-                            if (stt.partial.value.isNotBlank()) return done("vad end")
+                            // With remote recognition the phone's recognizer may not know the language: trust the VAD.
+                            if (stt.partial.value.isNotBlank() || remote) return done("vad end")
                         }
                         Endpointer.Event.MAX_LENGTH -> return done("vad max length")
                         Endpointer.Event.NONE -> {}
@@ -403,6 +410,29 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
             }
         }
         return null
+    }
+
+    /**
+     * The server's transcript of [frames] (with the language it heard), or null to keep the phone's
+     * [local] text. In auto mode the server picks among the enabled languages; without a reported
+     * language the text itself is guessed.
+     */
+    private suspend fun transcribeRemote(frames: List<ShortArray>, local: String, t0: Long): Heard? {
+        val samples = frames.sumOf { it.size }
+        if (samples < MIN_REMOTE_ASR_SAMPLES) return null
+        val pcm = ShortArray(samples).also { out -> var i = 0; for (f in frames) { f.copyInto(out, i); i += f.size } }
+        val (forced, candidates) = pawnApp.language.tracker.asrPlan()
+        val r = brain.edge.transcribe(pcm, forced, candidates) ?: return null
+        if (r.text.isBlank()) return null
+        val heardLang = Lang.ofOrNull(r.language)
+        val (lang, prob) = when {
+            forced != null -> forced to 1.0
+            heardLang != null -> heardLang to (r.languageProb ?: 1.0)
+            else -> com.pawnai.assistant.sdk.Languages.guessFromText(r.text, candidates.map { it.code })
+                .let { (c, p) -> Lang.ofOrNull(c) to p }
+        }
+        Log.i(TAG, "remote asr (${r.model}, ${r.ms?.toInt()} ms): \"${r.text}\" [${lang?.code} %.2f] local was \"$local\"".format(prob))
+        return Heard(r.text, (System.nanoTime() - t0) / 1_000_000, lang, prob, short = samples < SHORT_CLIP_SAMPLES)
     }
 
     private class Spoken(val text: String, val bargeIn: List<ShortArray>?)
@@ -490,6 +520,10 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
     fun shutdown() { stop(); tts.shutdown() }
 
     companion object {
+        /** Under ~0.3 s of audio there is nothing worth sending to the server. */
+        private const val MIN_REMOTE_ASR_SAMPLES = 16_000 * 3 / 10
+        /** Clips under 2 s carry too little for a confident language switch. */
+        private const val SHORT_CLIP_SAMPLES = 16_000 * 2
         private const val TAG = "PawnSession"
         const val FIRST_TURN_MS = 7000L
         const val FOLLOW_UP_MS = 4500L

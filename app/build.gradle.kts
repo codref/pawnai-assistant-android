@@ -49,6 +49,7 @@ kotlin { jvmToolchain(17) }
 
 dependencies {
     implementation(project(":brain"))
+    implementation(project(":edge"))
     implementation(project(":skills:core"))
     implementation(project(":skills:clock"))
     implementation(project(":skills:timer"))

@@ -37,6 +37,7 @@ class NoteSkill(
         intent("note.drop") {
             description = "Save a quick note as dictated, after 'nota:' / 'note:' / 'drop:'"
             exposeToLlm = false
+            phrase = false
             slot("text", SlotType.FreeText(MAX_LENGTH), "The note, as dictated")
             raw(Lang.IT, DROP_RE)
             raw(Lang.EN, DROP_RE)

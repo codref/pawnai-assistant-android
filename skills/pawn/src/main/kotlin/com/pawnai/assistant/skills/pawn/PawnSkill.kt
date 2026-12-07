@@ -74,6 +74,7 @@ class PawnSkill(
 
     override val intents = listOf(
         intent("pawn.start") {
+            phrase = false
             description = "Start a spoken conversation with the pawn agent"
             exposeToLlm = false
             phrases(
@@ -83,6 +84,7 @@ class PawnSkill(
             phrases(Lang.EN, "let s (talk|chat)", "(start|begin|open|have) [a|the] (conversation|chat)", "i want to talk [to you]")
         },
         intent("pawn.end") {
+            phrase = false
             description = "End the conversation with the pawn agent"
             exposeToLlm = false
             phrases(
@@ -92,6 +94,7 @@ class PawnSkill(
             phrases(Lang.EN, "(end|close|stop|finish) [the] (conversation|chat)", "we re done", "that s all", "goodbye", "bye")
         },
         intent("pawn.unlock") {
+            phrase = false
             description = "Unlock full access (sessions, notes, tools) of the pawn agent"
             exposeToLlm = false
             phrases(
@@ -101,6 +104,7 @@ class PawnSkill(
             phrases(Lang.EN, "unlock [the] [sessions|session|full access|access|tools]", "(give me|enable) full access")
         },
         intent("pawn.lock") {
+            phrase = false
             description = "Lock the pawn agent back to chat only"
             exposeToLlm = false
             phrases(
@@ -110,12 +114,14 @@ class PawnSkill(
             phrases(Lang.EN, "lock [the] (sessions|session|full access|access|tools|pawn)", "revoke [full] access")
         },
         intent("pawn.unlock_phone") {
+            phrase = false
             description = "Unlock full access by confirming on the phone"
             exposeToLlm = false
             phrases(Lang.IT, "sblocca (col|con il|dal|sul) telefono", "sblocca (col|con il|dal) cellulare")
             phrases(Lang.EN, "unlock (with|from|on) [the|my] phone")
         },
         intent("pawn.resume") {
+            phrase = false
             description = "Continue here the conversation started on another device"
             exposeToLlm = false
             phrases(
@@ -124,6 +130,7 @@ class PawnSkill(
             phrases(Lang.EN, "(continue|resume) (here|the conversation)", "pick up where we left off")
         },
         intent("pawn.new") {
+            phrase = false
             description = "Start a new conversation with the pawn agent, forgetting the current one"
             exposeToLlm = false
             phrases(
@@ -133,6 +140,7 @@ class PawnSkill(
             phrases(Lang.EN, "[a] new (conversation|chat)", "start over", "(change|new) [the] subject", "forget [about] [it|that|everything]")
         },
         intent("pawn.read") {
+            phrase = false
             description = "Read aloud the details pawn showed on the screen"
             exposeToLlm = false
             phrases(
@@ -141,6 +149,7 @@ class PawnSkill(
             phrases(Lang.EN, "read [me|it|us] [all|it all|the rest|the screen|the details|out|it out]")
         },
         intent("pawn.ask") {
+            phrase = false
             description = "Ask the pawn agent a question (general knowledge, the user's notes and data)"
             slot("question", SlotType.FreeText(300), "The question, in the user's words")
             phrases(Lang.IT, "chiedi a pawn {question}", "domanda a pawn {question}")

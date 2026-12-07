@@ -41,6 +41,7 @@ enum class Route(val title: String, val parent: Route?) {
     BRAIN("Brain", SETTINGS),
     AUDIO("Audio & session", SETTINGS),
     PLAYBACK("Playback", SETTINGS),
+    RECORDING("Recording", SETTINGS),
     HANDS_FREE("Hands-free & assistant", SETTINGS),
     DIAGNOSTICS("Diagnostics", SETTINGS),
 }
@@ -145,6 +146,11 @@ fun SettingsHome(app: PawnApp, handsFree: Boolean, isAssistant: Boolean, version
             Route.PLAYBACK.title,
             "volume ${playback.volume} %" + if (playback.presets.isNotEmpty()) " · ${playback.presets.size} radio presets" else "",
         ) { onOpen(Route.PLAYBACK) }
+        val rec by app.recorderSettings.state.collectAsState()
+        SettingsRow(
+            Route.RECORDING.title,
+            if (rec.hasS3()) "${rec.bucket} · ${rec.topic} · ${rec.chunkSeconds} s chunks" else "on the phone only (no S3)",
+        ) { onOpen(Route.RECORDING) }
         SettingsRow(
             Route.HANDS_FREE.title,
             (if (handsFree) "wake word on" else "wake word off") + " · " + if (isAssistant) "assistant ✓" else "not the phone's assistant",

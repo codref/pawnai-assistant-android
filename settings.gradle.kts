@@ -32,6 +32,15 @@ include(":skills:pawn")
 include(":skills:language")
 include(":skills:media")
 include(":skills:radio")
+include(":skills:recording")
 include(":edge")
+include(":recorder")
 include(":phone-bridge")
 include(":app")
+
+// PawnQueue (S3-backed job queue) from the sibling pawnai-sqs checkout, as pawnai-recorder uses it.
+includeBuild("../pawnai-sqs/kotlin") {
+    dependencySubstitution {
+        substitute(module("dev.pawnai:pawn-queue")).using(project(":pawn-queue"))
+    }
+}

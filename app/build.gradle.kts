@@ -59,6 +59,8 @@ dependencies {
     implementation(project(":skills:language"))
     implementation(project(":skills:media"))
     implementation(project(":skills:radio"))
+    implementation(project(":skills:recording"))
+    implementation(project(":recorder"))
     implementation(project(":phone-bridge"))
 
     implementation(libs.coroutines.android)

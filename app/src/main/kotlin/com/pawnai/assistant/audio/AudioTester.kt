@@ -142,7 +142,7 @@ class AudioTester(private val app: PawnApp, private val scope: CoroutineScope) {
     private suspend fun runRecord(route: TestRoute, source: TestSource, effects: Boolean, lang: Lang, maxMs: Long) {
         val plan = plan(route)
         val src = if (source == TestSource.ROUTE) plan.captureSource else source.value
-        val capture = MicCapture()
+        val capture = MicCapture(MicCapture.DIAGNOSTICS)
         val stt = StreamingStt(app)
         val pcm = ArrayList<ShortArray>()
         val frameDbs = ArrayList<Float>()

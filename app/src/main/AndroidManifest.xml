@@ -71,6 +71,10 @@
             android:exported="false"
             android:foregroundServiceType="microphone" />
         <service
+            android:name=".recording.RecorderService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+        <service
             android:name=".playback.PlaybackService"
             android:exported="true"
             android:foregroundServiceType="mediaPlayback">

@@ -104,6 +104,7 @@ class MainActivity : ComponentActivity() {
                     onHandsFree = { route = Route.HANDS_FREE },
                     onServerSettings = { route = Route.SERVER },
                 )
+                com.pawnai.assistant.ui.RecordingBar(app)
                 com.pawnai.assistant.ui.NowPlayingBar(app)
             },
             timers = app.timers,
@@ -154,6 +155,7 @@ class MainActivity : ComponentActivity() {
             Route.BRAIN -> com.pawnai.assistant.ui.settings.BrainSetupScreen(app)
             Route.AUDIO -> AudioSettingsScreen(app)
             Route.PLAYBACK -> com.pawnai.assistant.ui.settings.PlaybackSettingsScreen(app)
+            Route.RECORDING -> com.pawnai.assistant.ui.settings.RecordingSettingsScreen(app)
             Route.HANDS_FREE -> HandsFreeSettingsScreen(handsFree, ::toggleHandsFree, isAssistant, ::openAssistantSettings)
             Route.DIAGNOSTICS -> SpikeScreen(probeRunning, ::runProbe) { com.pawnai.assistant.ui.AudioTestPanel(app) }
         }

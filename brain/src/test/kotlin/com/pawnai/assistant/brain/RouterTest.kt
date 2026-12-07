@@ -50,8 +50,9 @@ class RouterTest {
         com.pawnai.assistant.skills.phone.PhoneSkill(), com.pawnai.assistant.skills.pawn.PawnSkill(),
         com.pawnai.assistant.skills.pawn.NoteSkill(), com.pawnai.assistant.skills.language.LanguageSkill(),
         com.pawnai.assistant.skills.media.MediaSkill(), com.pawnai.assistant.skills.radio.RadioSkill(),
+        com.pawnai.assistant.skills.recording.RecordingSkill(),
     )
-    private val fixtureFiles = listOf("core", "clock", "timer", "handsfree", "phone", "pawn", "note", "language", "media", "radio")
+    private val fixtureFiles = listOf("core", "clock", "timer", "handsfree", "phone", "pawn", "note", "language", "media", "radio", "recording")
 
     @Test fun allFixturesTogetherHaveNoCrossSkillConflicts() =
         Fixtures.assertFastPath(allSkills(), fixtureFiles.flatMap { Fixtures.resource("fixtures/$it.fixtures") })

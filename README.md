@@ -51,8 +51,8 @@ phases) is in [docs/PLAN.md](docs/PLAN.md).
   mid-conversation), then mark it done.
 - In-app model download and the full presence animation.
 - **Upstream port** (`docs/PLAN.md` section 8): `pawn.read` and language switching, remote models
-  (edge intent, ASR, phrasing), an audio route picker, and library playback and radio are in (device
-  checks pending). Next: session and ambient recording.
+  (edge intent, ASR, phrasing), an audio route picker, library playback and radio, and session recording are
+  in (device checks pending). Next: ambient recording.
 
 ## Modules
 
@@ -61,7 +61,8 @@ phases) is in [docs/PLAN.md](docs/PLAN.md).
 | `skill-sdk` | JVM | Skill API, intent/slot DSL, template matcher, number/duration parsing (IT/EN), tool-schema generation |
 | `skill-testkit` | JVM | `FakeSkillContext`, utterance fixtures runner |
 | `brain` | JVM | `Router`: conversation floor → fast path → reply chain (pawn-server / Gemma, user-ordered). Utterances that carry a skill's `cues` ("timer", "sveglia") ask Gemma for a local tool before pawn gets them |
-| `skills/*` | JVM | One module per skill (`core`, `clock`, `timer`, `handsfree`, `pawn`, `phone`, `language`, `media`, `radio`) |
+| `skills/*` | JVM | One module per skill (`core`, `clock`, `timer`, `handsfree`, `pawn`, `phone`, `language`, `media`, `radio`, `recording`) |
+| `recorder` | JVM | Session recording: time-based chunks, notes, S3 upload and PawnQueue `transcribe-diarize` jobs (pawnai-recorder's contract) |
 | `edge` | JVM | pawn-server edge models: `EdgeClient` (intent, phrase, ASR, warm), `RemoteGate` per-role breaker, `RemoteToolSelector`, `Phraser` with the fact guard |
 | `phone-bridge` | JVM | pawn-server `/v1/devices/*` client, event and command DTOs, `CommandRunner`, presence, wake clips/models |
 | `app` | Android | Compose app, platform services (TTS, timers, the Media3 player), phone-bridge collectors |
@@ -145,6 +146,31 @@ volume, radio presets, default station and preferred country in Settings → **P
   - "che canzone è", "spegni la radio".
   - A station name needs a hint ("radio", "fm") or a preset.
 - A bare "stop" / "basta" stops playback when nothing else claims it.
+
+## Session recording
+
+Say "inizia a registrare" or "registra la riunione come standup". During a take:
+- "aggiungi una nota: …" adds a timestamped note. A plain "nota: …" is still a quick drop to Pawn.
+- "salva la registrazione" uploads the chunk so far.
+- "stai registrando?" says how long it has been running.
+- "ferma la registrazione" ends the take.
+
+Recording runs in a microphone foreground service. Its notification and the Console card offer
+Stop and Save chunk.
+
+- **Shared microphone:** `audio/MicCapture.kt` has one `MicHub` that fans one AudioRecord out to the
+  voice session, the recorder and the audio tester. The session's echo-cancelled route wins while it
+  runs, so a take keeps recording through a conversation.
+- **Format:** chunks (120 s by default) are FLAC from the platform encoder (WAV where it is missing),
+  in `files/recordings/<label>/`.
+- **Upload:** with S3 set up in Settings → **Recording** (endpoint, bucket, keys stored
+  Keystore-encrypted), each chunk goes to `prefix/<session>/`. A `transcribe-diarize` job goes to the
+  PawnQueue topic (`audio-chunks`):
+  - by default, one job when the take ends, carrying every note;
+  - or one job per chunk;
+  - then `analyze` if it is switched on.
+- **Build dependency:** `pawn-queue` comes from the sibling `../pawnai-sqs/kotlin` checkout through a
+  composite build.
 
 ## Working with the laptop assistant
 

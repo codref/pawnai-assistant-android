@@ -53,6 +53,7 @@ class AssistantBrain(context: Context) {
         com.pawnai.assistant.skills.pawn.PawnAccess::class to app.access,
         com.pawnai.assistant.sdk.LanguageControl::class to app.language,
         com.pawnai.assistant.sdk.PlaybackControl::class to app.playback,
+        com.pawnai.assistant.sdk.RecorderControl::class to app.recorder,
         com.pawnai.assistant.sdk.MediaLibrary::class to com.pawnai.assistant.playback.AndroidMediaLibrary(app),
         // "metti l'articolo sulle zebre" with nothing in the library: pawn-server's conversation searches.
         com.pawnai.assistant.sdk.ConversationHandOff::class to com.pawnai.assistant.sdk.ConversationHandOff { utterance, ctx ->
@@ -73,6 +74,7 @@ class AssistantBrain(context: Context) {
             // Library before radio: "my music" / "collection …" are the library's, stations the radio's.
             com.pawnai.assistant.skills.media.MediaSkill(app.playback),
             com.pawnai.assistant.skills.radio.RadioSkill(app.playbackSettings, playback = app.playback),
+            com.pawnai.assistant.skills.recording.RecordingSkill(app.recorder),
         ),
     )
     val llm: GemmaToolSelector? = GemmaToolSelector.modelFile(app).takeIf { it.exists() }

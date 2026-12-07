@@ -1,0 +1,12 @@
+it | inizia a registrare                      | recording.start
+it | avvia la registrazione                   | recording.start
+it | registra la riunione come standup        | recording.start | name=standup
+en | start recording as weekly sync           | recording.start | name=weekly sync
+it | ferma la registrazione                   | recording.stop
+it | smetti di registrare                     | recording.stop
+en | stop recording                           | recording.stop
+it | salva la registrazione                   | recording.flush
+it | stai registrando                         | recording.status
+en | are you recording                        | recording.status
+# Not recording: notes are not ours ("nota: …" is always the quick drop).
+it | nota: chiama Anna                        | note.drop

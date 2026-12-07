@@ -19,7 +19,8 @@ Decisions:
 - **Compute:** local first, with pawn-server as a full alternative route.
 - **Hands-free:** a manual toggle. The battery cost is accepted.
 - **Two operating modes:** Speaker and Headphones (below).
-- **Radio is out of scope for now.** Initial skills: core, clock, timer, pawn conversation.
+- Initial skills: core, clock, timer, pawn conversation. Radio was first out of scope; it is now
+  part of the upstream port (section 8).
 - **First-class priority:** a skill/tool SDK so the ecosystem grows progressively and reliably.
 
 ---
@@ -155,6 +156,21 @@ pawnai-assistant-android/
    biometric unlock.
 6. On-device LLM function calling + rephrasing.
 7. Presence animation / look-and-feel port. Remote MCP tools.
+
+## 8. Upstream port (pawnai-assistant, December 2026)
+Features the Linux assistant gained after this plan, ported in phases:
+1. `pawn.read` ("leggimelo tutto") and language switching (`language.set`, persisted language,
+   sticky detection).
+2. Remote models from pawn-server's edge endpoints: intent backend, ASR, reply phrasing, per-role
+   model picker.
+3. Easier audio device selection: an explicit route picker (phone, wired, USB, each BT device, Auto).
+4. Library playback (`media.*`, `media_play` / `media_control` device tools) and TuneIn radio
+   (`radio.*`) on Media3.
+5. Session recording to S3 + PawnQueue `transcribe-diarize` jobs (code from pawnai-recorder/android).
+6. Ambient recording: VAD-segmented conversation candidates, edge coherence check, upload.
+
+Not ported: browse, the HUD/Electron shell, the PulseAudio combined sink, screenshots, wake-word
+training.
 
 ## Verification
 - `./gradlew test`: skill fixtures (IT/EN), slot parsing, schema generation, router precedence.

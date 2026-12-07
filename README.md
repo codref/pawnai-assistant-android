@@ -49,7 +49,10 @@ phases) is in [docs/PLAN.md](docs/PLAN.md).
 - **Phase 4:** a hands-free "hey pawn" toggle.
 - **Phase 5:** on-device tests of Headphones mode (a 30-minute conversation on wired and BT, a call
   mid-conversation), then mark it done.
-- In-app model download, a session language setting, and the full presence animation.
+- In-app model download and the full presence animation.
+- **Upstream port** (`docs/PLAN.md` section 8): `pawn.read` and language switching, remote models
+  (edge intent, ASR, phrasing), an audio route picker, library playback and radio, session and
+  ambient recording.
 
 ## Modules
 

@@ -6,6 +6,7 @@ kotlin { jvmToolchain(17) }
 // contracts). The app feeds it microphone frames and a chunk encoder.
 dependencies {
     api(libs.coroutines.core)
+    api(libs.serialization.json)
     implementation(platform(libs.aws.bom))
     implementation(libs.aws.s3)
     implementation(libs.pawn.queue)

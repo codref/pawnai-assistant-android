@@ -59,7 +59,13 @@ fun SessionStatusRow(
         val conversation = app.audioRoutes.conversational(mode)
         val line = info?.let { (if (it.conversation) "conversation" else "speaker") + " · " + it.route }
             ?: (headset?.let { "headset: ${it.label}" } ?: "no headset") + " → " + if (conversation) "conversation" else "speaker session"
-        Text(line, color = Pawn.Muted, fontFamily = FontFamily.Monospace, fontSize = 11.sp, modifier = Modifier.clickable(onClick = onAudio))
+        androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            RouteChip(app, running = info != null)
+            Text(
+                " " + line, color = Pawn.Muted, fontFamily = FontFamily.Monospace, fontSize = 11.sp, maxLines = 2,
+                modifier = Modifier.weight(1f).clickable(onClick = onAudio),
+            )
+        }
         Text(
             if (handsFree) "◉ listening for \"hey pawn\"" else "○ hands-free off",
             color = if (handsFree) Pawn.Speak else Pawn.Muted, fontFamily = FontFamily.Monospace, fontSize = 11.sp,
@@ -122,3 +128,56 @@ private fun StatusDot(color: Color, modifier: Modifier = Modifier) {
 }
 
 private const val POLL_MS = 30_000L
+
+/** Icon for a route: 🔊 phone, 🎧 headset, ↺ auto. */
+private fun routeIcon(c: com.pawnai.assistant.audio.RouteChoice): String = when {
+    c.id == com.pawnai.assistant.audio.RouteChoice.AUTO -> "↺"
+    c.id == com.pawnai.assistant.audio.RouteChoice.PHONE -> "🔊"
+    else -> "🎧"
+}
+
+/**
+ * Where Pawn talks and listens: a chip with the current pick; tap for the menu (Auto, Phone, each
+ * connected headset). A change during a session applies from the next one.
+ */
+@Composable
+fun RouteChip(app: PawnApp, running: Boolean) {
+    val routes = app.audioRoutes
+    val choice by routes.choice.collectAsState()
+    val connected by routes.connected.collectAsState()
+    var open by remember { androidx.compose.runtime.mutableStateOf(false) }
+    val choices = remember(choice, connected) { routes.choices() }
+    val current = choices.firstOrNull { it.id == choice } ?: choices.first()
+    val missing = routes.choiceMissing
+    androidx.compose.foundation.layout.Box {
+        FilterChip(
+            selected = choice != com.pawnai.assistant.audio.RouteChoice.AUTO,
+            onClick = { open = true },
+            label = {
+                Text(
+                    routeIcon(current) + " " + current.short + if (missing) " ⚠" else "",
+                    fontFamily = FontFamily.Monospace, fontSize = 11.sp,
+                    color = if (missing) Pawn.Amber else Pawn.Text,
+                )
+            },
+        )
+        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            choices.forEach { c ->
+                androidx.compose.material3.DropdownMenuItem(
+                    text = {
+                        androidx.compose.foundation.layout.Column {
+                            Text((if (c.id == choice) "● " else "○ ") + routeIcon(c) + " " + c.label, fontSize = 13.sp)
+                        }
+                    },
+                    onClick = { routes.choose(c.id); open = false },
+                )
+            }
+            if (connected.isEmpty()) {
+                androidx.compose.material3.DropdownMenuItem(text = { Text("No headset connected.", color = Pawn.Muted, fontSize = 12.sp) }, onClick = {}, enabled = false)
+            }
+            if (running) {
+                androidx.compose.material3.DropdownMenuItem(text = { Text("Applies from the next session.", color = Pawn.Muted, fontSize = 12.sp) }, onClick = {}, enabled = false)
+            }
+        }
+    }
+}

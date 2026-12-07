@@ -154,11 +154,12 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
             }
         }
         tts.attributes = plan.playback
+        tts.preferredDevice = routes.output(plan)
         tts.prewarm(lang)
         brain.edge.warm() // load the server models this session will use, while the user starts talking
         debugPcm = java.io.ByteArrayOutputStream()
         capture.gainDb = pawnApp.sessionPrefs.gainFor(plan); capture.start(plan.captureSource, routes.mic(plan))
-        val unplugged = plan.headset?.let { scope.launch { routes.headset.first { it == null }; stop("headset disconnected") } }
+        val unplugged = plan.headset?.let { h -> scope.launch { routes.connected.first { list -> list.none { it.id == h.id } }; stop("headset disconnected") } }
         val buttons = if (conversation) HeadsetButtons(app, ::button).also { it.open() } else null
         val talking = conversation && brain.beginConversation()
         // Tell the user how an unlock attempt (started by "sblocca le sessioni") ended.

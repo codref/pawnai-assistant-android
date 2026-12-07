@@ -44,6 +44,9 @@ class VoiceOutput(
     /** Playback path; changing it takes effect from the next sentence. */
     @Volatile var attributes: AudioAttributes = attributes
         set(value) { if (value != field) { field = value; resetTrack = true } }
+    /** Output to play to (the user's chosen headset); null = wherever the system routes [attributes]. */
+    @Volatile var preferredDevice: android.media.AudioDeviceInfo? = null
+        set(value) { if (value?.id != field?.id) { field = value; resetTrack = true } }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private class Item(val done: CompletableDeferred<Unit>, val audio: Deferred<Pair<Audio, Spoke>?>) {
         /** System.nanoTime() when its audio started playing, or null if it never did. */
@@ -190,7 +193,7 @@ class VoiceOutput(
             .setBufferSizeInBytes(maxOf(AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT), rate * 4 / 5))
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
-            .also { it.play(); track = it }
+            .also { t -> preferredDevice?.let { t.setPreferredDevice(it) }; t.play(); track = t }
     }
 
     /** Silence now and drop everything queued. */

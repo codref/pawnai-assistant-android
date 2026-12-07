@@ -13,6 +13,7 @@ class PawnApp : Application() {
     val brain by lazy { AssistantBrain(this) }
     val serverHealth by lazy { com.pawnai.assistant.settings.ServerHealth(brain.server) }
     val voiceSettings by lazy { com.pawnai.assistant.voice.VoiceSettings(this) }
+    val language by lazy { com.pawnai.assistant.settings.LanguageSettings(this) }
     val brainSettings by lazy { com.pawnai.assistant.llm.BrainSettings(this) }
     val voices by lazy { com.pawnai.assistant.voice.VoiceEngines(this, brain.server) }
     val sessionPrefs by lazy { com.pawnai.assistant.audio.SessionPrefs(this) }

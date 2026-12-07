@@ -66,13 +66,13 @@ object Numbers {
         if (start >= tokens.size) return null
         val first = tokens[start]
         first.toIntOrNull()?.let { return it to 1 }
-        return when (lang) {
+        return when (lang.canonical) {
             Lang.IT -> {
                 val v = italianWord(first) ?: return null
                 val next = tokens.getOrNull(start + 1)?.let { itUnits[it] }
                 if (v >= 20 && v % 10 == 0 && v < 100 && next != null && next in 1..9) v + next to 2 else v to 1
             }
-            Lang.EN -> parseEnglish(tokens, start)
+            else -> parseEnglish(tokens, start)
         }
     }
 
@@ -140,7 +140,8 @@ object Numbers {
      * "two minutes and thirty seconds", "half an hour". A bare number means minutes; a bare
      * number after a unit means the next smaller unit. Every token must be understood.
      */
-    fun parseDuration(text: String, lang: Lang): Int? {
+    fun parseDuration(text: String, spoken: Lang): Int? {
+        val lang = spoken.canonical
         val tokens = Text.normalize(text).split(' ').filter { it.isNotEmpty() }
         if (tokens.isEmpty()) return null
         val unitMap = units.getValue(lang)
@@ -189,7 +190,8 @@ object Numbers {
 
 /** Speakable durations: "5 minuti", "un'ora e 30 minuti", "two hours and a minute". */
 object Durations {
-    fun speak(seconds: Int, lang: Lang): String {
+    fun speak(seconds: Int, spoken: Lang): String {
+        val lang = spoken.canonical
         val h = seconds / 3600
         val m = seconds % 3600 / 60
         val s = seconds % 60
@@ -207,8 +209,5 @@ object Durations {
     }
 
     private fun part(n: Int, lang: Lang, itOne: String, itMany: String, enOne: String, enMany: String) =
-        when (lang) {
-            Lang.IT -> if (n == 1) itOne else "$n $itMany"
-            Lang.EN -> if (n == 1) enOne else "$n $enMany"
-        }
+        if (lang == Lang.IT) (if (n == 1) itOne else "$n $itMany") else (if (n == 1) enOne else "$n $enMany")
 }

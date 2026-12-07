@@ -2,13 +2,27 @@ package com.pawnai.assistant.sdk
 
 import java.text.Normalizer
 
-/** Languages the assistant understands. STT/TTS locales map onto these. */
-enum class Lang(val code: String) {
-    IT("it"),
-    EN("en");
+/**
+ * Languages the assistant speaks and hears. STT/TTS locales map onto these.
+ *
+ * Skills write their replies and phrase templates in Italian and English only: [canonical] is the
+ * language a skill should use (Italian for Italian, English for everything else), as on the Linux
+ * assistant. The remote phraser translates canonical English into the spoken language when it is on.
+ */
+enum class Lang(val code: String, val tag: String, val englishName: String, val nativeName: String) {
+    IT("it", "it-IT", "Italian", "italiano"),
+    EN("en", "en-US", "English", "English"),
+    FR("fr", "fr-FR", "French", "français"),
+    DE("de", "de-DE", "German", "Deutsch"),
+    ES("es", "es-ES", "Spanish", "español"),
+    PT("pt", "pt-PT", "Portuguese", "português");
+
+    /** The language of skill replies and templates for this spoken language. */
+    val canonical: Lang get() = if (this == IT) IT else EN
 
     companion object {
         fun of(code: String): Lang = entries.firstOrNull { it.code == code.take(2).lowercase() } ?: EN
+        fun ofOrNull(code: String?): Lang? = code?.let { c -> entries.firstOrNull { it.code == c.take(2).lowercase() } }
     }
 }
 
@@ -47,12 +61,41 @@ object Text {
                 if (s == f) break
                 if (s.startsWith("$f ")) { s = s.removePrefix("$f "); changed = true }
             }
-            for (f in trailingFillers.getValue(lang)) {
+            for (f in trailingFillers.getValue(lang.canonical)) {
                 if (s == f) break
                 if (s.endsWith(" $f")) { s = s.removeSuffix(" $f"); changed = true }
             }
         }
         return s
+    }
+
+    private val fence = Regex("```.*?```", RegexOption.DOT_MATCHES_ALL)
+    private val tableRule = Regex("^\\s*\\|?[\\s:-]+(\\|[\\s:-]+)+\\|?\\s*$")
+    private val mdLink = Regex("\\[([^\\]]+)\\]\\([^)]+\\)")
+    private val wikiLink = Regex("\\[\\[(?:[^\\]|]+\\|)?([^\\]]+)\\]\\]")
+    private val listMark = Regex("^\\s*(?:[-*+•]|\\d+[.)]|#{1,6})\\s+")
+    private val emphasis = Regex("(\\*\\*|__|\\*|_|~~|`)(?=\\S)(.+?)(?<=\\S)\\1")
+    private val url = Regex("https?://\\S+")
+
+    /**
+     * Screen markdown → text for TTS: no symbols, one sentence per line or table row. Code blocks and
+     * bare links are dropped; link text is kept. Port of the Linux assistant's `speakable()`.
+     */
+    fun speakable(markdown: String): String {
+        var text = fence.replace(markdown, " ")
+        text = wikiLink.replace(mdLink.replace(text, "$1"), "$1")
+        text = url.replace(text, "")
+        val lines = mutableListOf<String>()
+        for (raw in text.lines()) {
+            if (raw.isBlank() || tableRule.matches(raw)) continue
+            var line = listMark.replace(raw, "")
+            if ('|' in line) {
+                line = line.trim().trim('|').split('|').map { it.trim() }.filter { it.isNotEmpty() }.joinToString(", ")
+            }
+            line = emphasis.replace(line, "$2").trim()
+            if (line.isNotEmpty()) lines += if (line.last() in ".!?…:;,") line else "$line."
+        }
+        return lines.joinToString(" ")
     }
 
     /** Normalised Levenshtein similarity in [0, 1]. */

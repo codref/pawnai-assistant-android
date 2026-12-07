@@ -30,8 +30,8 @@ object TimerAlerts {
     }
 
     private suspend fun onFired(app: PawnApp, e: TimerEvent.Fired) {
-        val lang = Lang.IT
-        val say = if (lang == Lang.IT) {
+        val lang = app.language.prior()
+        val say = if (lang.canonical == Lang.IT) {
             "Timer ${e.timer.label} terminato."
         } else {
             "${e.timer.label} finished."

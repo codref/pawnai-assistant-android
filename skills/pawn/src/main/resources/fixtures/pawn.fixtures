@@ -28,3 +28,9 @@ it | ricominciamo da capo | pawn.new
 it | cambiamo argomento | pawn.new
 en | new conversation | pawn.new
 en | start over | pawn.new
+# pawn.read: the last answer's screen detail, aloud
+it | leggimelo tutto | pawn.read
+it | leggi il resto | pawn.read
+it | ok leggi quello sullo schermo per favore | pawn.read
+en | read it all | pawn.read
+en | read me the details | pawn.read

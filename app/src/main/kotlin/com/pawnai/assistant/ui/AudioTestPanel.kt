@@ -97,7 +97,7 @@ fun AudioTestPanel(app: PawnApp) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Switch(checked = effects, onCheckedChange = { effects = it }, enabled = !s.busy)
             Text("echo canceller / noise suppressor", color = Pawn.Text, fontSize = 12.sp, modifier = Modifier.weight(1f))
-            Lang.entries.forEach { l ->
+            listOf(Lang.IT, Lang.EN).forEach { l ->
                 FilterChip(selected = lang == l, onClick = { lang = l }, enabled = !s.busy, label = { Text(l.code.uppercase(), fontSize = 11.sp) })
             }
         }

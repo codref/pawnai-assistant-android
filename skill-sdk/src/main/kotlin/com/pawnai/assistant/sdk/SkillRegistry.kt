@@ -34,7 +34,7 @@ class SkillRegistry(skills: List<Skill>) {
     /** The first skill outside [exclude] whose [SkillManifest.cues] [utterance] mentions, or null. */
     fun cuedSkill(utterance: String, lang: Lang, exclude: Set<String> = emptySet()): String? {
         val text = Text.normalize(utterance)
-        return cues.getValue(lang).firstOrNull { (id, re) -> id !in exclude && re.containsMatchIn(text) }?.first
+        return cues.getValue(lang.canonical).firstOrNull { (id, re) -> id !in exclude && re.containsMatchIn(text) }?.first
     }
     fun manifests(): List<SkillManifest> = skills.map { it.manifest }
 }

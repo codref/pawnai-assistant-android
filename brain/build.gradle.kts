@@ -11,4 +11,5 @@ dependencies {
     testImplementation(project(":skills:handsfree"))
     testImplementation(project(":skills:phone"))
     testImplementation(project(":skills:pawn"))
+    testImplementation(project(":skills:language"))
 }

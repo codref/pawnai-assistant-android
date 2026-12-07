@@ -32,7 +32,7 @@ class AssistantService : Service() {
         if (intent?.action == ACTION_TAP) { session.button(SessionButton.TAP); return START_NOT_STICKY }
         startForeground(1, notification(session.conversational()), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         if (!session.running) {
-            session.start(Lang.of(intent?.getStringExtra(EXTRA_LANG) ?: "it"))
+            session.start(intent?.getStringExtra(EXTRA_LANG)?.let { Lang.of(it) } ?: (application as PawnApp).language.prior())
             scope.launch {
                 session.state.drop(1).first { it == SessionState.Idle }
                 stopForeground(STOP_FOREGROUND_REMOVE)

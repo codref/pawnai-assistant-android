@@ -55,6 +55,7 @@ dependencies {
     implementation(project(":skills:handsfree"))
     implementation(project(":skills:phone"))
     implementation(project(":skills:pawn"))
+    implementation(project(":skills:language"))
     implementation(project(":phone-bridge"))
 
     implementation(libs.coroutines.android)

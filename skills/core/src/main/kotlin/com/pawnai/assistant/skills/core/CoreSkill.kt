@@ -63,9 +63,9 @@ class CoreSkill : Skill {
 
     private fun greeting(ctx: SkillContext): String {
         val h = LocalTime.now(ctx.clock).hour
-        return when (ctx.lang) {
+        return when (ctx.lang.canonical) {
             Lang.IT -> when (h) { in 5..12 -> "Buongiorno!"; in 13..17 -> "Ciao! Buon pomeriggio."; else -> "Buonasera!" } + " Dimmi pure."
-            Lang.EN -> when (h) { in 5..11 -> "Good morning!"; in 12..17 -> "Good afternoon!"; else -> "Good evening!" } + " How can I help?"
+            else -> when (h) { in 5..11 -> "Good morning!"; in 12..17 -> "Good afternoon!"; else -> "Good evening!" } + " How can I help?"
         }
     }
 

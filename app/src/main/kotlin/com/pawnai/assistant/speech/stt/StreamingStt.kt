@@ -58,7 +58,7 @@ class StreamingStt(private val context: Context) {
         rec.startListening(
             Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (lang == Lang.IT) "it-IT" else "en-US")
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang.tag)
                 .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
                 .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, r)

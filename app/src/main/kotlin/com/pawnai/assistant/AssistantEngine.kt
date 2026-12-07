@@ -51,6 +51,7 @@ class AssistantBrain(context: Context) {
         com.pawnai.assistant.sdk.HandsFreeControl::class to com.pawnai.assistant.handsfree.AndroidHandsFreeControl(app),
         com.pawnai.assistant.sdk.PhoneBridgeControl::class to com.pawnai.assistant.bridge.AndroidPhoneBridgeControl(app),
         com.pawnai.assistant.skills.pawn.PawnAccess::class to app.access,
+        com.pawnai.assistant.sdk.LanguageControl::class to app.language,
     )
     val pawn = com.pawnai.assistant.skills.pawn.PawnSkill().apply {
         relockOnReset = { app.access.lock() } // the end of the conversation closes full access
@@ -62,6 +63,7 @@ class AssistantBrain(context: Context) {
             com.pawnai.assistant.skills.phone.PhoneSkill(),
             pawn,
             com.pawnai.assistant.skills.pawn.NoteSkill(),
+            com.pawnai.assistant.skills.language.LanguageSkill(),
         ),
     )
     val llm: GemmaToolSelector? = GemmaToolSelector.modelFile(app).takeIf { it.exists() }
@@ -122,6 +124,10 @@ class AssistantBrain(context: Context) {
         override fun announce(text: String) = announce(text)
     }
 
+    /** The language to speak [turn]'s reply in: a language switch answers in the new language. */
+    fun replyLang(turn: Turn, lang: Lang): Lang =
+        if (turn.invocation?.intentId == LANGUAGE_SET) app.language.prior() else lang
+
     suspend fun handle(utterance: String, lang: Lang, announce: (String) -> Unit = {}): Turn =
         mutex.withLock {
             router.chain = chain()
@@ -148,3 +154,5 @@ class AssistantBrain(context: Context) {
 
     fun record(entry: TurnEntry) = _turns.update { it + entry }
 }
+
+private const val LANGUAGE_SET = "language.set"

@@ -233,7 +233,10 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
     }
 
     /** The turn loop. Returns when the session should end; cancelled when a call pauses it. */
-    private suspend fun turns(lang: Lang, conversation: Boolean, plan: com.pawnai.assistant.audio.RoutePlan, resumed: Boolean) {
+    private suspend fun turns(startLang: Lang, conversation: Boolean, plan: com.pawnai.assistant.audio.RoutePlan, resumed: Boolean) {
+        // The language can change mid-session ("parla in inglese"): listen and answer in the new one.
+        var lang = startLang
+        pawnApp.language.tracker.inConversation = { brain.floorHolder != null }
         var noSpeechMs = FIRST_TURN_MS
         var followUp = resumed
         var preroll = emptyList<ShortArray>()
@@ -248,6 +251,8 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
             }
             preroll = emptyList()
             if (heard.text.isNotBlank()) pawnApp.link.resolveClip("confirmed") // the wake led to a request
+            // On-device recognition hears the language it was started in: that is the turn's language.
+            if (heard.text.isNotBlank()) lang = pawnApp.language.commit(heard.lang ?: lang, heard.langProb)
             if (conversation && hushed && isHush(heard.text)) {
                 // "stop" / "basta" said over the reply: it was meant to silence Pawn, not end the talk.
                 Log.i(TAG, "hush: \"${heard.text}\"")
@@ -266,6 +271,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
             val turn = try { brain.handle(heard.text, lang) } finally { cue.cancel() }
             val thinkMs = (System.nanoTime() - t0) / 1_000_000
             Log.i(TAG, "routed \"${heard.text}\" → ${turn.route} ${turn.invocation?.intentId ?: ""} in $thinkMs ms")
+            lang = brain.replyLang(turn, lang)
             val spoken = speak(turn, lang, plan.echoFree)
             brain.record(
                 TurnEntry(
@@ -322,7 +328,8 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
     private fun isHush(text: String): Boolean =
         com.pawnai.assistant.sdk.Text.normalize(text) in HUSH
 
-    private class Heard(val text: String, val endToTextMs: Long)
+    /** [lang]/[langProb]: the language the recognizer reported (remote ASR), null when it was the one asked for. */
+    private class Heard(val text: String, val endToTextMs: Long, val lang: Lang? = null, val langProb: Double = 1.0)
 
     /** Listen for one utterance. Null = nothing said before [noSpeechMs]. */
     /**

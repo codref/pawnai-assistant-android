@@ -90,7 +90,7 @@ class PawnInteractionSession(context: Context) : VoiceInteractionSession(context
 
     private fun startVoice() {
         if (app.session.running) return
-        AssistantService.start(context, Lang.IT)
+        AssistantService.start(context, (context.applicationContext as com.pawnai.assistant.PawnApp).language.prior())
         // Close the overlay a moment after the voice session ends (silence, "stop", follow-up timeout).
         lifecycleScope.launch {
             app.session.state.drop(1).first { it == SessionState.Idle }

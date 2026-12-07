@@ -61,7 +61,7 @@ phases) is in [docs/PLAN.md](docs/PLAN.md).
 | `skill-sdk` | JVM | Skill API, intent/slot DSL, template matcher, number/duration parsing (IT/EN), tool-schema generation |
 | `skill-testkit` | JVM | `FakeSkillContext`, utterance fixtures runner |
 | `brain` | JVM | `Router`: conversation floor → fast path → reply chain (pawn-server / Gemma, user-ordered). Utterances that carry a skill's `cues` ("timer", "sveglia") ask Gemma for a local tool before pawn gets them |
-| `skills/*` | JVM | One module per skill (`core`, `clock`, `timer`, `handsfree`, `pawn`, `phone`) |
+| `skills/*` | JVM | One module per skill (`core`, `clock`, `timer`, `handsfree`, `pawn`, `phone`, `language`) |
 | `phone-bridge` | JVM | pawn-server `/v1/devices/*` client, event and command DTOs, `CommandRunner`, presence, wake clips/models |
 | `app` | Android | Compose app, platform services (TTS, timers), phone-bridge collectors |
 

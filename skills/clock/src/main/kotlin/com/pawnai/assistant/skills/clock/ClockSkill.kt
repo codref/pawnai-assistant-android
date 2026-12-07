@@ -55,7 +55,7 @@ class ClockSkill : Skill {
     }
 
     companion object {
-        fun speakTime(t: LocalTime, lang: Lang): String = when (lang) {
+        fun speakTime(t: LocalTime, lang: Lang): String = when (lang.canonical) {
             Lang.IT -> {
                 val m = t.minute
                 val tail = if (m == 0) "" else " e $m"
@@ -66,16 +66,16 @@ class ClockSkill : Skill {
                     else -> "Sono le ${t.hour}$tail."
                 }
             }
-            Lang.EN -> {
+            else -> {
                 val h12 = (t.hour + 11) % 12 + 1
                 val ampm = if (t.hour < 12) "AM" else "PM"
                 if (t.minute == 0) "It's $h12 $ampm." else "It's $h12:${"%02d".format(t.minute)} $ampm."
             }
         }
 
-        fun speakDate(d: LocalDate, lang: Lang): String = when (lang) {
+        fun speakDate(d: LocalDate, lang: Lang): String = when (lang.canonical) {
             Lang.IT -> "Oggi è " + d.format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.ITALIAN)) + "."
-            Lang.EN -> "Today is " + d.format(DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy", Locale.ENGLISH)) + "."
+            else -> "Today is " + d.format(DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy", Locale.ENGLISH)) + "."
         }
     }
 }

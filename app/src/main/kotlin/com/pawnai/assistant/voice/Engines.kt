@@ -42,8 +42,6 @@ interface Engine {
     suspend fun prewarm(lang: Lang, v: EngineVoice) {}
 }
 
-private fun Lang.code() = if (this == Lang.IT) "it" else "en"
-
 /** Kokoro on pawn-server (`POST /v1/audio/speech`). Skipped for a while after a failure. */
 class ServerEngine(private val server: ServerSettings) : Engine {
     override val id = EngineId.SERVER
@@ -85,9 +83,10 @@ class ServerEngine(private val server: ServerSettings) : Engine {
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json")
             if (server.token.isNotBlank()) conn.setRequestProperty("Authorization", "Bearer ${server.token}")
-            val body = JSONObject().put("model", "kokoro").put("input", text).put("language", lang.code())
+            val body = JSONObject().put("model", "kokoro").put("input", text).put("language", lang.code)
                 .put("response_format", "wav").put("speed", v.speed.toDouble())
-            v.voice?.let { body.put("voice", it) }
+            // The chosen voice is an Italian/English one: other languages get the server's default voice for them.
+            if (lang == Lang.IT || lang == Lang.EN) v.voice?.let { body.put("voice", it) }
             conn.outputStream.use { it.write(body.toString().toByteArray()) }
             if (conn.responseCode != 200) throw ServerError(conn.responseCode)
             Wav.parse(conn.inputStream.use { it.readBytes() })
@@ -142,9 +141,9 @@ class GoogleEngine(context: Context) : Engine {
     override suspend fun synthesize(text: String, lang: Lang, v: EngineVoice): Audio {
         check(withTimeout(5_000) { ready.await() }) { "Android TTS not ready" }
         return lock.withLock {
-            val wanted = if (lang == Lang.IT) v.voice else v.voiceEn
+            val wanted = when (lang) { Lang.IT -> v.voice; Lang.EN -> v.voiceEn; else -> null }
             val voice = wanted?.let { n -> tts.voices?.firstOrNull { it.name == n } }
-            if (voice != null) tts.voice = voice else tts.language = if (lang == Lang.IT) Locale.ITALIAN else Locale.ENGLISH
+            if (voice != null) tts.voice = voice else tts.language = Locale.forLanguageTag(lang.tag)
             tts.setSpeechRate(v.speed)
             tts.setPitch(v.pitch)
             val id = UUID.randomUUID().toString()

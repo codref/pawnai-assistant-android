@@ -100,7 +100,7 @@ fun BrainSetupScreen(app: PawnApp) {
             color = Pawn.Muted, fontSize = 13.sp,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Lang.entries.forEach { l ->
+            listOf(Lang.IT, Lang.EN).forEach { l ->
                 FilterChip(selected = lang == l, onClick = { lang = l; text = SAMPLE.getValue(l) }, label = { Text(l.name) })
             }
         }

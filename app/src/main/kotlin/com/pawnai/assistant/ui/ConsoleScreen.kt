@@ -58,10 +58,14 @@ fun ConsoleScreen(
     statusRow: @Composable () -> Unit = {},
     timers: com.pawnai.assistant.sdk.TimerService? = null,
     onTimerClick: ((String) -> Unit)? = null,
+    /** Enabled languages and the current one; a tap locks a language, a second tap goes back to auto. */
+    languages: List<Lang> = listOf(Lang.IT, Lang.EN),
+    lang: Lang = Lang.IT,
+    locked: Boolean = false,
+    onLang: (Lang?) -> Unit = {},
     onSubmit: (String, Lang) -> Unit,
 ) {
     var input by remember { mutableStateOf("") }
-    var lang by remember { mutableStateOf(Lang.IT) }
     val listState = rememberLazyListState()
     LaunchedEffect(turns.size) { if (turns.isNotEmpty()) listState.animateScrollToItem(turns.size - 1) }
 
@@ -129,8 +133,12 @@ fun ConsoleScreen(
         }
         Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Lang.entries.forEach { l ->
-                FilterChip(selected = lang == l, onClick = { lang = l }, label = { Text(l.code.uppercase()) })
+            languages.forEach { l ->
+                FilterChip(
+                    selected = lang == l,
+                    onClick = { onLang(if (locked && lang == l) null else l) },
+                    label = { Text(l.code.uppercase() + if (locked && lang == l) " ·" else "") },
+                )
                 Spacer(Modifier.width(6.dp))
             }
             OutlinedTextField(
@@ -138,7 +146,7 @@ fun ConsoleScreen(
                 onValueChange = { input = it },
                 modifier = Modifier.weight(1f),
                 singleLine = true,
-                placeholder = { Text(if (lang == Lang.IT) "che ore sono?" else "what time is it?") },
+                placeholder = { Text(if (lang.canonical == Lang.IT) "che ore sono?" else "what time is it?") },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = { send() }),
             )

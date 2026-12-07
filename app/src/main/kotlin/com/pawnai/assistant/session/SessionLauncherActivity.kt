@@ -8,7 +8,7 @@ import com.pawnai.assistant.sdk.Lang
 class SessionLauncherActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        AssistantService.start(this, Lang.IT)
+        AssistantService.start(this, (application as com.pawnai.assistant.PawnApp).language.prior())
         finish()
         overridePendingTransition(0, 0)
     }

@@ -44,18 +44,20 @@ class RouterTest {
     private val skills = listOf(CoreSkill(), ClockSkill(), TimerSkill(), chat)
     private val ctx = FakeSkillContext()
 
+    /** Every shipped skill, as the app registers them. Add new skills here. */
+    private fun allSkills(): List<Skill> = listOf(
+        CoreSkill(), ClockSkill(), TimerSkill(), com.pawnai.assistant.skills.handsfree.HandsFreeSkill(),
+        com.pawnai.assistant.skills.phone.PhoneSkill(), com.pawnai.assistant.skills.pawn.PawnSkill(),
+        com.pawnai.assistant.skills.pawn.NoteSkill(), com.pawnai.assistant.skills.language.LanguageSkill(),
+    )
+    private val fixtureFiles = listOf("core", "clock", "timer", "handsfree", "phone", "pawn", "note", "language")
+
     @Test fun allFixturesTogetherHaveNoCrossSkillConflicts() =
-        Fixtures.assertFastPath(
-            listOf(CoreSkill(), ClockSkill(), TimerSkill(), com.pawnai.assistant.skills.handsfree.HandsFreeSkill(), com.pawnai.assistant.skills.phone.PhoneSkill(), com.pawnai.assistant.skills.pawn.PawnSkill(), com.pawnai.assistant.skills.pawn.NoteSkill()),
-            listOf("core", "clock", "timer", "handsfree", "phone", "pawn", "note").flatMap { Fixtures.resource("fixtures/$it.fixtures") },
-        )
+        Fixtures.assertFastPath(allSkills(), fixtureFiles.flatMap { Fixtures.resource("fixtures/$it.fixtures") })
 
     /** pawnai contracts/utterances/shared.fixtures: the Linux assistant must route these the same way. */
     @Test fun sharedUtterancesMatchTheLinuxAssistant() =
-        Fixtures.assertFastPath(
-            listOf(CoreSkill(), ClockSkill(), TimerSkill(), com.pawnai.assistant.skills.handsfree.HandsFreeSkill(), com.pawnai.assistant.skills.phone.PhoneSkill(), com.pawnai.assistant.skills.pawn.PawnSkill(), com.pawnai.assistant.skills.pawn.NoteSkill()),
-            Fixtures.resource("contracts/utterances/shared.fixtures"),
-        )
+        Fixtures.assertFastPath(allSkills(), Fixtures.resource("contracts/utterances/shared.fixtures"))
 
     @Test fun fastPathRoutes() = runTest {
         val r = Router(SkillRegistry(skills))

@@ -117,6 +117,18 @@ class PawnSkillTest {
         assertThat((trail.card as com.pawnai.assistant.sdk.Card.Message).body).contains("sessions_list")
     }
 
+    @Test fun readSpeaksTheLastDisplayAndKeepsTheConversation() = runTest {
+        val skill = PawnSkill()
+        val none = skill.handle(call("pawn.read"), ctx())
+        assertThat((none.speech as Speech.Text).text).isEqualTo("Non c'è altro da leggere.")
+
+        reply = sse("answer" to """{"content":"Hai due sessioni.","display":"| nome | durata |\n|---|---|\n| demo | **1h** |\n\n- [standup](https://x.y) oggi","controls":[]}""", "done" to "{}")
+        skill.converse("che sessioni ho?", ctx())
+        val r = skill.handle(call("pawn.read"), ctx())
+        assertThat((r.speech as Speech.Text).text).isEqualTo("nome, durata. demo, 1h. standup oggi.")
+        assertThat(r.floor).isEqualTo(Floor.Hold(PawnSkill.FOLLOW_UP_MS))
+    }
+
     @Test fun serverCanEndTheConversation() = runTest {
         val skill = PawnSkill()
         reply = sse("answer" to """{"content":"A presto.","controls":["end"]}""", "done" to "{}")

@@ -25,9 +25,10 @@ class ConsoleController(context: Context, private val brain: AssistantBrain) {
         val start = System.nanoTime()
         val turn = brain.handle(utterance, lang) { speaker.speak(it, lang) }
         val reply = StringBuilder()
+        val say = brain.replyLang(turn, lang)
         when (val s = turn.result.speech) {
-            is Speech.Text -> { reply.append(s.text); speaker.speak(s.text, lang, interrupt = true) }
-            is Speech.Stream -> s.sentences.collect { reply.append(it).append(' '); speaker.speak(it, lang) }
+            is Speech.Text -> { reply.append(s.text); speaker.speak(s.text, say, interrupt = true) }
+            is Speech.Stream -> s.sentences.collect { reply.append(it).append(' '); speaker.speak(it, say) }
             null -> {}
         }
         brain.record(

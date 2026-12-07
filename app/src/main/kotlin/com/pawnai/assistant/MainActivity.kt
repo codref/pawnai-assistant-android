@@ -87,6 +87,7 @@ class MainActivity : ComponentActivity() {
         val turns by app.brain.turns.collectAsState()
         val session by app.session.state.collectAsState()
         val llmReady = app.brain.llm?.ready?.collectAsState()?.value
+        val langState by app.language.state.collectAsState()
         ConsoleScreen(
             turns, session,
             when (llmReady) { null -> null; true -> "gemma ready"; false -> "gemma idle" },
@@ -106,6 +107,10 @@ class MainActivity : ComponentActivity() {
             },
             timers = app.timers,
             onTimerClick = ::openTimerDetail,
+            languages = langState.allowed,
+            lang = langState.current,
+            locked = langState.mode != com.pawnai.assistant.sdk.LanguageControl.AUTO,
+            onLang = { l -> app.language.setMode(l?.code ?: com.pawnai.assistant.sdk.LanguageControl.AUTO) },
         ) { text, lang -> lifecycleScope.launch { console.submit(text, lang) } }
     }
 
@@ -144,6 +149,7 @@ class MainActivity : ComponentActivity() {
             )
             Route.PHONE_BRIDGE -> com.pawnai.assistant.ui.settings.PhoneBridgeSettingsScreen(app)
             Route.VOICE -> com.pawnai.assistant.voice.VoiceSetupScreen(app)
+            Route.LANGUAGE -> com.pawnai.assistant.ui.settings.LanguageSettingsScreen(app)
             Route.BRAIN -> com.pawnai.assistant.ui.settings.BrainSetupScreen(app)
             Route.AUDIO -> AudioSettingsScreen(app)
             Route.HANDS_FREE -> HandsFreeSettingsScreen(handsFree, ::toggleHandsFree, isAssistant, ::openAssistantSettings)
@@ -177,7 +183,7 @@ class MainActivity : ComponentActivity() {
         intent?.getStringExtra("probe")?.let { route = Route.DIAGNOSTICS; runProbe(it) }
         // adb provisioning of the server URL (the token is typed in Settings › Pawn server)
         intent?.getStringExtra("server_url")?.let { app.brain.server.save(it, null); route = Route.SERVER }
-        if (intent?.getBooleanExtra("talk", false) == true) toggleSession(com.pawnai.assistant.sdk.Lang.IT)
+        if (intent?.getBooleanExtra("talk", false) == true) toggleSession(app.language.prior())
         intent?.getStringExtra(AndroidTimerService.EXTRA_ID)?.takeIf { it.isNotBlank() }?.let { openTimerDetail(it) }
     }
 

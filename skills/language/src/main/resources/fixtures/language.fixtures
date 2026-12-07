@@ -1,0 +1,18 @@
+# language.set: lock a language, or back to automatic
+it | parla in inglese | language.set | language=en
+it | parlami in francese | language.set | language=fr
+it | rispondi in italiano | language.set | language=it
+it | puoi parlare in tedesco? | language.set | language=de
+it | passa all'inglese | language.set | language=en
+it | lingua automatica | language.set | language=auto
+it | rileva la lingua da solo | language.set
+it | parla piano | -
+en | speak english | language.set | language=en
+en | can you speak Italian please | language.set | language=it
+en | switch to Spanish | language.set | language=es
+en | parle en anglais | language.set | language=en
+en | sprich Deutsch | language.set | language=de
+en | habla español | language.set | language=es
+en | detect the language automatically | language.set
+en | automatic language | language.set
+en | speak up | -

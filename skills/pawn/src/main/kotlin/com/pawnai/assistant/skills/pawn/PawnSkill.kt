@@ -11,6 +11,7 @@ import com.pawnai.assistant.sdk.SkillManifest
 import com.pawnai.assistant.sdk.SkillResult
 import com.pawnai.assistant.sdk.SlotType
 import com.pawnai.assistant.sdk.Speech
+import com.pawnai.assistant.sdk.Text
 import com.pawnai.assistant.sdk.intent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -61,6 +62,9 @@ class PawnSkill(
     var serverModel: String? = null
         private set
     val breaker = CircuitBreaker()
+    /** The last answer's screen-only detail (markdown), for "leggimelo tutto". */
+    var lastDisplay: String? = null
+        private set
 
     /** Why pawn-server can't take a turn right now (cheap: no network), or null. */
     fun unavailable(ctx: SkillContext): String? {
@@ -128,6 +132,14 @@ class PawnSkill(
             )
             phrases(Lang.EN, "[a] new (conversation|chat)", "start over", "(change|new) [the] subject", "forget [about] [it|that|everything]")
         },
+        intent("pawn.read") {
+            description = "Read aloud the details pawn showed on the screen"
+            exposeToLlm = false
+            phrases(
+                Lang.IT, "(leggi|leggimi|leggimelo|leggilo|leggici) [tutto|il resto|lo schermo|i dettagli|quello sullo schermo]",
+            )
+            phrases(Lang.EN, "read [me|it|us] [all|it all|the rest|the screen|the details|out|it out]")
+        },
         intent("pawn.ask") {
             description = "Ask the pawn agent a question (general knowledge, the user's notes and data)"
             slot("question", SlotType.FreeText(300), "The question, in the user's words")
@@ -184,8 +196,20 @@ class PawnSkill(
                 SkillResult(Speech.Text(if (it) "Accesso completo bloccato." else "Full access locked."), floor = Floor.Keep)
             }
             "pawn.ask" -> converse(call.require("question"), ctx)
+            "pawn.read" -> read(ctx)
             else -> SkillResult.Silent
         }
+    }
+
+    /** "Leggimelo tutto": speak the last answer's screen detail; the conversation stays open. */
+    private fun read(ctx: SkillContext): SkillResult {
+        val it = ctx.lang == Lang.IT
+        val text = lastDisplay?.let { d -> Text.speakable(d) }.orEmpty()
+        if (text.isBlank()) {
+            return SkillResult(Speech.Text(if (it) "Non c'è altro da leggere." else "There's nothing more to read."), floor = Floor.Keep)
+        }
+        val holding = conversation != null && !stale
+        return SkillResult(Speech.Text(text), floor = if (holding) Floor.Hold(FOLLOW_UP_MS) else Floor.Keep)
     }
 
     /** The conversation key for the next turn: the device's rolling session, asked again after a release. */
@@ -213,6 +237,7 @@ class PawnSkill(
         } catch (e: PawnServerException) { null }
         access(ctx)?.lock()
         conversation = fresh?.conversation ?: newId(); stale = false; failures = 0
+        lastDisplay = null
         fresh?.model?.let { m -> serverModel = m }
         return SkillResult(
             Speech.Text(if (it) "Ok, nuova conversazione." else "Okay, new conversation."),
@@ -265,6 +290,7 @@ class PawnSkill(
         val ends = "end" in answer.controls
         if (ends) release()
         val (speech, display) = voiceFirst(answer, it)
+        lastDisplay = display
         return SkillResult(
             Speech.Text(speech),
             card = display?.let { Card.Message("Pawn", it) },
@@ -290,6 +316,7 @@ class PawnSkill(
         }) ?: return SkillResult.say(if (it) "Non c'è una conversazione da riprendere." else "There's no conversation to pick up.")
         access(ctx)?.lock() // access never travels with a conversation
         conversation = thread.conversation; stale = false; failures = 0
+        lastDisplay = null
         val from = thread.fromDevice?.let { d -> if (it) " da $d" else " from $d" }.orEmpty()
         val last = firstSentence(thread.lastAnswer.orEmpty())
         val head = if (it) "Riprendo$from." else "Picking up$from."

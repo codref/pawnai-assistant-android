@@ -115,6 +115,8 @@ class DeviceToolRunner(private val context: Context, private val settings: Bridg
     }
 
     private fun guessLang(text: String): Lang {
+        val allowed = (context.applicationContext as com.pawnai.assistant.PawnApp).language.allowed()
+        com.pawnai.assistant.sdk.Languages.guessFromText(text, allowed.map { it.code }).first?.let { return Lang.of(it) }
         val words = text.lowercase().split(Regex("[^a-zàèéìòù']+")).toSet()
         val en = words.count { it in EN_HINTS }
         return if (en > words.count { it in IT_HINTS }) Lang.EN else Lang.IT

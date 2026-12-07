@@ -133,7 +133,7 @@ class WakeService : Service() {
         if (interactive && assistant != null) {
             assistant.showSession(android.os.Bundle(), 0)
         } else {
-            app.session.start(Lang.IT)
+            app.session.start(app.language.prior())
         }
         // If no session actually started (overlay refused, mic busy), go back to listening.
         scope.launch {

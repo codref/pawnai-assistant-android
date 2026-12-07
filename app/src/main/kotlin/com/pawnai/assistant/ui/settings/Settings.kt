@@ -37,6 +37,7 @@ enum class Route(val title: String, val parent: Route?) {
     SERVER("Pawn server", SETTINGS),
     PHONE_BRIDGE("Phone bridge", SETTINGS),
     VOICE("Voice", SETTINGS),
+    LANGUAGE("Language", SETTINGS),
     BRAIN("Brain", SETTINGS),
     AUDIO("Audio & session", SETTINGS),
     HANDS_FREE("Hands-free & assistant", SETTINGS),
@@ -120,6 +121,12 @@ fun SettingsHome(app: PawnApp, handsFree: Boolean, isAssistant: Boolean, version
             voice.chain.joinToString(" → ") { it.title }.ifEmpty { "no voice enabled" },
             warn = voice.chain.isEmpty(),
         ) { onOpen(Route.VOICE) }
+        val lang by app.language.state.collectAsState()
+        SettingsRow(
+            Route.LANGUAGE.title,
+            lang.allowed.joinToString(", ") { it.code } + " · " +
+                if (lang.mode == com.pawnai.assistant.sdk.LanguageControl.AUTO) "automatic" else "only ${lang.mode}",
+        ) { onOpen(Route.LANGUAGE) }
         val brain by app.brainSettings.config.collectAsState()
         SettingsRow(
             Route.BRAIN.title,

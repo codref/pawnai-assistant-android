@@ -36,6 +36,7 @@ import com.pawnai.assistant.ui.settings.Route
 import com.pawnai.assistant.ui.settings.ServerSettingsScreen
 import com.pawnai.assistant.ui.settings.SettingsHome
 import com.pawnai.assistant.ui.settings.SettingsScaffold
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -47,6 +48,13 @@ class MainActivity : ComponentActivity() {
     private var isAssistant by mutableStateOf(false)
     private var handsFree by mutableStateOf(false)
     private var serverStatus by mutableStateOf("")
+    private var newTake by mutableStateOf(false)
+    private var transcriptSession by mutableStateOf<String?>(null)
+    /** Where back from a transcript goes: the Console, or the take history it was opened from. */
+    private var transcriptFrom by mutableStateOf(Route.CONSOLE)
+    private val consolePrefs by lazy { getSharedPreferences("console", MODE_PRIVATE) }
+    /** Chat page: read typed replies out too (off = cards only). */
+    private var speakReplies by mutableStateOf(false)
 
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
@@ -54,6 +62,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         console = ConsoleController(this, app.brain)
+        speakReplies = consolePrefs.getBoolean(KEY_SPEAK_REPLIES, false)
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             askMic.launch(Manifest.permission.RECORD_AUDIO)
         } else if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -61,18 +70,14 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             PawnTheme {
+                // Console (voice) and Chat (typed): kept across trips to Settings and back.
+                val pager = androidx.compose.foundation.pager.rememberPagerState { 2 }
                 Column(Modifier.fillMaxSize().background(Pawn.Void).safeDrawingPadding()) {
-                    BackHandler(enabled = route.parent != null) {
-                        selectedTimerId = null
-                        route = route.parent ?: Route.CONSOLE
-                    }
-                    if (route == Route.CONSOLE) Console()
+                    BackHandler(enabled = route.parent != null) { back() }
+                    if (route == Route.CONSOLE) ConsolePages(pager)
                     else SettingsScaffold(
                         route.title,
-                        onBack = {
-                            selectedTimerId = null
-                            route = route.parent ?: Route.CONSOLE
-                        },
+                        onBack = ::back,
                     ) { SettingsPage(route) }
                 }
             }
@@ -82,12 +87,44 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch { com.pawnai.assistant.handsfree.HandsFree.on.collect { handsFree = it } }
     }
 
+    /** Page 0 the voice Console, page 1 (swipe left) the typed Chat over the same turns. */
     @androidx.compose.runtime.Composable
-    private fun Console() {
+    private fun ConsolePages(pager: androidx.compose.foundation.pager.PagerState) {
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        val turns by app.brain.turns.collectAsState()
+        val langState by app.language.state.collectAsState()
+        val chatOn = pager.currentPage == 1
+        BackHandler(enabled = chatOn) { scope.launch { pager.animateScrollToPage(0) } }
+        androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 0) { page ->
+            if (page == 0) Console { scope.launch { pager.animateScrollToPage(1) } }
+            else com.pawnai.assistant.ui.ChatScreen(
+                turns = turns,
+                active = chatOn && !pager.isScrollInProgress,
+                onBack = { scope.launch { pager.animateScrollToPage(0) } },
+                speak = speakReplies,
+                onSpeak = { on -> speakReplies = on; consolePrefs.edit().putBoolean(KEY_SPEAK_REPLIES, on).apply() },
+                languages = langState.allowed,
+                lang = langState.current,
+                locked = langState.mode != com.pawnai.assistant.sdk.LanguageControl.AUTO,
+                onLang = { l -> app.language.setMode(l?.code ?: com.pawnai.assistant.sdk.LanguageControl.AUTO) },
+                timers = app.timers,
+                onTimerClick = ::openTimerDetail,
+            ) { text, lang ->
+                // On the activity's scope: swiping away from Chat must not cancel a reply on its way.
+                lifecycleScope.async { console.submit(text, lang, speakReplies) }.await()
+            }
+        }
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun Console(onChat: () -> Unit) {
         val turns by app.brain.turns.collectAsState()
         val session by app.session.state.collectAsState()
         val llmReady = app.brain.llm?.ready?.collectAsState()?.value
         val langState by app.language.state.collectAsState()
+        val recStatus by app.recorder.status.collectAsState()
+        val ambientOn by app.ambient.on.collectAsState()
+        if (newTake) com.pawnai.assistant.ui.NewTakeSheet(app, onDismiss = { newTake = false }, onStarted = { newTake = false })
         ConsoleScreen(
             turns, session,
             when (llmReady) { null -> null; true -> "gemma ready"; false -> "gemma idle" },
@@ -104,7 +141,8 @@ class MainActivity : ComponentActivity() {
                     onHandsFree = { route = Route.HANDS_FREE },
                     onServerSettings = { route = Route.SERVER },
                 )
-                com.pawnai.assistant.ui.RecordingBar(app)
+                com.pawnai.assistant.ui.RecordingCard(app, onTranscript = ::openTranscript)
+                com.pawnai.assistant.ui.AmbientCard(app)
                 com.pawnai.assistant.ui.NowPlayingBar(app)
             },
             timers = app.timers,
@@ -113,7 +151,44 @@ class MainActivity : ComponentActivity() {
             lang = langState.current,
             locked = langState.mode != com.pawnai.assistant.sdk.LanguageControl.AUTO,
             onLang = { l -> app.language.setMode(l?.code ?: com.pawnai.assistant.sdk.LanguageControl.AUTO) },
-        ) { text, lang -> lifecycleScope.launch { console.submit(text, lang) } }
+            onRecord = {
+                when {
+                    !recStatus.recording -> if (withMic()) newTake = true
+                    recStatus.live -> openTranscript(recStatus.label)
+                }
+            },
+            recording = recStatus.recording,
+            onHistory = { route = Route.HISTORY },
+            ambientOn = ambientOn,
+            onAmbient = ::toggleAmbient,
+            onChat = onChat,
+        )
+    }
+
+    private fun openTranscript(session: String) {
+        transcriptFrom = if (route == Route.HISTORY) Route.HISTORY else Route.CONSOLE
+        transcriptSession = session
+        route = Route.TRANSCRIPT
+    }
+
+    private fun back() {
+        selectedTimerId = null
+        route = if (route == Route.TRANSCRIPT) transcriptFrom else route.parent ?: Route.CONSOLE
+    }
+
+    /** True when the microphone may be used; otherwise asks for it. */
+    private fun withMic(): Boolean {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) return true
+        askMic.launch(Manifest.permission.RECORD_AUDIO)
+        return false
+    }
+
+    private fun toggleAmbient(on: Boolean) {
+        if (on && !withMic()) return
+        lifecycleScope.launch {
+            runCatching { app.ambient.setEnabled(on) }
+                .onFailure { android.widget.Toast.makeText(this@MainActivity, "Ambient: ${it.message}", android.widget.Toast.LENGTH_LONG).show() }
+        }
     }
 
     private fun openTimerDetail(id: String) {
@@ -140,6 +215,8 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
+            Route.TRANSCRIPT -> transcriptSession?.let { com.pawnai.assistant.ui.TranscriptScreen(app, it) } ?: run { route = Route.CONSOLE }
+            Route.HISTORY -> com.pawnai.assistant.ui.TakeHistoryScreen(app, onTranscript = ::openTranscript)
             Route.SETTINGS -> SettingsHome(app, handsFree, isAssistant, appVersion) { route = it }
             Route.SERVER -> ServerSettingsScreen(
                 url = app.brain.server.url, hasToken = app.brain.server.hasToken, status = serverStatus,
@@ -190,6 +267,8 @@ class MainActivity : ComponentActivity() {
         // adb provisioning of the server URL (the token is typed in Settings › Pawn server)
         intent?.getStringExtra("server_url")?.let { app.brain.server.save(it, null); route = Route.SERVER }
         if (intent?.getBooleanExtra("talk", false) == true) toggleSession(app.language.prior())
+        // From the Ambient tile when Android refused the microphone service from the background.
+        if (intent?.getBooleanExtra(EXTRA_AMBIENT_ON, false) == true) { intent.removeExtra(EXTRA_AMBIENT_ON); toggleAmbient(true) }
         intent?.getStringExtra(AndroidTimerService.EXTRA_ID)?.takeIf { it.isNotBlank() }?.let { openTimerDetail(it) }
     }
 
@@ -276,5 +355,10 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         console.close()
         super.onDestroy()
+    }
+
+    companion object {
+        const val EXTRA_AMBIENT_ON = "ambient_on"
+        private const val KEY_SPEAK_REPLIES = "speak_replies"
     }
 }

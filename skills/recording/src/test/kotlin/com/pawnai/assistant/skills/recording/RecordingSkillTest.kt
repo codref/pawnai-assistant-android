@@ -11,6 +11,7 @@ import com.pawnai.assistant.sdk.Services
 import com.pawnai.assistant.sdk.SkillResult
 import com.pawnai.assistant.sdk.SkillRegistry
 import com.pawnai.assistant.sdk.Speech
+import com.pawnai.assistant.sdk.TakeOptions
 import com.pawnai.assistant.skills.pawn.NoteSkill
 import com.pawnai.assistant.testkit.FakeSkillContext
 import com.pawnai.assistant.testkit.Fixtures
@@ -25,6 +26,11 @@ class RecordingSkillTest {
         val notes = mutableListOf<String>()
         var flushed = 0
         var configured = true
+        var options: TakeOptions? = null
+        override suspend fun start(name: String?, options: TakeOptions): RecorderStatus {
+            this.options = options
+            return start(name)
+        }
         override suspend fun start(name: String?): RecorderStatus {
             if (!configured) throw RecorderException(RecorderException.Reason.NOT_CONFIGURED)
             if (status.value.recording) throw RecorderException(RecorderException.Reason.ALREADY_RECORDING)
@@ -74,6 +80,16 @@ class RecordingSkillTest {
         assertThat(matcher.match("nota: comprare il latte", Lang.IT)?.intent?.id).isEqualTo("note.drop")
     }
 
+    @Test fun aLiveTakeAsksForPerChunkTranscription() = runTest {
+        assertThat(say("recording.start", mapOf("name" to "standup", "live" to "true")))
+            .isEqualTo("Registrazione in diretta avviata in standup: la trascrizione arriva mentre parlate.")
+        assertThat(rec.options).isEqualTo(TakeOptions(live = true))
+        rec.stop()
+        rec.options = null
+        say("recording.start")
+        assertThat(rec.options).isNull()
+    }
+
     @Test fun clockSpeaksLikeLinux() {
         assertThat(RecordingSkill.clock(3900.0, ctx)).isEqualTo("1 ore e 5 minuti")
         assertThat(RecordingSkill.clock(40.0, FakeSkillContext(lang = Lang.EN))).isEqualTo("40 seconds")
@@ -81,6 +97,7 @@ class RecordingSkillTest {
 
     private class FakeAmbient : AmbientControl {
         override var enabled = false
+        override var canUpload = true
         var open: AmbientCandidateInfo? = null
         val list = mutableListOf<AmbientCandidateInfo>()
         override suspend fun setEnabled(on: Boolean) { enabled = on }
@@ -88,9 +105,24 @@ class RecordingSkillTest {
         override fun candidates() = list
         override fun discard(id: String) {
             check(list.firstOrNull { it.id == id }?.state != "published") { "already published" }
-            if (open?.id == id) open = null
+            if (open?.id == id) open = open?.copy(state = "discarded")
         }
-        override fun cut() = open?.copy(state = "promoted", label = open?.label ?: "amb-261130-1000")?.also { open = null }
+        override fun cut() = open?.let { o ->
+            if (o.state == "discarded") o else o.copy(state = "promoted", label = o.label ?: "amb-261130-1000")
+        }?.also { open = null }
+    }
+
+    @Test fun statusMentionsAmbientListening() = runTest {
+        val amb = FakeAmbient()
+        val s = RecordingSkill(rec, amb)
+        suspend fun status() = said(s.handle(Invocation("recording", "recording.status", emptyMap(), Lang.IT, "", Invocation.Source.FAST_PATH), FakeSkillContext()))
+        assertThat(status()).isEqualTo("No, non sto registrando.")
+        amb.enabled = true
+        assertThat(status()).isEqualTo("Nessuna sessione, ma l'ascolto ambientale è attivo: aspetto una conversazione.")
+        amb.open = AmbientCandidateInfo("a", "listening", null)
+        assertThat(status()).isEqualTo("Nessuna sessione, ma l'ascolto ambientale sta registrando una conversazione.")
+        rec.start(null)
+        assertThat(status()).startsWith("Sì, registro da")
     }
 
     @Test fun ambientByVoice() = runTest {
@@ -103,7 +135,16 @@ class RecordingSkillTest {
         assertThat(say("recording.ambient_cut")).isEqualTo("Non c'è nessuna conversazione in corso.")
         assertThat(say("recording.ambient_discard")).isEqualTo("Non c'è nessuna conversazione da scartare.")
         amb.open = AmbientCandidateInfo("a", "listening", null)
-        assertThat(say("recording.ambient_cut")).isEqualTo("Chiusa e inviata come amb-261130-1000.")
+        assertThat(say("recording.ambient_cut")).isEqualTo("Chiusa, la invio come amb-261130-1000.")
+        amb.open = AmbientCandidateInfo("a2", "listening", null)
+        amb.canUpload = false
+        assertThat(say("recording.ambient_cut"))
+            .isEqualTo("Chiusa e tenuta sul telefono come amb-261130-1000: S3 non è configurato, quindi non l'ho inviata.")
+        // discard, then cut: the discarded one is only closed, never "sent as null"
+        amb.open = AmbientCandidateInfo("c", "listening", null)
+        assertThat(say("recording.ambient_discard")).isEqualTo("Conversazione scartata.")
+        assertThat(say("recording.ambient_discard")).isEqualTo("È già scartata.")
+        assertThat(say("recording.ambient_cut")).isEqualTo("Era già scartata: non invio niente e ricomincio ad ascoltare.")
         amb.list += AmbientCandidateInfo("b", "published", "x")
         amb.open = AmbientCandidateInfo("b", "promoted", "x")
         assertThat(say("recording.ambient_discard")).isEqualTo("È già stata inviata, non posso più scartarla.")

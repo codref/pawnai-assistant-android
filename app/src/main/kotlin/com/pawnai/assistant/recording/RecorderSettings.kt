@@ -2,6 +2,7 @@ package com.pawnai.assistant.recording
 
 import android.content.Context
 import com.pawnai.assistant.bridge.KeystoreCrypto
+import com.pawnai.assistant.recorder.GainSetting
 import com.pawnai.assistant.recorder.RecorderConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,9 +30,43 @@ class RecorderSettings(context: Context) {
             .putString("endpoint", c.endpoint.trim()).putString("bucket", c.bucket.trim()).putString("region", c.region.trim())
             .putString("prefix", c.prefix.trim()).putBoolean("path_style", c.pathStyle).putString("topic", c.topic.trim())
             .putInt("chunk_seconds", c.chunkSeconds.coerceIn(10, 1800)).putString("publish_mode", c.publishMode)
-            .putBoolean("analyze", c.analyze).putBoolean("sync_siyuan", c.syncSiyuan)
+            .putBoolean("verify_ssl", c.verifySsl).putBoolean("queue_enabled", c.queueEnabled)
+            .putString("producer", c.producer.trim())
+            .apply { c.threshold?.let { putFloat("threshold", it.toFloat()) } ?: remove("threshold") }
+            .apply { c.crossFileThreshold?.let { putFloat("cross_file_threshold", it.toFloat()) } ?: remove("cross_file_threshold") }
+            .apply { c.device?.let { putString("device", it) } ?: remove("device") }
+            // Gone: SiYuan sync, and `analyze` (pawn-diarize has no such command; session_completed does it).
+            .remove("sync_siyuan").remove("analyze").remove("analyze_mode").remove("analyze_model")
             .apply()
         _config.value = read()
+    }
+
+    /** Live takes (chunks sent for transcription as they are cut): the New-take sheet's default and chunk length. */
+    data class Live(val byDefault: Boolean = false, val chunkSeconds: Int = 30)
+    private val _live = MutableStateFlow(readLive())
+    val live: StateFlow<Live> = _live.asStateFlow()
+
+    fun updateLive(f: (Live) -> Live) {
+        val l = f(_live.value)
+        prefs.edit().putBoolean("live_default", l.byDefault).putInt("live_chunk_seconds", l.chunkSeconds.coerceIn(10, 300)).apply()
+        _live.value = readLive()
+    }
+
+    private fun readLive() = Live(prefs.getBoolean("live_default", false), prefs.getInt("live_chunk_seconds", 30))
+
+    /** Default input gain for takes and ambient listening (the Console cards' knob starts from it). */
+    private val _gain = MutableStateFlow(readGain())
+    val gain: StateFlow<GainSetting> = _gain.asStateFlow()
+
+    fun updateGain(f: (GainSetting) -> GainSetting) {
+        val g = f(_gain.value).clamped()
+        prefs.edit().putBoolean("gain_auto", g.auto).putFloat("gain_db", g.db).apply()
+        _gain.value = readGain()
+    }
+
+    private fun readGain(): GainSetting {
+        val d = GainSetting()
+        return GainSetting(prefs.getBoolean("gain_auto", d.auto), prefs.getFloat("gain_db", d.db)).clamped()
     }
 
     fun setKeys(access: String, secret: String) {
@@ -56,13 +91,20 @@ class RecorderSettings(context: Context) {
             topic = prefs.getString("topic", d.topic).orEmpty().ifBlank { d.topic },
             chunkSeconds = prefs.getInt("chunk_seconds", d.chunkSeconds),
             publishMode = prefs.getString("publish_mode", d.publishMode) ?: d.publishMode,
-            analyze = prefs.getBoolean("analyze", d.analyze),
-            syncSiyuan = prefs.getBoolean("sync_siyuan", d.syncSiyuan),
+            verifySsl = prefs.getBoolean("verify_ssl", d.verifySsl),
+            queueEnabled = prefs.getBoolean("queue_enabled", d.queueEnabled),
+            producer = prefs.getString("producer", d.producer).orEmpty().ifBlank { d.producer },
+            threshold = if (prefs.contains("threshold")) prefs.getFloat("threshold", 0f).toDouble().round2() else null,
+            crossFileThreshold = if (prefs.contains("cross_file_threshold")) prefs.getFloat("cross_file_threshold", 0f).toDouble().round2() else null,
+            device = prefs.getString("device", null)?.takeIf { it.isNotBlank() },
             // Marks "keys present" without exposing them to the UI.
             accessKey = if (prefs.contains(KEY_ACCESS)) "•" else "",
             secretKey = if (prefs.contains(KEY_SECRET)) "•" else "",
         )
     }
+
+    /** Float prefs → the 0.2 the YAML has, not 0.20000000298. */
+    private fun Double.round2() = Math.round(this * 100) / 100.0
 
     companion object {
         private const val ALIAS = "pawn-recorder-s3"

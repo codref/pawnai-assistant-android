@@ -56,7 +56,7 @@ enum class SessionButton { TAP, END }
  * - Conversation style (Headphones mode, or forced): no wake word between turns, the recognizer only
  *   opens when the VAD hears speech, a pawn-server conversation holds the floor from the start, and
  *   the session lasts until "abbiamo finito", the headset button, the headset going away or
- *   [CONVERSATION_IDLE_MS] of silence. A phone call pauses it (mic and speaker released) and it
+ *   [CONVERSATION_FOLLOW_UP_MS] of silence after a reply. A phone call pauses it (mic and speaker released) and it
  *   resumes when the call ends, unless the call lasts over [CALL_PAUSE_MAX_MS].
  *
  * Audio design (docs/SPIKE-RESULTS.md): a single echo-cancelled capture (VOICE_COMMUNICATION in
@@ -246,7 +246,8 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
         while (true) {
             val heard = if (conversation && preroll.isEmpty()) {
                 // Wait for speech (or a button tap) without holding a recognizer session open.
-                val onset = awaitSpeech(if (followUp) CONVERSATION_IDLE_MS else FIRST_TURN_MS) ?: run { Log.i(TAG, "session end: silence"); null } ?: break
+                // After a reply only a short window: nobody talking back means the exchange is over.
+                val onset = awaitSpeech(if (followUp) CONVERSATION_FOLLOW_UP_MS else FIRST_TURN_MS) ?: run { Log.i(TAG, "session end: silence"); null } ?: break
                 listen(lang, FOLLOW_UP_MS, true, onset) ?: continue
             } else {
                 listen(lang, noSpeechMs, followUp, preroll) ?: if (conversation) { preroll = emptyList(); followUp = true; continue } else break
@@ -362,6 +363,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
             val deadline = begin + noSpeechMs
             var lastText = ""
             var lastTextAt = 0L
+            var lastVoiceAt = begin
             var secFrames = 0; var secMaxDb = -120.0; var secMaxP = 0f
             suspend fun done(reason: String): Heard? {
                 val t0 = System.nanoTime()
@@ -381,12 +383,18 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
                     if (text.isNotBlank() && !endpointer.inSpeech && now - lastTextAt > STABLE_TEXT_MS) return done("stable text")
                     if (now - begin > MAX_LISTEN_MS) return if (started) done("max length") else null
                     if (!started && now > deadline) return null
+                    // A barge-in onset (or VAD blip) that never became words: don't hold the mic for MAX_LISTEN_MS.
+                    if (started && text.isBlank() && !endpointer.inSpeech && now > deadline && now - lastVoiceAt > STABLE_TEXT_MS) {
+                        Log.i(TAG, "no words after ${now - begin} ms: nothing said")
+                        return null
+                    }
 
                     val frame = withTimeoutOrNull(200) { capture.frames.receive() } ?: continue
                     stt.write(frame)
                     heardPcm?.add(frame)
                     debugPcm?.write(frame)
                     val p = vad.prob(frame)
+                    if (p >= 0.5f) lastVoiceAt = System.currentTimeMillis()
                     secMaxP = maxOf(secMaxP, p); secMaxDb = maxOf(secMaxDb, dbfs(frame))
                     if (++secFrames == 25) {
                         Log.d(TAG, "listen: max %.1f dBFS, max speech prob %.2f, vad=$vadStarted, text=\"$text\"".format(secMaxDb, secMaxP))
@@ -530,7 +538,8 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
         const val FOLLOW_UP_MS = 4500L
         const val BARGE_IN_FRAMES = 4 // 160 ms of speech
         const val BARGE_IN_FRAMES_HEADSET = 3 // 120 ms
-        const val CONVERSATION_IDLE_MS = 10 * 60_000L
+        /** Conversation style: how long after a reply to wait for the user to talk back before ending. */
+        const val CONVERSATION_FOLLOW_UP_MS = 8000L
         private val HUSH = setOf("stop", "basta", "zitto", "zitta", "silenzio", "fermati", "aspetta", "shh", "wait", "quiet", "enough")
         const val PREROLL_FRAMES = 15 // 600 ms
         const val THINKING_CUE_MS = 700L

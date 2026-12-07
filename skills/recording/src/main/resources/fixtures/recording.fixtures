@@ -2,6 +2,10 @@ it | inizia a registrare                      | recording.start
 it | avvia la registrazione                   | recording.start
 it | registra la riunione come standup        | recording.start | name=standup
 en | start recording as weekly sync           | recording.start | name=weekly sync
+# Live takes: every chunk transcribed as it is cut
+it | registra in diretta                      | recording.start | live=true
+it | registra in diretta come standup         | recording.start | live=true, name=standup
+en | record live as weekly sync               | recording.start | live=true, name=weekly sync
 it | ferma la registrazione                   | recording.stop
 it | smetti di registrare                     | recording.stop
 en | stop recording                           | recording.stop

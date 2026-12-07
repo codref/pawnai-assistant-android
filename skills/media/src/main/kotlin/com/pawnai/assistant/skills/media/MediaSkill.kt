@@ -154,7 +154,7 @@ internal fun SkillContext.t(it: String, en: String) = if (lang.canonical == Lang
 
 /** The Linux assistant's media fast-path rules, on normalised text. */
 object MediaRules {
-    private const val PLAY = "(?:metti(?:mi)?|ascolta(?:re)?|ascoltiamo|fammi sentire|fammi ascoltare|riproduci" +
+    private const val PLAY = "(?:metti(?:mi)?|ascolta(?:re)?|ascoltiamo|fammi sentire|fammi ascoltare|riprodu(?:ci|ce|ca)" +
         "|fai partire|avvia|suona(?:mi)?|leggimi|play|put on|listen to|start)"
     private const val ART = "(?:(?:il|lo|la|i|gli|le|l|un|una|the|a)\\s+)*"
     private val PLAY_RE = Regex("^$PLAY\\s+$ART(?<rest>.+)$")

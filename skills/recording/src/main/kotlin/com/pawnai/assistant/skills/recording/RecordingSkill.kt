@@ -12,6 +12,7 @@ import com.pawnai.assistant.sdk.SkillContext
 import com.pawnai.assistant.sdk.SkillManifest
 import com.pawnai.assistant.sdk.SkillResult
 import com.pawnai.assistant.sdk.SlotType
+import com.pawnai.assistant.sdk.TakeOptions
 import com.pawnai.assistant.sdk.intent
 import kotlin.math.roundToInt
 
@@ -38,6 +39,7 @@ class RecordingSkill(
         intent("recording.start") {
             description = "The user wants to start recording the meeting (session name if said)"
             slot("name", SlotType.FreeText(), "Session name, e.g. standup", required = false)
+            slot("live", SlotType.FreeText(maxLength = 5), "true when the user wants a live transcript while recording", required = false)
             phrases(Lang.IT, "inizia a registrare", "(inizia|avvia|fai partire) la registrazione", "registra la (riunione|sessione)", "registra")
             phrases(Lang.EN, "start recording", "record the (meeting|session)", "start a recording")
         },
@@ -86,6 +88,10 @@ class RecordingSkill(
             NOTE_RE.matchEntire(text)?.groups?.get("text")?.value?.trim()?.takeIf { it.isNotEmpty() }
                 ?.let { return FastMatch("recording.note", mapOf("text" to it)) }
         }
+        LIVE_RE.matchEntire(text)?.let { m ->
+            val name = m.groups["name"]?.value?.trim()?.takeIf { it.isNotEmpty() }
+            return FastMatch("recording.start", buildMap { put("live", "true"); name?.let { put("name", it) } })
+        }
         START_AS_RE.matchEntire(text)?.groups?.get("name")?.value?.trim()?.takeIf { it.isNotEmpty() }
             ?.let { return FastMatch("recording.start", mapOf("name" to it)) }
         AMBIENT_RE.matchEntire(text)?.let { m ->
@@ -111,9 +117,16 @@ class RecordingSkill(
     private suspend fun run(call: Invocation, ctx: SkillContext, rec: RecorderControl): String = when (call.intentId) {
         "recording.start" -> {
             val name = call.slot<String>("name")?.trim()?.takeIf { it.isNotEmpty() }
-            val st = rec.start(name)
-            if (name != null) ctx.t("Registrazione avviata in ${st.label}.", "Recording started in ${st.label}.")
-            else ctx.t("Registrazione avviata.", "Recording started.")
+            val live = call.slot<Any>("live")?.toString()?.lowercase() in TRUE_WORDS
+            val st = if (live) rec.start(name, TakeOptions(live = true)) else rec.start(name)
+            when {
+                live && name != null -> ctx.t("Registrazione in diretta avviata in ${st.label}: la trascrizione arriva mentre parlate.",
+                    "Live recording started in ${st.label}: the transcript comes in as you talk.")
+                live -> ctx.t("Registrazione in diretta avviata: la trascrizione arriva mentre parlate.",
+                    "Live recording started: the transcript comes in as you talk.")
+                name != null -> ctx.t("Registrazione avviata in ${st.label}.", "Recording started in ${st.label}.")
+                else -> ctx.t("Registrazione avviata.", "Recording started.")
+            }
         }
         "recording.stop" -> {
             val st = rec.stop()
@@ -129,7 +142,7 @@ class RecordingSkill(
         }
         "recording.status" -> {
             val st = rec.status.value
-            if (!st.recording) ctx.t("No, non sto registrando.", "No, I'm not recording.")
+            if (!st.recording) ambientStatus(ctx) ?: ctx.t("No, non sto registrando.", "No, I'm not recording.")
             else clock(st.elapsedSec, ctx).let { ctx.t("Sì, registro da $it.", "Yes, recording for $it.") }
         }
         else -> ""
@@ -152,6 +165,7 @@ class RecordingSkill(
             "recording.ambient_discard" -> {
                 val target = amb.current() ?: amb.candidates().firstOrNull { it.state in OPEN_STATES }
                     ?: return ctx.t("Non c'è nessuna conversazione da scartare.", "There's no conversation to discard.")
+                if (target.state == "discarded") return ctx.t("È già scartata.", "It's already discarded.")
                 try {
                     amb.discard(target.id)
                     ctx.t("Conversazione scartata.", "Conversation discarded.")
@@ -161,10 +175,28 @@ class RecordingSkill(
             }
             "recording.ambient_cut" -> {
                 val c = amb.cut() ?: return ctx.t("Non c'è nessuna conversazione in corso.", "There's no conversation in progress.")
-                ctx.t("Chiusa e inviata come ${c.label}.", "Closed and sent as ${c.label}.")
+                when {
+                    c.state == "discarded" ->
+                        ctx.t("Era già scartata: non invio niente e ricomincio ad ascoltare.", "It was already discarded: nothing sent, listening again.")
+                    !amb.canUpload ->
+                        ctx.t("Chiusa e tenuta sul telefono come ${c.label}: S3 non è configurato, quindi non l'ho inviata.",
+                            "Closed and kept on the phone as ${c.label}: S3 isn't set up, so it wasn't sent.")
+                    else -> ctx.t("Chiusa, la invio come ${c.label}.", "Closed, sending it as ${c.label}.")
+                }
             }
             else -> ""
         }
+    }
+
+    /** Not taking a session: what ambient listening is doing, or null when it is off. */
+    private fun ambientStatus(ctx: SkillContext): String? {
+        val amb = ctx.services.get<AmbientControl>() ?: ambient ?: return null
+        if (!amb.enabled) return null
+        val open = amb.current()?.takeIf { it.state != "discarded" }
+        return if (open == null) ctx.t("Nessuna sessione, ma l'ascolto ambientale è attivo: aspetto una conversazione.",
+            "No session, but ambient listening is on: waiting for a conversation.")
+        else ctx.t("Nessuna sessione, ma l'ascolto ambientale sta registrando una conversazione.",
+            "No session, but ambient listening is recording a conversation.")
     }
 
     private fun fail(intent: String, e: RecorderException, ctx: SkillContext): String = when (e.reason) {
@@ -189,6 +221,14 @@ class RecordingSkill(
                 "|start recording|record(?: the meeting| the session)?)" +
                 "(?: come| con nome| chiamata| nella sessione| as| named| called| into(?: session)?)[ :]+(?<name>.+)$",
         )
+
+        // "registra in diretta [come standup]", "record live [as standup]"
+        private val LIVE_RE = Regex(
+            "^(?:registra|inizia a registrare|avvia la registrazione|inizia la registrazione|start recording|record)" +
+                " (?:in diretta|dal vivo|con (?:la )?trascrizione (?:in diretta|live)|live|with (?:a )?live transcript)" +
+                "(?:(?: come| con nome| chiamata| as| named| called)[ :]+(?<name>.+))?$",
+        )
+        private val TRUE_WORDS = setOf("true", "yes", "si", "sì", "1", "live")
 
         // "attiva / disattiva l'ascolto ambientale", "enable / disable ambient recording"
         private val AMBIENT_RE = Regex(

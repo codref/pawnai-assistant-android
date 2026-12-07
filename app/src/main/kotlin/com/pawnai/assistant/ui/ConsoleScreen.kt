@@ -10,7 +10,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,10 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CutCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -29,13 +29,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pawnai.assistant.TurnEntry
@@ -43,7 +39,7 @@ import com.pawnai.assistant.sdk.Card
 import com.pawnai.assistant.sdk.Lang
 import com.pawnai.assistant.session.SessionState
 
-/** Text console over the real router + skills. Stand-in until the voice session UI lands. */
+/** The voice console: presence ring, controls, status cards and the shared turn history. Typing lives on [ChatScreen]. */
 @Composable
 fun ConsoleScreen(
     turns: List<TurnEntry>,
@@ -63,18 +59,22 @@ fun ConsoleScreen(
     lang: Lang = Lang.IT,
     locked: Boolean = false,
     onLang: (Lang?) -> Unit = {},
-    onSubmit: (String, Lang) -> Unit,
+    /** `● REC`: open the New-take sheet (null hides the control row). While [recording] it pulses. */
+    onRecord: (() -> Unit)? = null,
+    recording: Boolean = false,
+    /** The recorded takes (history). */
+    onHistory: (() -> Unit)? = null,
+    /** Ambient listening switch on the control row. */
+    ambientOn: Boolean = false,
+    onAmbient: ((Boolean) -> Unit)? = null,
+    /** Opens the typed Chat page (also reachable by swiping left). */
+    onChat: (() -> Unit)? = null,
 ) {
-    var input by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
     LaunchedEffect(turns.size) { if (turns.isNotEmpty()) listState.animateScrollToItem(turns.size - 1) }
 
-    fun send() {
-        if (input.isNotBlank()) { onSubmit(input.trim(), lang); input = "" }
-    }
-
     Column(
-        Modifier.fillMaxSize().background(Pawn.Void).imePadding().padding(16.dp),
+        Modifier.fillMaxSize().background(Pawn.Void).padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Presence(Modifier.size(72.dp).clickable { onMic(lang) }, session)
@@ -117,7 +117,14 @@ fun ConsoleScreen(
                 }
             }
         }
-        statusRow()
+        if (onRecord != null || onAmbient != null) ControlDeck(onRecord, recording, onHistory, ambientOn, onAmbient)
+        // Status, recording and ambient cards scroll on their own. With no conversation yet they take all the
+        // free space; once there are turns they are capped so the conversation stays visible.
+        val maxStatus = (LocalConfiguration.current.screenHeightDp * 0.45f).dp
+        val statusSize = if (turns.isEmpty()) Modifier.weight(1f) else Modifier.heightIn(max = maxStatus)
+        Column(Modifier.fillMaxWidth().then(statusSize).verticalScroll(rememberScrollState())) {
+            statusRow()
+        }
         if (!isAssistant) {
             TextButton(onClick = onSetAssistant) {
                 Text("Set Pawn as the phone's assistant (long-press home / power) ›", color = Pawn.Amber, fontSize = 13.sp)
@@ -127,30 +134,66 @@ fun ConsoleScreen(
             Spacer(Modifier.height(10.dp))
             ActiveTimersBar(timers, onTimerClick = onTimerClick)
         }
-        Spacer(Modifier.height(16.dp))
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(turns) { TurnCard(it, timers, onTimerClick) }
+        if (turns.isNotEmpty()) {
+            Spacer(Modifier.height(16.dp))
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(turns) { TurnCard(it, timers, onTimerClick) }
+            }
         }
         Spacer(Modifier.height(12.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            languages.forEach { l ->
-                FilterChip(
-                    selected = lang == l,
-                    onClick = { onLang(if (locked && lang == l) null else l) },
-                    label = { Text(l.code.uppercase() + if (locked && lang == l) " ·" else "") },
-                )
-                Spacer(Modifier.width(6.dp))
-            }
-            OutlinedTextField(
-                value = input,
-                onValueChange = { input = it },
-                modifier = Modifier.weight(1f),
-                singleLine = true,
-                placeholder = { Text(if (lang.canonical == Lang.IT) "che ore sono?" else "what time is it?") },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = { send() }),
+        ConsoleFooter(languages, lang, locked, onLang, onChat)
+    }
+}
+
+/** Bottom of the Console: the language chips (they set the voice language too) and the way to the Chat page. */
+@Composable
+fun LanguageChips(languages: List<Lang>, lang: Lang, locked: Boolean, onLang: (Lang?) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        languages.forEach { l ->
+            FilterChip(
+                selected = lang == l,
+                onClick = { onLang(if (locked && lang == l) null else l) },
+                label = { Text(l.code.uppercase() + if (locked && lang == l) " ·" else "") },
             )
-            TextButton(onClick = { send() }) { Text("▶") }
+            Spacer(Modifier.width(6.dp))
+        }
+    }
+}
+
+@Composable
+private fun ConsoleFooter(languages: List<Lang>, lang: Lang, locked: Boolean, onLang: (Lang?) -> Unit, onChat: (() -> Unit)?) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        LanguageChips(languages, lang, locked, onLang)
+        Spacer(Modifier.weight(1f))
+        if (onChat != null) HudChip("⌨ CHAT ›", Pawn.Cyan, onClick = onChat)
+    }
+}
+
+/** The record / ambient controls under the header: always one tap away. */
+@Composable
+private fun ControlDeck(onRecord: (() -> Unit)?, recording: Boolean, onHistory: (() -> Unit)?, ambientOn: Boolean, onAmbient: ((Boolean) -> Unit)?) {
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (onRecord != null) {
+            val blink = if (recording) rememberBlink() else 1f
+            HudChip(
+                "● REC",
+                Pawn.Rec.copy(alpha = if (recording) blink.coerceAtLeast(0.55f) else 1f),
+                filled = recording,
+                onClick = onRecord,
+            )
+        }
+        if (onHistory != null) {
+            Spacer(Modifier.width(8.dp))
+            HudChip("≡ TAKES", Pawn.Cyan, onClick = onHistory)
+        }
+        Spacer(Modifier.weight(1f))
+        if (onAmbient != null) {
+            Text(
+                "AMBIENT", color = if (ambientOn) Pawn.Cyan else Pawn.Muted,
+                fontFamily = FontFamily.Monospace, fontSize = 11.sp, letterSpacing = 2.sp,
+            )
+            Spacer(Modifier.width(6.dp))
+            HudToggle(ambientOn, onAmbient, on = Pawn.Cyan)
         }
     }
 }

@@ -4,6 +4,7 @@ import android.media.MediaCodec
 import android.media.MediaCodecList
 import android.media.MediaFormat
 import com.pawnai.assistant.recorder.ChunkEncoder
+import com.pawnai.assistant.recorder.FlacHeader
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
@@ -12,7 +13,8 @@ import java.nio.ByteOrder
 /**
  * FLAC through the platform encoder (`audio/flac`, in every Android since 8.0): no native build. The
  * codec's first output (codec config) is the `fLaC` marker and STREAMINFO; the frames follow, so the
- * output written in order is a complete FLAC file. Where the encoder is missing ([available] false) the
+ * output written in order is a complete FLAC file, once STREAMINFO's total-sample count (left at 0 by the
+ * codec) is filled in ([FlacHeader]). Where the encoder is missing ([available] false) the
  * recorder records WAV instead.
  */
 object FlacCodecEncoder : ChunkEncoder {
@@ -74,5 +76,7 @@ object FlacCodecEncoder : ChunkEncoder {
             runCatching { codec.stop() }
             codec.release()
         }
+        // The codec leaves STREAMINFO's total samples at 0: soundfile on the server then cannot read the file.
+        check(FlacHeader.setTotalSamples(file, pcm.size.toLong())) { "encoder output is not a FLAC stream" }
     }
 }

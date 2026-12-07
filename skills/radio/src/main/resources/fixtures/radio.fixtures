@@ -1,4 +1,5 @@
 it | metti radio deejay              | radio.play | station=radio deejay
+it | riproduce radio north pole     | radio.play | station=radio north pole
 it | accendi la radio                | radio.play
 it | metti la musica                 | radio.play
 it | sintonizzati su virgin radio    | radio.play | station=virgin radio

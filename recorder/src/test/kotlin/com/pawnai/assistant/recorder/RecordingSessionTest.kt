@@ -48,12 +48,14 @@ class RecordingSessionTest {
         assertThat(snap.chunks.map { it.durationSec }).containsExactly(2.0, 2.0, 1.0)
         assertThat(snap.chunks.map { it.status }).containsOnly(ChunkStatus.QUEUED)
         assertThat(up.keys.first()).matches("conversations/\\d{12}/\\d{12}_01\\.wav")
-        assertThat(sink.jobs.map { it["command"] }).containsExactly("transcribe-diarize", "analyze")
+        assertThat(sink.jobs.map { it["command"] }).containsExactly("transcribe-diarize")
         val job = sink.jobs[0]
         assertThat(job["session"]).isEqualTo("standup")
         assertThat(job["audio_paths"] as List<*>).hasSize(3).allMatch { (it as String).startsWith("s3://rec/conversations/") }
         assertThat(job["chain_agent"]).isEqualTo(mapOf("command" to "session_completed"))
-        assertThat(job["threshold"]).isEqualTo(0.2)
+        assertThat(job["kind"]).isEqualTo("manual")
+        // Diarizer settings left to the server unless set.
+        assertThat(job).doesNotContainKeys("threshold", "cross_file_threshold", "device")
         val ann = (job["annotations"] as List<*>).single() as Map<*, *>
         assertThat(ann["text"]).isEqualTo("chiamare Marco")
         assertThat(ann["offset_sec"]).isEqualTo(2.5)
@@ -63,7 +65,7 @@ class RecordingSessionTest {
     }
 
     @Test fun perChunkPublishesEachChunkThenFinalizesTheLast() = runBlocking<Unit> {
-        val s = RecordingSession(base.copy(publishMode = RecorderConfig.PER_CHUNK, analyze = false), "x", tmp.root, this, WavEncoder, { up }, { sink }, { t0 })
+        val s = RecordingSession(base.copy(publishMode = RecorderConfig.PER_CHUNK), "x", tmp.root, this, WavEncoder, { up }, { sink }, { t0 })
         s.start()
         s.feedSamples(20)
         s.note("uno")
@@ -76,8 +78,32 @@ class RecordingSessionTest {
         assertThat(sink.jobs[2]["audio_paths"]).isEqualTo(sink.jobs[1]["audio_paths"])
     }
 
+    @Test fun aLiveTakeSendsEveryChunkAsItIsCut() = runBlocking<Unit> {
+        // Settings say "one at the end", 2 s chunks; the take is live with 10 s chunks (10 Hz → 100 samples).
+        val cfg = base.forTake(live = true, chunkSeconds = 10)
+        assertThat(cfg.publishMode).isEqualTo(RecorderConfig.PER_CHUNK)
+        assertThat(cfg.chunkSeconds).isEqualTo(10)
+        val s = RecordingSession(cfg, "standup", tmp.root, this, WavEncoder, { up }, { sink }, { t0 })
+        assertThat(s.snapshot.value.live).isTrue()
+        assertThat(s.snapshot.value.chunkSeconds).isEqualTo(10)
+        s.start()
+        s.feedSamples(250)
+        s.stop()
+        // Two full chunks went out while recording, then the tail, then the closing job on the last chunk.
+        assertThat(sink.jobs.map { it["chain_agent"] }).containsExactly(false, false, false, mapOf("command" to "session_completed"))
+        assertThat(sink.jobs.map { it["session"] }).containsOnly("standup")
+    }
+
+    @Test fun takeOptionsOverTheSettings() {
+        assertThat(base.forTake(live = false)).isEqualTo(base)
+        assertThat(base.forTake(live = false, chunkSeconds = 5).chunkSeconds).isEqualTo(10)
+        assertThat(base.forTake(live = true).chunkSeconds).isEqualTo(30)
+        assertThat(base.forTake(live = true, chunkSeconds = 900).chunkSeconds).isEqualTo(300)
+        assertThat(RecordingSession(base, "x", tmp.root, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined), WavEncoder).snapshot.value.live).isFalse()
+    }
+
     @Test fun aForcedFlushPublishesItsChunkNow() = runBlocking<Unit> {
-        val s = RecordingSession(base.copy(analyze = false), "x", tmp.root, this, WavEncoder, { up }, { sink }, { t0 })
+        val s = RecordingSession(base, "x", tmp.root, this, WavEncoder, { up }, { sink }, { t0 })
         s.start()
         s.feedSamples(5)
         s.flush()
@@ -113,6 +139,77 @@ class RecordingSessionTest {
         assertThat(snap.chunks.map { it.status }).containsOnly(ChunkStatus.LOCAL)
         assertThat(tmp.root.listFiles()!!.filter { it.extension == "wav" }).hasSize(2)
         assertThat(sink.jobs).isEmpty()
+    }
+
+    /** A queue that cannot be opened the first [failures] times. */
+    private inner class FlakyQueue(var failures: Int) {
+        var opened = 0
+        val factory: suspend () -> JobSink? = {
+            opened++
+            if (failures-- > 0) throw java.io.IOException("queue down") else sink
+        }
+    }
+
+    @Test fun theQueueIsOpenedAgainWhenItFailedAtStart() = runBlocking<Unit> {
+        val q = FlakyQueue(failures = 1)
+        val s = RecordingSession(base.copy(publishMode = RecorderConfig.PER_CHUNK), "x", tmp.root, this, WavEncoder, { up }, q.factory, { t0 }, queueRetryDelayMs = 1)
+        s.start(); s.feedSamples(30)
+        val snap = s.stop()
+        assertThat(q.opened).isEqualTo(2)
+        assertThat(snap.chunks.map { it.status }).containsOnly(ChunkStatus.QUEUED)
+        assertThat(sink.jobs.map { it["chain_agent"] }).containsExactly(false, false, mapOf("command" to "session_completed"))
+        assertThat(snap.published).isTrue()
+    }
+
+    @Test fun aQueueThatNeverOpensKeepsTheChunksUploadedAndSaysWhy() = runBlocking<Unit> {
+        val q = FlakyQueue(failures = 100)
+        val s = RecordingSession(base, "x", tmp.root, this, WavEncoder, { up }, q.factory, { t0 }, queueRetryDelayMs = 1)
+        s.start(); s.feedSamples(30)
+        val snap = s.stop()
+        assertThat(up.keys).hasSize(2)
+        assertThat(snap.chunks.map { it.status }).containsOnly(ChunkStatus.UPLOADED)
+        assertThat(snap.lastError).contains("IOException").contains("queue down")
+        assertThat(snap.published).isFalse()
+        assertThat(sink.jobs).isEmpty()
+    }
+
+    @Test fun perChunkSendsTheChunksThatMissedTheirJobAtTheEnd() = runBlocking<Unit> {
+        // Down at start and for the first chunk's retries (1 + 3 attempts), up from then on.
+        val q = FlakyQueue(failures = 4)
+        val s = RecordingSession(base.copy(publishMode = RecorderConfig.PER_CHUNK), "x", tmp.root, this, WavEncoder, { up }, q.factory, { t0 }, queueRetryDelayMs = 1)
+        s.start(); s.feedSamples(50)
+        val snap = s.stop()
+        assertThat(up.keys).hasSize(3)
+        val paths = sink.jobs.map { (it["audio_paths"] as List<*>).single() as String }
+        // Chunk 1 missed its job and is sent after chunk 2's; chunk 3 is sent and then closes the take.
+        assertThat(paths.map { it.substringAfterLast('_') }).containsExactly("02.wav", "03.wav", "01.wav", "03.wav")
+        assertThat(sink.jobs.map { it["chain_agent"] }).containsExactly(false, false, false, mapOf("command" to "session_completed"))
+        assertThat(snap.chunks.map { it.status }).containsOnly(ChunkStatus.QUEUED)
+        assertThat(snap.published).isTrue()
+    }
+
+    @Test fun withTheQueueOffChunksAreOnlyUploaded() = runBlocking<Unit> {
+        var opened = false
+        val s = RecordingSession(base.copy(queueEnabled = false), "x", tmp.root, this, WavEncoder, { up }, { opened = true; sink }, { t0 })
+        s.start(); s.feedSamples(30)
+        val snap = s.stop()
+        assertThat(opened).isFalse()
+        assertThat(up.keys).hasSize(2)
+        assertThat(snap.lastError).isNull()
+        assertThat(sink.jobs).isEmpty()
+    }
+
+    @Test fun onlyTranscribeDiarizeJobsWithTheOverridesThatAreSet() = runBlocking<Unit> {
+        val cfg = base.copy(threshold = 0.35, crossFileThreshold = 0.5, device = "cuda")
+        val s = RecordingSession(cfg, "x", tmp.root, this, WavEncoder, { up }, { sink }, { t0 })
+        s.start(); s.feedSamples(10); s.stop()
+        val job = sink.jobs.single()
+        assertThat(job["command"]).isEqualTo("transcribe-diarize")
+        assertThat(job["threshold"]).isEqualTo(0.35)
+        assertThat(job["cross_file_threshold"]).isEqualTo(0.5)
+        assertThat(job["device"]).isEqualTo("cuda")
+        // The analysis is the chained session_completed, not a job of its own (no analyze, no sync-siyuan).
+        assertThat(job["chain_agent"]).isEqualTo(mapOf("command" to "session_completed"))
     }
 
     @Test fun wavHeaderAndNaming() {

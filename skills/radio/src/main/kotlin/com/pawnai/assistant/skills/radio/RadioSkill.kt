@@ -203,7 +203,7 @@ class RadioSkill(
         const val GENERIC_WEIGHT = 0.3
 
         private const val VERBS = "(?:metti(?:mi)?|accendi|ascolta(?:re)?|ascoltiamo|fammi sentire|fammi ascoltare" +
-            "|riproduci|suona(?:mi)?|avvia|fai partire|manda" +
+            "|riprodu(?:ci|ce|ca)|suona(?:mi)?|avvia|fai partire|manda" +
             "|sintonizza(?:ti)?(?:\\s+su)?|vai su|play|put on|turn on|tune in to|tune to|listen to)"
         private val PLAY_RE = Regex("^$VERBS\\s+(?:(?:un po di|la|il|lo|una|uno|un|the|some|a)\\s+)?(?<rest>.+)$")
         private val BARE_RE = Regex("^(?:la\\s+)?radio\\s+(?<rest>.+)$")

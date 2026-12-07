@@ -175,6 +175,28 @@ class AmbientMonitorTest {
         assertThat(m.cut()).isNull()
     }
 
+    @Test fun theOpenCandidateShowsLiveSpeechAndDuration() = runBlocking<Unit> {
+        val m = monitor(checker = null)
+        m.talk(10) // opens: pre-roll + 0.4 s of speech
+        m.talk(30) // +1.2 s
+        val live = m.snapshot.value.current!!
+        assertThat(live.speechS).isGreaterThanOrEqualTo(1.0) // refreshed about once a second
+        assertThat(live.durationS).isGreaterThanOrEqualTo(1.0)
+    }
+
+    @Test fun cutOnADiscardedCandidateOnlyClosesIt() = runBlocking<Unit> {
+        val m = monitor(checker = null)
+        m.talk(20)
+        val id = m.current()!!.id
+        m.discard(id)
+        val c = m.cut()!!
+        m.idle()
+        assertThat(c.state).isEqualTo(AmbientState.DISCARDED)
+        assertThat(c.label).isNull()
+        assertThat(m.current()).isNull()
+        assertThat(sink.jobs).isEmpty()
+    }
+
     @Test fun aManualTakeClosesTheCandidateAnAssistantTurnDoesNot() = runBlocking<Unit> {
         val m = monitor(checker = null)
         m.talk(20)

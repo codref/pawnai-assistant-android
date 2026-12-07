@@ -6,10 +6,12 @@ import android.media.MediaRecorder
 import android.util.Log
 import com.pawnai.assistant.PawnApp
 import com.pawnai.assistant.audio.MicCapture
+import com.pawnai.assistant.audio.PeakMeter
 import com.pawnai.assistant.edge.ChatMessage
 import com.pawnai.assistant.edge.EdgeException
 import com.pawnai.assistant.edge.EdgeRole
 import com.pawnai.assistant.recorder.ChunkEncoder
+import com.pawnai.assistant.recorder.InputGain
 import com.pawnai.assistant.recorder.WavEncoder
 import com.pawnai.assistant.recorder.ambient.AmbientCheck
 import com.pawnai.assistant.recorder.ambient.AmbientChecker
@@ -21,6 +23,7 @@ import com.pawnai.assistant.sdk.AmbientControl
 import com.pawnai.assistant.sdk.RecorderException
 import com.pawnai.assistant.session.SessionState
 import com.pawnai.assistant.speech.vad.SileroVad
+import com.pawnai.assistant.voice.VoiceOutput
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,7 +43,8 @@ import java.io.File
  * [AmbientMonitor]; the coherence check runs on pawn-server (edge ASR, then `/edge/intent` or
  * `/edge/phrase` with the background model). [RecorderService] keeps the microphone while it is on.
  *
- * Pauses: a manual take closes the open candidate; a voice session (anything but Idle) only drops frames.
+ * Pauses: a manual take closes the open candidate; a voice session (anything but Idle) or Pawn's own
+ * voice playing anywhere ([VoiceOutput.audible]) only drops frames.
  */
 class AmbientHost(private val app: PawnApp) : AmbientControl {
     private val prefs = app.getSharedPreferences("ambient", Context.MODE_PRIVATE)
@@ -51,6 +55,11 @@ class AmbientHost(private val app: PawnApp) : AmbientControl {
     /** Why the capture is not running although [on] (the microphone service was refused). */
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
+
+    /** What ambient hears (after the gain; also while it drops frames for a pause), for the Console waveform. */
+    val meter = PeakMeter()
+    /** Ambient's input gain: the default from Settings → Recording when switched on, the card's knob moves it live. */
+    val gain = InputGain(app.recorderSettings.gain.value)
 
     val settings = AmbientSettings(checkModel = prefs.getString(KEY_MODEL, "").orEmpty())
 
@@ -92,6 +101,7 @@ class AmbientHost(private val app: PawnApp) : AmbientControl {
         _error.value = null
         val m = monitor
         val t = MicCapture(MicCapture.RECORDER, MediaRecorder.AudioSource.MIC, capacity = 250).apply { effects = false }
+        gain.reset(app.recorderSettings.gain.value)
         t.start()
         tap = t
         pump = app.scope.launch(Dispatchers.IO) {
@@ -99,7 +109,8 @@ class AmbientHost(private val app: PawnApp) : AmbientControl {
             try {
                 var wasPaused = false
                 while (isActive) {
-                    val frame = withTimeoutOrNull(500) { t.frames.receive() } ?: continue
+                    val frame = gain.process(withTimeoutOrNull(500) { t.frames.receive() } ?: continue)
+                    meter.push(frame)
                     val pause = pauseReason()
                     if (pause == null && wasPaused) vad?.reset()
                     wasPaused = pause != null
@@ -126,8 +137,19 @@ class AmbientHost(private val app: PawnApp) : AmbientControl {
     private fun pauseReason(): String? = when {
         app.recorder.status.value.recording -> AmbientMonitor.MANUAL
         app.session.state.value !is SessionState.Idle -> AmbientMonitor.ASSISTANT
+        // Pawn speaking outside a session (typed console, timers, bridge): don't record ourselves.
+        VoiceOutput.audible() -> AmbientMonitor.ASSISTANT
         else -> null
     }
+
+    /** For the Console card: why conversations can't be checked right now (edge ASR / LLM down), null = they can. */
+    fun checkBlocker(): String? {
+        val gate = app.brain.edge.gate
+        return gate.unavailable(EdgeRole.ASR)?.let { "speech-to-text: $it" } ?: gate.unavailable(EdgeRole.LLM)?.let { "checker model: $it" }
+    }
+
+    /** The model judging conversations: the one set here, else the server's background model once known. */
+    val checkModelName: String? get() = prefs.getString(KEY_MODEL, "").orEmpty().ifBlank { cachedModel.orEmpty() }.ifBlank { null }
 
     fun setCheckModel(model: String) {
         prefs.edit().putString(KEY_MODEL, model.trim()).apply()
@@ -140,6 +162,7 @@ class AmbientHost(private val app: PawnApp) : AmbientControl {
     override fun candidates(): List<AmbientCandidateInfo> = monitor.snapshot.value.candidates.map { it.info() }
     override fun discard(id: String) { monitor.discard(id) }
     override fun cut(): AmbientCandidateInfo? = monitor.cut()?.info()
+    override val canUpload: Boolean get() = app.recorderSettings.config().hasS3()
 
     private fun Candidate.info() = AmbientCandidateInfo(id, state, label)
 
@@ -154,6 +177,15 @@ class AmbientHost(private val app: PawnApp) : AmbientControl {
     }
 
     private fun checker(): AmbientCheck {
+        val inner = edgeChecker()
+        return AmbientCheck { pcm, rate ->
+            inner.check(pcm, rate).also { v ->
+                Log.i(TAG, "check: coherent=${v.coherent} \"${v.title}\" ${v.reason}")
+            }
+        }
+    }
+
+    private fun edgeChecker(): AmbientCheck {
         val edge = app.brain.edge
         return AmbientChecker(
             transcribe = { pcm ->

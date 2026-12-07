@@ -90,10 +90,13 @@ fun AmbientSettingsScreen(app: PawnApp) {
                     if (c.state != AmbientState.PUBLISHED) {
                         if (c.state != AmbientState.PROMOTED && !(c.state == AmbientState.DISCARDED && c.chunks.isEmpty()))
                             TextButton(onClick = { act { host.monitor.promote(c.id) } }) { Text(if (c.state == AmbientState.FAILED) "Retry" else "Keep") }
-                        TextButton(onClick = { renaming = c }) { Text("Rename") }
-                        if (c.state != AmbientState.DISCARDED) TextButton(onClick = { act { host.monitor.discard(c.id) } }) { Text("Discard") }
+                        if (c.state != AmbientState.DISCARDED) {
+                            TextButton(onClick = { renaming = c }) { Text("Rename") }
+                            TextButton(onClick = { act { host.monitor.discard(c.id) } }) { Text("Discard") }
+                        }
                     }
-                    if (c.id == snap.current?.id) TextButton(onClick = { act { host.monitor.cut() } }) { Text("Cut & send") }
+                    if (c.id == snap.current?.id)
+                        TextButton(onClick = { act { host.monitor.cut() } }) { Text(if (c.state == AmbientState.DISCARDED) "Close" else "Cut & send") }
                 }
             }
         }

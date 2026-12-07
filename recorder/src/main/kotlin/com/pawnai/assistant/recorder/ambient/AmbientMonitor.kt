@@ -3,6 +3,7 @@ package com.pawnai.assistant.recorder.ambient
 import com.pawnai.assistant.recorder.ChunkEncoder
 import com.pawnai.assistant.recorder.ChunkUploader
 import com.pawnai.assistant.recorder.JobSink
+import com.pawnai.assistant.recorder.RecorderLog
 import com.pawnai.assistant.recorder.Jobs
 import com.pawnai.assistant.recorder.ObjectKeyBuilder
 import com.pawnai.assistant.recorder.PawnQueueSink
@@ -79,6 +80,9 @@ class AmbientMonitor(
     private var checkAudio = mutableListOf<ShortArray>()
     private var checkAudioS = 0.0
     private var chunkIndex = 0
+    /** Candidate duration at the last progress notify / sidecar save (live speech and duration). */
+    private var notifiedS = 0.0
+    private var savedS = 0.0
     private var pausedReason: String? = null
     private var lastPurge = Long.MIN_VALUE
 
@@ -115,7 +119,7 @@ class AmbientMonitor(
         maybePurge()
         if (pause != null) return
         val sp = speech()
-        synchronized(lock) { handle(seg.feed(frame, sp)) }
+        synchronized(lock) { handle(seg.feed(frame, sp)); progress() }
     }
 
     /** Close the open candidate (ambient switched off, the service stopping). */
@@ -247,6 +251,7 @@ class AmbientMonitor(
         buf = mutableListOf(); bufS = 0.0
         checkAudio = mutableListOf(); checkAudioS = 0.0
         chunkIndex = 0
+        notifiedS = 0.0; savedS = 0.0
         save(c)
         notifyChanged()
     }
@@ -261,6 +266,19 @@ class AmbientMonitor(
         buf += pcm
         bufS += secs
         if (bufS >= chunkS) flushChunk(c)
+    }
+
+    /**
+     * The open row's speech and duration, about once a second (the sidecar every 10 s). Per frame,
+     * not per [SegEvent.Audio]: the segmenter holds silence back, so audio events stop during pauses.
+     */
+    private fun progress() {
+        val c = current ?: return
+        if (!seg.open) return
+        c.durationS = round1(seg.durationS)
+        c.speechS = round1(seg.speechS)
+        if (c.durationS - savedS >= SAVE_EVERY_S) { savedS = c.durationS; save(c) }
+        if (c.durationS - notifiedS >= NOTIFY_EVERY_S) { notifiedS = c.durationS; notifyChanged() }
     }
 
     private fun flushChunk(c: Candidate) {
@@ -380,10 +398,12 @@ class AmbientMonitor(
                         ),
                     )
                     synchronized(lock) { c.s3Keys = keys; c.state = PUBLISHED; c.error = null; save(c) }
+                    RecorderLog.i("[ambient ${c.id}] '$label' published: ${keys.size} chunk(s)")
                 }
             }
         } catch (e: Exception) {
-            synchronized(lock) { c.state = FAILED; c.error = e.message ?: e.toString(); save(c) }
+            RecorderLog.e("[ambient ${c.id}] '$label' upload/publish failed", e)
+            synchronized(lock) { c.state = FAILED; c.error = RecorderLog.describe(e); save(c) }
         }
         notifyChanged()
     }
@@ -451,6 +471,8 @@ class AmbientMonitor(
     companion object {
         const val MANUAL = "manual"
         const val ASSISTANT = "assistant"
+        private const val NOTIFY_EVERY_S = 1.0
+        private const val SAVE_EVERY_S = 10.0
         private val ID_STAMP = DateTimeFormatter.ofPattern("yyMMddHHmmss")
 
         private fun iso(t: OffsetDateTime) = t.truncatedTo(ChronoUnit.SECONDS).format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)

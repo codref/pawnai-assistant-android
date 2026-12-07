@@ -156,6 +156,7 @@ class VoiceOutput(
                 val n = minOf(chunk, audio.pcm.size - i)
                 t.write(audio.pcm, i, n, AudioTrack.WRITE_BLOCKING)
                 written += n; i += n
+                markAudible(t, audio.rate)
             }
             if (gen != generation) { item.drop(); continue }
             synchronized(marks) { marks.addLast(written to item.done) }
@@ -171,6 +172,13 @@ class VoiceOutput(
             if (synchronized(marks) { marks.isEmpty() }) break
             delay(20)
         }
+    }
+
+    /** Everything written so far is still to be heard: push [audibleUntil] past it. */
+    private fun markAudible(t: AudioTrack, rate: Int) {
+        val ahead = maxOf(0L, written - (t.playbackHeadPosition.toLong() and 0xffffffffL))
+        val until = System.nanoTime() + ahead * 1_000_000_000L / rate + AUDIBLE_TAIL_NS
+        audibleUntil.accumulateAndGet(until) { a, b -> if (b - a > 0) b else a }
     }
 
     private fun completeHeard(t: AudioTrack) {
@@ -218,6 +226,12 @@ class VoiceOutput(
 
     companion object {
         private const val TAG = "PawnVoice"
+        /** Room echo after the last sample. */
+        private const val AUDIBLE_TAIL_NS = 500_000_000L
+        private val audibleUntil = java.util.concurrent.atomic.AtomicLong(System.nanoTime())
+
+        /** True while any [VoiceOutput] in the app is (or is about to be) heard, plus a short tail. */
+        fun audible(): Boolean = System.nanoTime() - audibleUntil.get() < 0
         private val SENTENCE = Regex("(?<=[.!?…;])\\s+")
     }
 }

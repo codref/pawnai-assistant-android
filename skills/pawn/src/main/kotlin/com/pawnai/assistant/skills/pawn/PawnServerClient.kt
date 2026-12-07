@@ -57,6 +57,12 @@ data class VoiceAnswer(
     val model: String? = null,
 )
 
+/** One speaker turn of a session transcript; [speaker] is the gallery name when the server knows it. */
+data class TranscriptTurn(val label: String, val speaker: String?, val start: Double, val end: Double, val text: String)
+
+/** `GET /v1/sessions/{session}/transcript`: what has been transcribed so far. */
+data class SessionTranscript(val session: String, val duration: Double, val turns: List<TranscriptTurn>, val files: Int)
+
 /**
  * Client for pawn-server `POST /v1/pawn/voice` (Server-Sent Events: progress / answer / error / done),
  * the same protocol as the Linux assistant's plugin. Plain HttpURLConnection: runs on Android and in
@@ -151,6 +157,20 @@ class PawnServerClient(
         return VoiceThread(o.str("conversation") ?: conversation, o.str("device_name"), o.str("last_answer"), o.str("from_device"))
     }
 
+    /** The session's transcript so far; null while nothing of it has been transcribed (404). */
+    fun transcript(session: String): SessionTranscript? = try {
+        parseTranscript(json("GET", "/v1/sessions/" + pathSegment(session) + "/transcript", null), session)
+    } catch (e: PawnServerException) {
+        if (e.code == 404) null else throw e
+    }
+
+    /** True when the server already has a session with this name (a new take under it would add to it). */
+    fun sessionExists(session: String): Boolean = try {
+        json("GET", "/v1/sessions/" + pathSegment(session), null); true
+    } catch (e: PawnServerException) {
+        if (e.code == 404) false else throw e
+    }
+
     private fun json(method: String, path: String, body: JsonObject?): JsonObject {
         val conn = try {
             (URL(baseUrl.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
@@ -184,6 +204,23 @@ class PawnServerClient(
     }
 
     companion object {
+        private fun pathSegment(s: String) = java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+
+        /** A `/v1/sessions/{id}/transcript` body: turns in order, text joined from their segments. */
+        fun parseTranscript(o: JsonObject, session: String): SessionTranscript {
+            val names = (o["speakers"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+                .mapNotNull { sp -> sp.str("label")?.let { it to sp.str("name") } }.toMap()
+            val turns = (o["turns"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.map { t ->
+                val label = t.str("label") ?: "SPEAKER_00"
+                val text = t.str("text") ?: (t["segments"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.str("text")?.trim() }
+                    .filter { it.isNotEmpty() }.joinToString(" ")
+                TranscriptTurn(label, names[label], t.str("start")?.toDoubleOrNull() ?: 0.0, t.str("end")?.toDoubleOrNull() ?: 0.0, text.trim())
+            }.filter { it.text.isNotEmpty() }
+            return SessionTranscript(
+                o.str("session_id") ?: session, o.str("duration")?.toDoubleOrNull() ?: 0.0, turns, (o["files"] as? JsonArray)?.size ?: 0,
+            )
+        }
+
         /** A `POST /v1/assistants/drops` reply. */
         fun parseDrop(o: JsonObject): DropReceipt {
             val receipt = o["receipt"] as? JsonObject

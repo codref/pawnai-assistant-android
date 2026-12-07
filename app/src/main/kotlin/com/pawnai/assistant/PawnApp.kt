@@ -24,6 +24,7 @@ class PawnApp : Application() {
     val recorderSettings by lazy { com.pawnai.assistant.recording.RecorderSettings(this) }
     val recorder by lazy { com.pawnai.assistant.recording.RecorderHost(this) }
     val ambient by lazy { com.pawnai.assistant.recording.AmbientHost(this) }
+    val transcripts by lazy { com.pawnai.assistant.recording.LiveTranscript(this) }
 
     // Phone bridge (push half): opt-in context for pawn-server. Its own ServerSettings instance so a
     // background upload does not have to build the whole brain.
@@ -36,6 +37,14 @@ class PawnApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // The recorder module (plain JVM) logs through this: upload, queue setup and publish lines under PawnRecorder.
+        com.pawnai.assistant.recorder.RecorderLog.sink = com.pawnai.assistant.recorder.RecorderLog.Sink { level, msg, err ->
+            when (level) {
+                com.pawnai.assistant.recorder.RecorderLog.Level.INFO -> android.util.Log.i("PawnRecorder", msg, err)
+                com.pawnai.assistant.recorder.RecorderLog.Level.WARN -> android.util.Log.w("PawnRecorder", msg, err)
+                com.pawnai.assistant.recorder.RecorderLog.Level.ERROR -> android.util.Log.e("PawnRecorder", msg, err)
+            }
+        }
         // Eager timer store + fire announcements (also reschedules alarms after process start).
         timers
         com.pawnai.assistant.platform.TimerAlerts.start(this)

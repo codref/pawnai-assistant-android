@@ -17,6 +17,10 @@ object Pawn {
     val Speak = Color(0xFF7DFFB0)
     val Text = Color(0xFFC8E8EF)
     val Muted = Color(0xFF6A8A94)
+    /** Recording red (the Linux HUD `--rec`). */
+    val Rec = Color(0xFFFF2D55)
+    /** Sunken background for meters and fields. */
+    val Well = Color(0xFF03060A)
 }
 
 @Composable

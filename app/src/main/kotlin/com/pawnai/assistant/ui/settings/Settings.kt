@@ -33,6 +33,8 @@ import com.pawnai.assistant.ui.Pawn
 enum class Route(val title: String, val parent: Route?) {
     CONSOLE("Console", null),
     TIMER_DETAIL("Timer", CONSOLE),
+    TRANSCRIPT("Transcript", CONSOLE),
+    HISTORY("Recordings", CONSOLE),
     SETTINGS("Settings", CONSOLE),
     SERVER("Pawn server", SETTINGS),
     PHONE_BRIDGE("Phone bridge", SETTINGS),

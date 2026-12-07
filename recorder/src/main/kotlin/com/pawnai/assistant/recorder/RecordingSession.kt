@@ -10,7 +10,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Date
@@ -38,6 +41,9 @@ data class RecordingSnapshot(
     val lastError: String? = null,
     /** All jobs for the take went out (after [RecordingSession.stop]). */
     val published: Boolean = false,
+    /** Every chunk is sent for transcription as it is cut (`per_chunk`): the transcript grows during the take. */
+    val live: Boolean = false,
+    val chunkSeconds: Int = 0,
 )
 
 /**
@@ -48,10 +54,12 @@ data class RecordingSnapshot(
  * - `per_chunk`: one job per chunk (`chain_agent: false`, notes since the last job), then the last
  *   chunk again with `chain_agent: {command: session_completed}` at the end.
  * - A forced [flush] publishes its chunk at once, whatever the mode.
- * - Then `analyze` / `sync-siyuan` when enabled.
+ * - The `session_completed` chain on the closing job is what runs the take's analysis on the server.
  *
  * Chunks are processed one at a time off the capture path, so a slow upload never drops audio.
- * Without S3 settings the chunks stay on the phone ([ChunkStatus.LOCAL]).
+ * Without S3 settings the chunks stay on the phone ([ChunkStatus.LOCAL]). Uploads and the queue are set
+ * up independently: when the queue cannot be opened the chunks still upload, the queue is tried again
+ * when a job is due, and chunks that missed their job are sent at the end of the take.
  */
 class RecordingSession(
     private val config: RecorderConfig,
@@ -62,9 +70,16 @@ class RecordingSession(
     private val uploaderFactory: () -> ChunkUploader? = { if (config.hasS3()) S3ChunkUploader(config) else null },
     private val sinkFactory: suspend () -> JobSink? = { if (config.hasS3()) PawnQueueSink.open(config) else null },
     private val now: () -> Long = System::currentTimeMillis,
+    /** Pause between attempts to open the queue. */
+    private val queueRetryDelayMs: Long = 2_000,
 ) {
     private val sessionId = SessionNaming.sessionId(Date(now()))
-    private val _snapshot = MutableStateFlow(RecordingSnapshot(sessionId = sessionId, label = label.ifBlank { sessionId }))
+    private val _snapshot = MutableStateFlow(
+        RecordingSnapshot(
+            sessionId = sessionId, label = label.ifBlank { sessionId },
+            live = config.publishMode == RecorderConfig.PER_CHUNK, chunkSeconds = config.chunkSeconds,
+        ),
+    )
     val snapshot: StateFlow<RecordingSnapshot> = _snapshot.asStateFlow()
     val label get() = _snapshot.value.label
 
@@ -82,8 +97,13 @@ class RecordingSession(
     private class Pending(val index: Int, val pcm: ShortArray, val forced: Boolean)
     private val pending = Channel<Pending>(Channel.UNLIMITED)
     private var worker: kotlinx.coroutines.Job? = null
-    private var setup: Deferred<Pair<ChunkUploader?, JobSink?>>? = null
+    private var uploaderSetup: Deferred<ChunkUploader?>? = null
+    private var sinkSetup: Deferred<JobSink?>? = null
+    private val sinkLock = Mutex()
+    private var openedSink: JobSink? = null
+    private var sinkError: String? = null
     private val uploaded = mutableListOf<String>()
+    private val chunkOfUri = mutableMapOf<String, Int>()
     private val publishedNow = mutableSetOf<String>()
     @Volatile private var flushRequested = false
 
@@ -95,11 +115,17 @@ class RecordingSession(
         _snapshot.update { it.copy(recording = true, lastError = null) }
         // In parallel with capture; chunk processing waits for it. A short take used to end before the
         // queue was ready, so nothing was published.
-        setup = scope.async(Dispatchers.IO) {
-            val up = runCatching { uploaderFactory() }.onFailure { fail("Upload setup failed: ${it.message}") }.getOrNull()
-            val sink = if (up == null) null else runCatching { sinkFactory() }.onFailure { fail("Queue setup failed: ${it.message}") }.getOrNull()
-            up to sink
+        uploaderSetup = scope.async(Dispatchers.IO) {
+            try {
+                uploaderFactory()
+            } catch (e: Exception) {
+                RecorderLog.e("[$sessionId] upload setup failed", e)
+                fail("Upload setup failed: ${RecorderLog.describe(e)}")
+                null
+            }
         }
+        sinkSetup = if (!config.queueEnabled) null else scope.async(Dispatchers.IO) { openSink() }
+        RecorderLog.i("[$sessionId] take '$label' started: ${config.publishMode}, ${config.chunkSeconds}s chunks, s3=${config.hasS3()}, queue=${config.queueEnabled}")
         worker = scope.launch(Dispatchers.IO) { for (p in pending) process(p) }
     }
 
@@ -162,7 +188,7 @@ class RecordingSession(
             fail("Saving chunk ${p.index} failed: ${e.message}")
             return
         }
-        val (up, sink) = ready()
+        val up = uploader()
         if (up == null) {
             chunk(p.index) { it.copy(status = ChunkStatus.LOCAL) }
             return
@@ -175,68 +201,131 @@ class RecordingSession(
             if (error == null) break
         }
         if (error != null) {
-            chunk(p.index) { it.copy(status = ChunkStatus.FAILED, error = error.message) }
-            fail("Upload of chunk ${p.index} failed: ${error.message}")
+            RecorderLog.e("[$sessionId] upload of chunk ${p.index} failed", error)
+            chunk(p.index) { it.copy(status = ChunkStatus.FAILED, error = RecorderLog.describe(error)) }
+            fail("Upload of chunk ${p.index} failed: ${RecorderLog.describe(error)}")
             return
         }
         val uri = Jobs.uri(up.bucket, key)
         uploaded += uri
+        chunkOfUri[uri] = p.index
+        RecorderLog.i("[$sessionId] uploaded chunk ${p.index} -> $uri")
         chunk(p.index) { it.copy(status = ChunkStatus.UPLOADED, key = key) }
-        if (p.forced || config.publishMode == RecorderConfig.PER_CHUNK) {
-            if (sink == null) { fail("Uploaded, but the queue is not ready for chunk ${p.index}"); return }
-            try {
-                sink.publish(Jobs.transcribeDiarize(config, label, listOf(uri), Jobs.CHAIN_AGENT_OFF, notes.delta()))
-                publishedNow += uri
-                chunk(p.index) { it.copy(status = ChunkStatus.QUEUED) }
-            } catch (e: Exception) {
-                fail("Publishing chunk ${p.index} failed: ${e.message}")
+        if (config.queueEnabled && (p.forced || config.publishMode == RecorderConfig.PER_CHUNK)) {
+            val sink = queue()
+            if (sink == null) {
+                // Left UPLOADED: finish() sends it with the end of the take.
+                fail("Uploaded, but the queue is not ready for chunk ${p.index}: ${sinkError ?: "unknown error"}")
+                return
             }
+            publishChunk(sink, uri, Jobs.CHAIN_AGENT_OFF)
         }
     }
 
+    /** One `transcribe-diarize` for one chunk, with the notes taken since the last job. */
+    private suspend fun publishChunk(sink: JobSink, uri: String, chainAgent: Any): Boolean = try {
+        sink.publish(Jobs.transcribeDiarize(config, label, listOf(uri), chainAgent, notes.delta()))
+        publishedNow += uri
+        markQueued(listOf(uri))
+        true
+    } catch (e: Exception) {
+        RecorderLog.e("[$sessionId] publishing $uri failed", e)
+        fail("Publishing ${uri.substringAfterLast('/')} failed: ${RecorderLog.describe(e)}")
+        false
+    }
+
     private suspend fun finish() {
-        val (up, sink) = ready()
+        val up = uploader()
+        var sink: JobSink? = null
         try {
             if (up == null) return
-            if (sink == null) {
-                if (uploaded.isNotEmpty()) fail("Queue not ready: the transcription job was not published")
+            if (uploaded.isEmpty()) {
+                if (_snapshot.value.lastError == null) fail("No chunk was uploaded: nothing to transcribe")
                 return
             }
-            if (config.publishMode == RecorderConfig.PER_CHUNK) {
-                uploaded.lastOrNull()?.let { last ->
-                    sink.publish(Jobs.transcribeDiarize(config, label, listOf(last), Jobs.CHAIN_AGENT_SESSION_COMPLETED, notes.delta()))
-                }
+            if (!config.queueEnabled) {
+                RecorderLog.i("[$sessionId] queue off: ${uploaded.size} chunk(s) uploaded, no job published")
+                return
+            }
+            sink = queue()
+            if (sink == null) {
+                fail("Queue not ready, the transcription job was not published: ${sinkError ?: "unknown error"}")
+                return
+            }
+            val sent = if (config.publishMode == RecorderConfig.PER_CHUNK) {
+                // Chunks that missed their job (queue down at the time) go now, then the last one closes the take.
+                val last = uploaded.last()
+                val missed = uploaded.filter { it !in publishedNow && it != last }
+                missed.all { publishChunk(sink, it, Jobs.CHAIN_AGENT_OFF) } && publishChunk(sink, last, Jobs.CHAIN_AGENT_SESSION_COMPLETED)
             } else {
                 val rest = uploaded.filter { it !in publishedNow }
                 if (rest.isNotEmpty()) {
                     sink.publish(Jobs.transcribeDiarize(config, label, rest, Jobs.CHAIN_AGENT_SESSION_COMPLETED, notes.all()))
-                    _snapshot.update { s -> s.copy(chunks = s.chunks.map { c -> if (c.status == ChunkStatus.UPLOADED) c.copy(status = ChunkStatus.QUEUED) else c }) }
-                } else if (uploaded.isEmpty()) {
-                    fail("No chunk was uploaded: nothing to transcribe")
-                    return
+                    publishedNow += rest
+                    markQueued(rest)
                 }
+                true
             }
-            if (uploaded.isNotEmpty()) {
-                if (config.analyze) sink.publish(Jobs.analyze(config, label))
-                if (config.syncSiyuan) sink.publish(Jobs.syncSiyuan(label))
-                _snapshot.update { it.copy(published = true) }
-            }
+            if (sent) _snapshot.update { it.copy(published = true) }
         } catch (e: Exception) {
-            fail("Publishing the take failed: ${e.message}")
+            RecorderLog.e("[$sessionId] publishing the take failed", e)
+            fail("Publishing the take failed: ${RecorderLog.describe(e)}")
         } finally {
-            runCatching { sink?.close() }
+            // Also a queue opened at start that no job needed (no upload, queue off for the take).
+            runCatching { (sink ?: openedSink ?: runCatching { sinkSetup?.await() }.getOrNull())?.close() }
             runCatching { up?.close() }
+            val s = _snapshot.value
+            RecorderLog.i("[$sessionId] take '$label' finished: ${s.chunks.size} chunk(s), ${uploaded.size} uploaded, ${publishedNow.size} sent, published=${s.published}, error=${s.lastError}")
         }
     }
 
-    private suspend fun ready(): Pair<ChunkUploader?, JobSink?> = try {
-        setup?.await() ?: (null to null)
+    private suspend fun uploader(): ChunkUploader? = try {
+        uploaderSetup?.await()
     } catch (e: Exception) {
-        null to null
+        null
+    }
+
+    private suspend fun openSink(): JobSink? = try {
+        sinkFactory().also { if (it == null) sinkError = "queue not configured" }
+    } catch (e: Exception) {
+        sinkError = RecorderLog.describe(e)
+        RecorderLog.e("[$sessionId] queue setup failed", e)
+        null
+    }
+
+    /**
+     * The queue: the one opened at start, or a new attempt (a few, spaced by [queueRetryDelayMs]) when that
+     * failed. Null when the queue is off or still unreachable; [sinkError] says why.
+     */
+    private suspend fun queue(): JobSink? {
+        if (!config.queueEnabled) return null
+        val first = runCatching { sinkSetup?.await() }.getOrNull()
+        return sinkLock.withLock {
+            openedSink?.let { return@withLock it }
+            first?.let { openedSink = it; return@withLock it }
+            repeat(QUEUE_ATTEMPTS) { attempt ->
+                delay(queueRetryDelayMs * (attempt + 1))
+                RecorderLog.w("[$sessionId] queue not ready (${sinkError}), attempt ${attempt + 1} of $QUEUE_ATTEMPTS")
+                openSink()?.let { openedSink = it; return@withLock it }
+            }
+            null
+        }
+    }
+
+    private fun markQueued(uris: Collection<String>) {
+        val indexes = uris.mapNotNull { chunkOfUri[it] }.toSet()
+        _snapshot.update { s -> s.copy(chunks = s.chunks.map { c -> if (c.index in indexes) c.copy(status = ChunkStatus.QUEUED) else c }) }
     }
 
     private fun chunk(index: Int, f: (ChunkInfo) -> ChunkInfo) =
         _snapshot.update { s -> s.copy(chunks = s.chunks.map { if (it.index == index) f(it) else it }) }
 
-    private fun fail(message: String) = _snapshot.update { it.copy(lastError = message) }
+    private fun fail(message: String) {
+        RecorderLog.w("[$sessionId] $message")
+        _snapshot.update { it.copy(lastError = message) }
+    }
+
+    private companion object {
+        const val QUEUE_ATTEMPTS = 3
+    }
 }

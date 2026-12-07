@@ -167,19 +167,7 @@ class MicCapture(
         const val DIAGNOSTICS = 20
 
         /** Scale by [db] with a soft knee above ~-3 dBFS, so loud syllables bend instead of hard-clipping. */
-        fun applyGain(buf: ShortArray, db: Float): ShortArray {
-            if (db <= 0.01f) return buf
-            val g = Math.pow(10.0, db / 20.0)
-            val knee = 0.7 * 32767
-            val room = 32767 - knee
-            for (i in buf.indices) {
-                val x = buf[i] * g
-                val a = kotlin.math.abs(x)
-                val y = if (a <= knee) a else knee + room * kotlin.math.tanh((a - knee) / room)
-                buf[i] = (if (x < 0) -y else y).toInt().toShort()
-            }
-            return buf
-        }
+        fun applyGain(buf: ShortArray, db: Float): ShortArray = com.pawnai.assistant.recorder.SoftGain.apply(buf, db)
 
         const val RATE = 16000
         const val FRAME = 640

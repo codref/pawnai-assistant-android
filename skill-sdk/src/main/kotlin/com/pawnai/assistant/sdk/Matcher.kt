@@ -16,10 +16,10 @@ data class Match(
 
 /**
  * Deterministic fast path. Raw patterns ([IntentSpec.raw], on the utterance as heard) are tried
- * first; then exact template matches win; the most specific template (most literal text) wins ties. Slot-free templates also match fuzzily (STT typos: "che ore sonno").
+ * first, then each skill's [Skill.fastMatch] in registration order; then exact template matches win; the most specific template (most literal text) wins ties. Slot-free templates also match fuzzily (STT typos: "che ore sonno").
  * Utterances are only matched against templates of their own [Lang.canonical] language.
  */
-class IntentMatcher(skills: List<Skill>, private val fuzzyThreshold: Double = 0.85) {
+class IntentMatcher(private val skills: List<Skill>, private val fuzzyThreshold: Double = 0.85) {
 
     private class Entry(val skillId: String, val intent: IntentSpec, val template: Template)
 
@@ -56,11 +56,22 @@ class IntentMatcher(skills: List<Skill>, private val fuzzyThreshold: Double = 0.
         return null
     }
 
+    private fun matchCode(text: String, lang: Lang, only: Set<String>?): Match? {
+        for (skill in skills) {
+            val hit = skill.fastMatch(text, lang) ?: continue
+            if (only != null && hit.intentId !in only) continue
+            val intent = skill.intents.firstOrNull { it.id == hit.intentId } ?: continue
+            return Match(skill.manifest.id, intent, hit.slots, fuzzy = false, template = "code:${skill.manifest.id}")
+        }
+        return null
+    }
+
     /** [only] restricts matching to these intent ids (used while a skill holds the floor). */
     fun match(utterance: String, lang: Lang, only: Set<String>? = null): Match? {
         matchRaw(utterance, lang, only)?.let { return it }
         val text = Text.stripFillers(Text.normalize(utterance), lang)
         if (text.isEmpty()) return null
+        matchCode(text, lang, only)?.let { return it }
         val entries = byLang.getValue(lang.canonical).filter { only == null || it.intent.id in only }
         val input = "$text "
 

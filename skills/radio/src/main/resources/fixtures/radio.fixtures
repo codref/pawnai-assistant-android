@@ -1,0 +1,14 @@
+it | metti radio deejay              | radio.play | station=radio deejay
+it | accendi la radio                | radio.play
+it | metti la musica                 | radio.play
+it | sintonizzati su virgin radio    | radio.play | station=virgin radio
+it | radio capital                   | radio.play | station=radio capital
+en | play radio paradise             | radio.play | station=radio paradise
+en | turn on the radio               | radio.play
+it | spegni la radio                 | radio.stop
+it | basta musica                    | radio.stop
+en | turn off the radio              | radio.stop
+it | che canzone è questa            | radio.info
+en | what song is this               | radio.info
+# No station hint and no preset: not ours.
+it | metti un timer di 5 minuti      | timer.set

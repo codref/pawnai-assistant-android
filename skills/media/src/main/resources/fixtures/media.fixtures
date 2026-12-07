@@ -1,0 +1,21 @@
+# Library playback. The shared Linux set is contracts/utterances/media.fixtures.
+it | metti la mia musica                   | media.play  | what=music
+it | fammi ascoltare l'ultimo articolo     | media.play  | what=latest, kind=article
+it | metti l'ultimo podcast                | media.play  | what=latest, kind=audio
+it | riproduci la playlist relax           | media.play  | what=collection, name=relax
+it | leggimi l'articolo sul nucleare       | media.play  | what=query, name=nucleare
+en | play the article about quantum computing | media.play | what=query, name=quantum computing
+en | play the listening queue              | media.play  | what=listen
+it | metti in pausa                        | media.pause
+it | riprendi                              | media.resume
+it | salta                                 | media.next
+it | torna indietro                        | media.prev
+it | vai avanti di trenta secondi          | media.seek  | seconds=30
+it | indietro di un minuto                 | media.seek  | seconds=-60
+en | skip forward 30 seconds               | media.seek  | seconds=30
+it | ferma la riproduzione                 | media.stop
+it | cosa sto ascoltando                   | media.now
+en | what's playing                        | media.now
+# Not ours: plain music is the radio's, and other verbs' objects stay with their skills.
+it | metti un timer di 5 minuti            | timer.set
+it | leggimelo tutto                       | pawn.read

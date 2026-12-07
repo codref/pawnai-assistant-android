@@ -30,6 +30,10 @@ object Fixtures {
         Fixture(idx + 1, Lang.of(cols[0]), cols[1], cols[2].takeIf { it != "-" }, slots)
     }
 
+    /** A classpath resource as text (contracts, recorded replies). */
+    fun text(path: String): String = (Fixtures::class.java.classLoader.getResourceAsStream(path)
+        ?: error("Resource '$path' not found")).bufferedReader().use { it.readText() }
+
     fun resource(path: String): List<Fixture> {
         val stream = Fixtures::class.java.classLoader.getResourceAsStream(path)
             ?: error("Fixture resource '$path' not found")

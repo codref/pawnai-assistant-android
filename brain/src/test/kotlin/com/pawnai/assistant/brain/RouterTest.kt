@@ -49,8 +49,9 @@ class RouterTest {
         CoreSkill(), ClockSkill(), TimerSkill(), com.pawnai.assistant.skills.handsfree.HandsFreeSkill(),
         com.pawnai.assistant.skills.phone.PhoneSkill(), com.pawnai.assistant.skills.pawn.PawnSkill(),
         com.pawnai.assistant.skills.pawn.NoteSkill(), com.pawnai.assistant.skills.language.LanguageSkill(),
+        com.pawnai.assistant.skills.media.MediaSkill(), com.pawnai.assistant.skills.radio.RadioSkill(),
     )
-    private val fixtureFiles = listOf("core", "clock", "timer", "handsfree", "phone", "pawn", "note", "language")
+    private val fixtureFiles = listOf("core", "clock", "timer", "handsfree", "phone", "pawn", "note", "language", "media", "radio")
 
     @Test fun allFixturesTogetherHaveNoCrossSkillConflicts() =
         Fixtures.assertFastPath(allSkills(), fixtureFiles.flatMap { Fixtures.resource("fixtures/$it.fixtures") })
@@ -58,6 +59,24 @@ class RouterTest {
     /** pawnai contracts/utterances/shared.fixtures: the Linux assistant must route these the same way. */
     @Test fun sharedUtterancesMatchTheLinuxAssistant() =
         Fixtures.assertFastPath(allSkills(), Fixtures.resource("contracts/utterances/shared.fixtures"))
+
+    /** pawnai contracts/utterances/media.fixtures: library playback and radio, as Linux routes them. */
+    @Test fun mediaUtterancesMatchTheLinuxAssistant() =
+        Fixtures.assertFastPath(allSkills(), Fixtures.resource("contracts/utterances/media.fixtures"))
+
+    @Test fun aBareStopReachesPlaybackWhenTheLastSkillHasNothingToStop() = runTest {
+        val player = com.pawnai.assistant.testkit.FakePlayback()
+        val radio = com.pawnai.assistant.skills.radio.RadioSkill(playback = player)
+        val r = Router(SkillRegistry(listOf(CoreSkill(), ClockSkill(), radio)))
+        player.playRadio("s1", "Radio Deejay", listOf("https://x"))
+        r.handle("che ore sono", ctx)
+        val t = r.handle("basta", ctx)
+        assertThat(t.skillId).isEqualTo("radio")
+        assertThat((t.result.speech as Speech.Text).text).isEqualTo("Radio spenta.")
+        assertThat(player.state.value.playing).isFalse()
+        // Nothing playing: plain "Ok.".
+        assertThat(r.handle("basta", ctx).skillId).isEqualTo("core")
+    }
 
     @Test fun fastPathRoutes() = runTest {
         val r = Router(SkillRegistry(skills))

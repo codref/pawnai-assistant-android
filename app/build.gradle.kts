@@ -57,6 +57,8 @@ dependencies {
     implementation(project(":skills:phone"))
     implementation(project(":skills:pawn"))
     implementation(project(":skills:language"))
+    implementation(project(":skills:media"))
+    implementation(project(":skills:radio"))
     implementation(project(":phone-bridge"))
 
     implementation(libs.coroutines.android)
@@ -66,6 +68,9 @@ dependencies {
     implementation(files("libs/sherpa-onnx-static-link-onnxruntime-1.13.8.aar"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.work.runtime)
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.exoplayer.hls)
+    implementation(libs.media3.session)
     implementation(libs.unifiedpush.connector)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime)

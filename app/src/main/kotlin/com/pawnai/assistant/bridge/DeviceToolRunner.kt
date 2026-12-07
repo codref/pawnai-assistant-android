@@ -19,6 +19,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.coroutines.launch
 
 /**
  * Runs the live tools on this phone. Reads answer at once; `sms_send` only runs after the user
@@ -88,6 +89,8 @@ class DeviceToolRunner(private val context: Context, private val settings: Bridg
             buildJsonObject { put("seconds", seconds); put("id", t.id); put("label", t.label) }
         }
         LiveTools.ACCESS_APPROVE -> null // confirmed above; the server records the grant
+        LiveTools.MEDIA_PLAY -> mediaPlay(command)
+        LiveTools.MEDIA_CONTROL -> mediaControl(command)
         LiveTools.SMS_SEND -> {
             val to = command.arg("to")?.takeIf { it.isNotBlank() } ?: error("missing recipient")
             val body = command.arg("body")?.takeIf { it.isNotBlank() } ?: error("missing text")
@@ -95,6 +98,38 @@ class DeviceToolRunner(private val context: Context, private val settings: Bridg
             buildJsonObject { put("to", to); put("parts", body.length / 153 + 1) }
         }
         else -> error("unknown tool ${command.tool}")
+    }
+
+    /** Library items pushed by pawn-server (pawnai docs/LIBRARY.md): play now, then say what it is. */
+    private suspend fun mediaPlay(command: DeviceCommand): JsonObject {
+        val app = context.applicationContext as PawnApp
+        val queue = com.pawnai.assistant.skills.media.MediaWire.queue(command.args["queue"], app.bridgeClient::mediaUrl)
+        if (queue.isEmpty()) error("empty queue")
+        val mode = command.arg("mode")?.takeIf { it == "append" } ?: "replace"
+        app.playback.playQueue(queue, append = mode == "append")
+        command.arg("say")?.trim()?.takeIf { it.isNotEmpty() }?.let { say ->
+            app.scope.launch { runCatching { app.playback.duckedWhile { speak(say) } } }
+        }
+        return buildJsonObject { put("queued", queue.size); put("mode", mode) }
+    }
+
+    private suspend fun mediaControl(command: DeviceCommand): JsonObject {
+        val player = (context.applicationContext as PawnApp).playback
+        val op = command.arg("op").orEmpty()
+        if (!player.state.value.playing && op != "stop") error("nothing is playing")
+        when (op) {
+            "pause" -> player.pause()
+            "resume" -> player.resume()
+            "next" -> player.next()
+            "prev" -> player.prev()
+            "seek" -> {
+                val (value, relative) = com.pawnai.assistant.skills.media.MediaWire.seek(command.arg("seconds").orEmpty()) ?: error("bad seconds")
+                if (relative) player.seekBy(value.toInt()) else player.seekTo(value)
+            }
+            "stop" -> player.stop()
+            else -> error("unknown op $op")
+        }
+        return buildJsonObject { put("op", op) }
     }
 
     /** Through the user's voice chain, on the assistant audio path; returns once it was heard. */

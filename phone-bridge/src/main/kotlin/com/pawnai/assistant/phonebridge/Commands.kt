@@ -76,7 +76,11 @@ object LiveTools {
     const val TIMER_SET = "timer_set"
     /** Approve full voice access for another assistant (the laptop): an action, biometric first. */
     const val ACCESS_APPROVE = "access_approve"
-    val all = listOf(LOCATION_NOW, STATUS_NOW, NOTIFY, SMS_SEND, SPEAK, TIMER_SET, ACCESS_APPROVE)
+    /** Play library items: args `queue` (tracks), `mode` replace | append, `say?` (pawnai docs/LIBRARY.md). */
+    const val MEDIA_PLAY = "media_play"
+    /** Control library playback: args `op` pause | resume | next | prev | seek | stop, `seconds` ("+30") for seek. */
+    const val MEDIA_CONTROL = "media_control"
+    val all = listOf(LOCATION_NOW, STATUS_NOW, NOTIFY, SMS_SEND, SPEAK, TIMER_SET, ACCESS_APPROVE, MEDIA_PLAY, MEDIA_CONTROL)
     /** Tools that always need an explicit confirmation on the phone, whatever the server says. */
     val actions = setOf(SMS_SEND, ACCESS_APPROVE)
 }

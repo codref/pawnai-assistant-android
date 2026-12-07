@@ -1,0 +1,9 @@
+{"head": {"title": "Search Results: bbc radio 2", "status": "200"},
+ "body": [
+  {"element": "outline", "type": "audio", "text": "BBC World Service West Africa", "URL": "http://opml.radiotime.com/Tune.ashx?id=s24948", "bitrate": "48", "reliability": "96", "guide_id": "s24948", "subtext": "News", "item": "station", "image": "http://cdn-radiotime-logos.tunein.com/s24948q.png", "formats": "mp3"},
+  {"element": "outline", "text": "Stations", "key": "stations", "children": [
+    {"element": "outline", "type": "audio", "text": "BBC Radio 1", "guide_id": "s24939", "item": "station", "bitrate": "128", "formats": "aac", "current_track": "Dua Lipa - Houdini"},
+    {"element": "outline", "type": "audio", "text": "BBC Radio 2", "guide_id": "s24940", "item": "station", "bitrate": "128", "formats": "aac", "image": "http://cdn-radiotime-logos.tunein.com/s24940q.png"}
+  ]},
+  {"element": "outline", "type": "link", "text": "BBC shows", "guide_id": "c100", "item": "show"}
+ ]}

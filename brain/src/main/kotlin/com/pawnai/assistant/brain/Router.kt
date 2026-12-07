@@ -230,6 +230,12 @@ class Router(
             floorHolder = null
             val stopped = target?.cancel(ctx)
             if (stopped != null) return Turn(route, target.manifest.id, call, stopped.copy(floor = Floor.Release))
+            // Nothing there to stop: something still running (playback) gets the "stop".
+            for (other in registry.skills) {
+                if (other === target || !other.active()) continue
+                val r = other.cancel(ctx) ?: continue
+                return Turn(route, other.manifest.id, call, r.copy(floor = Floor.Release))
+            }
         }
         val skill = registry.skill(call.skillId) ?: error("Unknown skill ${call.skillId}")
         return apply(route, skill, call, skill.handle(call, ctx))

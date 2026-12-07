@@ -72,6 +72,8 @@ private fun toolTitle(tool: String) = when (tool) {
     LiveTools.SMS_SEND -> "Send an SMS"
     LiveTools.SPEAK -> "Speak a message"
     LiveTools.TIMER_SET -> "Start a timer"
+    LiveTools.MEDIA_PLAY -> "Play from your library"
+    LiveTools.MEDIA_CONTROL -> "Control library playback"
     LiveTools.ACCESS_APPROVE -> "Approve other assistants"
     else -> tool
 }
@@ -83,6 +85,8 @@ private fun toolDescribe(tool: String) = when (tool) {
     LiveTools.SMS_SEND -> "Every message is shown here first and needs your fingerprint or screen lock."
     LiveTools.SPEAK -> "Pawn can say a reminder aloud on this phone when you are near it."
     LiveTools.TIMER_SET -> "Pawn can start a countdown timer on this phone."
+    LiveTools.MEDIA_PLAY -> "Pawn can play narrated articles and music from your library on this phone."
+    LiveTools.MEDIA_CONTROL -> "Pawn can pause, skip, seek or stop what this phone is playing."
     LiveTools.ACCESS_APPROVE -> "\"Sblocca col telefono\" on the laptop asks here; you confirm with your fingerprint or screen lock."
     else -> ""
 }

@@ -1,0 +1,7 @@
+{"head": {"status": "200"},
+ "body": [
+  {"element": "audio", "url": "http://cdn.example.com/notcompatible.enUS.mp3", "media_type": "mp3"},
+  {"element": "audio", "url": "http://stream.example.com/bbc2.aac", "media_type": "aac"},
+  {"element": "audio", "url": "https://stream.example.com/bbc2.m3u8", "media_type": "hls"},
+  {"element": "audio", "url": "http://stream.example.com/bbc2.aac", "media_type": "aac"}
+ ]}

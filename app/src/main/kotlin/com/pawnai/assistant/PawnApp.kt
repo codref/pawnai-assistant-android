@@ -19,6 +19,8 @@ class PawnApp : Application() {
     val sessionPrefs by lazy { com.pawnai.assistant.audio.SessionPrefs(this) }
     val audioRoutes by lazy { com.pawnai.assistant.audio.AudioRoutes(this) }
     val session by lazy { AssistantSession(this, brain, scope) }
+    val playbackSettings by lazy { com.pawnai.assistant.playback.PlaybackSettings(this) }
+    val playback by lazy { com.pawnai.assistant.playback.PlaybackHub(this) }
 
     // Phone bridge (push half): opt-in context for pawn-server. Its own ServerSettings instance so a
     // background upload does not have to build the whole brain.

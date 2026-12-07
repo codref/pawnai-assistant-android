@@ -117,6 +117,29 @@ class PhoneBridgeClient(
     fun downloadWakeModel(deviceId: String, deviceToken: String, version: String): ByteArray =
         raw("GET", "/v1/assistants/wake/models/" + URLEncoder.encode(version, "UTF-8") + "?device_id=" + URLEncoder.encode(deviceId, "UTF-8"), deviceToken)
 
+    /**
+     * What to play for [target] (`{shelf|latest|collection|query, kind?}`, pawnai docs/LIBRARY.md):
+     * `{say, queue, pending, items, what}`. Queue URLs are server-relative: see [mediaUrl].
+     */
+    fun mediaResolve(deviceId: String, deviceToken: String, target: JsonObject, lang: String, narrate: Boolean = true): JsonObject =
+        call("POST", devicePath(deviceId) + "/media/resolve", deviceToken, buildJsonObject {
+            put("target", target); put("lang", lang); put("narrate", narrate)
+        })
+
+    /** Where the user is in a library item; [state] is playing | paused | stopped | finished. */
+    fun mediaProgress(deviceId: String, deviceToken: String, itemId: String, positionS: Double, state: String, seconds: Double? = null, title: String = "") {
+        call("POST", devicePath(deviceId) + "/media/progress", deviceToken, buildJsonObject {
+            put("item_id", itemId)
+            put("position_s", positionS.coerceAtLeast(0.0))
+            put("state", state)
+            if (seconds != null && seconds > 0) put("seconds", seconds)
+            if (title.isNotEmpty()) put("title", title.take(300))
+        })
+    }
+
+    /** Server-relative `/v1/media/…` links → absolute on this server (signed: no auth header needed). */
+    fun mediaUrl(url: String): String = if (url.startsWith("/")) baseUrl().trimEnd('/') + url else url
+
     /** Forget this phone: the server drops the device and every event it sent. */
     fun delete(deviceId: String, deviceToken: String) {
         call("DELETE", devicePath(deviceId), deviceToken, null)

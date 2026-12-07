@@ -201,7 +201,23 @@ interface Skill {
 
     /** Generic "stop" while this skill is active. Null = nothing to stop. */
     suspend fun cancel(ctx: SkillContext): SkillResult? = null
+
+    /**
+     * Something of this skill keeps running after its turn (playback). A generic "stop" that the floor
+     * holder or the last skill did not claim goes to an active skill's [cancel].
+     */
+    fun active(): Boolean = false
+
+    /**
+     * Code-level fast path, for matching rules that templates cannot express (a verb plus a target
+     * decided by code, or names from settings). [text] is normalised like template input. Tried after
+     * raw patterns and before templates; slot values are final (not parsed again).
+     */
+    fun fastMatch(text: String, lang: Lang): FastMatch? = null
 }
+
+/** A [Skill.fastMatch] hit: one of the skill's intent ids and its slot values. */
+data class FastMatch(val intentId: String, val slots: Map<String, Any> = emptyMap())
 
 /** Ids the router treats specially. */
 object BuiltinIntents {

@@ -12,4 +12,6 @@ dependencies {
     testImplementation(project(":skills:phone"))
     testImplementation(project(":skills:pawn"))
     testImplementation(project(":skills:language"))
+    testImplementation(project(":skills:media"))
+    testImplementation(project(":skills:radio"))
 }

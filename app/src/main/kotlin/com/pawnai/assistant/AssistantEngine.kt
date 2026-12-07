@@ -52,6 +52,12 @@ class AssistantBrain(context: Context) {
         com.pawnai.assistant.sdk.PhoneBridgeControl::class to com.pawnai.assistant.bridge.AndroidPhoneBridgeControl(app),
         com.pawnai.assistant.skills.pawn.PawnAccess::class to app.access,
         com.pawnai.assistant.sdk.LanguageControl::class to app.language,
+        com.pawnai.assistant.sdk.PlaybackControl::class to app.playback,
+        com.pawnai.assistant.sdk.MediaLibrary::class to com.pawnai.assistant.playback.AndroidMediaLibrary(app),
+        // "metti l'articolo sulle zebre" with nothing in the library: pawn-server's conversation searches.
+        com.pawnai.assistant.sdk.ConversationHandOff::class to com.pawnai.assistant.sdk.ConversationHandOff { utterance, ctx ->
+            if (BackendId.PAWN in brainSettings.current.chain && pawn.unavailable(ctx) == null) pawn.tryConverse(utterance, ctx) else null
+        },
     )
     val pawn = com.pawnai.assistant.skills.pawn.PawnSkill().apply {
         relockOnReset = { app.access.lock() } // the end of the conversation closes full access
@@ -64,6 +70,9 @@ class AssistantBrain(context: Context) {
             pawn,
             com.pawnai.assistant.skills.pawn.NoteSkill(),
             com.pawnai.assistant.skills.language.LanguageSkill(),
+            // Library before radio: "my music" / "collection …" are the library's, stations the radio's.
+            com.pawnai.assistant.skills.media.MediaSkill(app.playback),
+            com.pawnai.assistant.skills.radio.RadioSkill(app.playbackSettings, playback = app.playback),
         ),
     )
     val llm: GemmaToolSelector? = GemmaToolSelector.modelFile(app).takeIf { it.exists() }

@@ -51,8 +51,8 @@ phases) is in [docs/PLAN.md](docs/PLAN.md).
   mid-conversation), then mark it done.
 - In-app model download and the full presence animation.
 - **Upstream port** (`docs/PLAN.md` section 8): `pawn.read` and language switching, remote models
-  (edge intent, ASR, phrasing), an audio route picker, library playback and radio, session and
-  ambient recording.
+  (edge intent, ASR, phrasing), an audio route picker, and library playback and radio are in (device
+  checks pending). Next: session and ambient recording.
 
 ## Modules
 
@@ -61,10 +61,10 @@ phases) is in [docs/PLAN.md](docs/PLAN.md).
 | `skill-sdk` | JVM | Skill API, intent/slot DSL, template matcher, number/duration parsing (IT/EN), tool-schema generation |
 | `skill-testkit` | JVM | `FakeSkillContext`, utterance fixtures runner |
 | `brain` | JVM | `Router`: conversation floor → fast path → reply chain (pawn-server / Gemma, user-ordered). Utterances that carry a skill's `cues` ("timer", "sveglia") ask Gemma for a local tool before pawn gets them |
-| `skills/*` | JVM | One module per skill (`core`, `clock`, `timer`, `handsfree`, `pawn`, `phone`, `language`) |
+| `skills/*` | JVM | One module per skill (`core`, `clock`, `timer`, `handsfree`, `pawn`, `phone`, `language`, `media`, `radio`) |
 | `edge` | JVM | pawn-server edge models: `EdgeClient` (intent, phrase, ASR, warm), `RemoteGate` per-role breaker, `RemoteToolSelector`, `Phraser` with the fact guard |
 | `phone-bridge` | JVM | pawn-server `/v1/devices/*` client, event and command DTOs, `CommandRunner`, presence, wake clips/models |
-| `app` | Android | Compose app, platform services (TTS, timers), phone-bridge collectors |
+| `app` | Android | Compose app, platform services (TTS, timers, the Media3 player), phone-bridge collectors |
 
 Skills are plain Kotlin with no Android dependency. Platform access goes through
 `SkillContext.services`, so every skill is unit-tested on the JVM.
@@ -123,6 +123,28 @@ Code layout:
 - `phone-bridge/`: the HTTP client and the command rules, unit-tested on the JVM.
 - `app/.../bridge/`: collectors, outbox (SQLite), WorkManager upload and command workers, the push service.
 - `app/src/sideload/`: content-provider collectors and `SEND_SMS`.
+
+## Library playback and radio
+
+One Media3 player (`app/.../playback/PlaybackHub.kt`) plays either the Pawn library or a radio
+station, never both. It shows a notification and lock-screen controls, and a now-playing card on
+the Console. It ducks to a sixth of its volume while Pawn listens, thinks or speaks. Set the
+volume, radio presets, default station and preferred country in Settings → **Playback**.
+
+- **Library** (`media.*`, needs the phone registered on the Phone bridge page):
+  - Ask for it by voice: "metti la mia musica", "fammi ascoltare l'ultimo articolo", "riproduci la
+    collezione jazz", "metti l'articolo sul nucleare".
+  - Control it: "pausa", "riprendi", "salta", "indietro di trenta secondi", "cosa sto ascoltando",
+    "ferma la riproduzione".
+  - When nothing in the library matches, the request goes to the pawn-server conversation.
+  - Progress goes to the server every 15 s and on pause, skip, stop and finish.
+  - With the **Play from your library** and **Control library playback** live tools on,
+    pawn-server can push `media_play` / `media_control`.
+- **Radio** (`radio.*`, TuneIn):
+  - "metti radio deejay" or "accendi la radio" (plays the last station, else the default).
+  - "che canzone è", "spegni la radio".
+  - A station name needs a hint ("radio", "fm") or a preset.
+- A bare "stop" / "basta" stops playback when nothing else claims it.
 
 ## Working with the laptop assistant
 

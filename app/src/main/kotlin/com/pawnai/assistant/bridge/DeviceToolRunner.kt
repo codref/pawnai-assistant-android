@@ -116,6 +116,15 @@ class DeviceToolRunner(private val context: Context, private val settings: Bridg
     private suspend fun mediaControl(command: DeviceCommand): JsonObject {
         val player = (context.applicationContext as PawnApp).playback
         val op = command.arg("op").orEmpty()
+        if (op == "resume" && !player.state.value.playing) {
+            // Nothing loaded here (app restarted, player stopped elsewhere): resume where the server
+            // says the user was, as the local "riprendi" does.
+            val app = context.applicationContext as PawnApp
+            val got = com.pawnai.assistant.playback.AndroidMediaLibrary(app).resolve(emptyMap(), guessLang(""))
+            if (got.queue.isEmpty()) error("nothing to resume")
+            player.playQueue(got.queue)
+            return buildJsonObject { put("op", op); put("queued", got.queue.size) }
+        }
         if (!player.state.value.playing && op != "stop") error("nothing is playing")
         when (op) {
             "pause" -> player.pause()

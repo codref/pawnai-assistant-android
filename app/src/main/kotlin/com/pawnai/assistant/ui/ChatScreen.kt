@@ -53,10 +53,7 @@ fun ChatScreen(
     onBack: () -> Unit,
     speak: Boolean,
     onSpeak: (Boolean) -> Unit,
-    languages: List<Lang>,
     lang: Lang,
-    locked: Boolean,
-    onLang: (Lang?) -> Unit,
     timers: com.pawnai.assistant.sdk.TimerService? = null,
     onTimerClick: ((String) -> Unit)? = null,
     onSubmit: suspend (String, Lang) -> Unit,
@@ -70,7 +67,22 @@ fun ChatScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     val items = turns.size + if (pending != null) 1 else 0
 
-    LaunchedEffect(items) { if (items > 0) listState.animateScrollToItem(items - 1) }
+    // Bottom-anchored (reverseLayout): index 0 is the newest card, so the list opens at the end, stays put
+    // when the keyboard resizes it, and never jumps back to the top when the page is rebuilt.
+    // Keyed on the turn count too: the reply replaces the "thinking…" card without changing the item count.
+    var seen by remember { mutableStateOf(turns.size) }
+    LaunchedEffect(turns.size, pending != null) {
+        val grew = turns.size > seen || pending != null
+        seen = turns.size
+        // Follow a new card only if the reader is already at the bottom (or just sent something).
+        if (!grew || (listState.firstVisibleItemIndex > 1 && pending == null)) return@LaunchedEffect
+        listState.scrollToItem(0)
+        // A card taller than the screen is shown from its start, not its end.
+        val info = listState.layoutInfo
+        val newest = info.visibleItemsInfo.firstOrNull { it.index == 0 } ?: return@LaunchedEffect
+        val viewport = info.viewportEndOffset - info.viewportStartOffset
+        if (newest.size > viewport) listState.scrollToItem(0, newest.size - viewport)
+    }
     LaunchedEffect(active) {
         if (active) { runCatching { focus.requestFocus() }; keyboard?.show() }
         else { keyboard?.hide(); focusManager.clearFocus() }
@@ -106,14 +118,17 @@ fun ChatScreen(
                 )
             }
         } else {
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(turns) { TurnCard(it, timers, onTimerClick) }
+            LazyColumn(
+                Modifier.weight(1f).fillMaxWidth(),
+                state = listState,
+                reverseLayout = true,
+                verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.Bottom),
+            ) {
                 pending?.let { p -> item { PendingCard(p) } }
+                items(turns.asReversed()) { TurnCard(it, timers, onTimerClick) }
             }
         }
         Spacer(Modifier.height(8.dp))
-        LanguageChips(languages, lang, locked, onLang)
-        Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.Bottom) {
             OutlinedTextField(
                 value = input,

@@ -9,6 +9,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -42,6 +43,15 @@ data class EdgeModel(val id: String, val provider: String?)
 /** `GET /v1/pawn/models`: [default] for conversations, [background] for chores (ambient checks). */
 data class EdgeModels(val default: String?, val background: String?, val models: List<EdgeModel>)
 /** `POST /v1/pawn/edge/intent`: [content] is the model's JSON object, as text. */
+/**
+ * One `model` choice for `/v1/pawn/edge/asr`, from `GET /v1/pawn/edge/asr/models`. [label] is the
+ * engine's real id (e.g. `nvidia/parakeet-tdt-0.6b-v3`); [serverEngine] marks the server-wide
+ * transcription engine rather than a small edge Whisper.
+ */
+data class EdgeAsrModel(val id: String, val label: String, val detectsLanguage: Boolean, val serverEngine: Boolean)
+
+data class EdgeAsrModels(val default: String?, val models: List<EdgeAsrModel>)
+
 data class EdgeIntent(val content: String, val model: String?, val ms: Double?)
 data class EdgeAsr(val text: String, val ms: Double?, val model: String?, val language: String?, val languageProb: Double?)
 data class ChatMessage(val role: String, val content: String)
@@ -71,6 +81,26 @@ class EdgeClient(
             (e as? JsonObject)?.str("id")?.let { EdgeModel(it, e.str("provider")) }
         }.orEmpty()
         return EdgeModels(o.str("default"), o.str("background"), list)
+    }
+
+    /**
+     * What `/v1/pawn/edge/asr` accepts as `model`. An older server answers 404, which throws an
+     * [EdgeException] with `unreachable = true`: callers fall back to their own list.
+     */
+    fun asrModels(): EdgeAsrModels {
+        val path = "/v1/pawn/edge/asr/models"
+        val o = json("GET", path, null, timeouts.jsonMs)
+        val list = (o["models"] as? JsonArray)?.mapNotNull { e ->
+            val m = e as? JsonObject ?: return@mapNotNull null
+            val id = m.str("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            EdgeAsrModel(
+                id = id,
+                label = m.str("label") ?: id,
+                detectsLanguage = m.bool("detects_language") ?: true,
+                serverEngine = m.bool("server_engine") ?: false,
+            )
+        }.orEmpty()
+        return EdgeAsrModels(o.str("default"), list)
     }
 
     /** Ask the server to load [parts] ("llm", "tts", "asr") now; returns the parts it accepted. */
@@ -258,6 +288,8 @@ class EdgeClient(
             runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: throw EdgeException("bad JSON from $path")
 
         internal fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
+
+        private fun JsonObject.bool(key: String): Boolean? = (this[key] as? JsonPrimitive)?.booleanOrNull
         internal fun JsonObject.num(key: String): Double? = (this[key] as? JsonPrimitive)?.doubleOrNull
     }
 }

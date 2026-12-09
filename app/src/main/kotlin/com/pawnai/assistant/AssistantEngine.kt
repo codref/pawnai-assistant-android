@@ -18,6 +18,7 @@ import com.pawnai.assistant.sdk.TimerService
 import com.pawnai.assistant.skills.clock.ClockSkill
 import com.pawnai.assistant.skills.core.CoreSkill
 import com.pawnai.assistant.skills.timer.TimerSkill
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -55,6 +56,7 @@ class AssistantBrain(context: Context) {
         com.pawnai.assistant.sdk.PlaybackControl::class to app.playback,
         com.pawnai.assistant.sdk.RecorderControl::class to app.recorder,
         com.pawnai.assistant.sdk.AmbientControl::class to app.ambient,
+        com.pawnai.assistant.sdk.SensorControl::class to app.sensors,
         com.pawnai.assistant.sdk.MediaLibrary::class to com.pawnai.assistant.playback.AndroidMediaLibrary(app),
         // "metti l'articolo sulle zebre" with nothing in the library: pawn-server's conversation searches.
         com.pawnai.assistant.sdk.ConversationHandOff::class to com.pawnai.assistant.sdk.ConversationHandOff { utterance, ctx ->
@@ -76,6 +78,7 @@ class AssistantBrain(context: Context) {
             com.pawnai.assistant.skills.media.MediaSkill(app.playback),
             com.pawnai.assistant.skills.radio.RadioSkill(app.playbackSettings, playback = app.playback),
             com.pawnai.assistant.skills.recording.RecordingSkill(app.recorder, app.ambient),
+            com.pawnai.assistant.skills.places.PlacesSkill(app.sensors),
         ),
     )
     val llm: GemmaToolSelector? = GemmaToolSelector.modelFile(app).takeIf { it.exists() }
@@ -151,7 +154,22 @@ class AssistantBrain(context: Context) {
         mutex.withLock {
             router.chain = chain()
             phrased(router.handle(utterance, context(lang, announce)), utterance, lang)
+        }.also(::pullServerCommands)
+
+    /**
+     * Pawn's tools queue commands for this phone (`media_play`, `media_control`, …) without waiting,
+     * and wake it with a UnifiedPush message. The push is not reliable (the distributor gets killed by
+     * battery savers), so after a turn the server answered, fetch whatever it queued ourselves.
+     */
+    private fun pullServerCommands(turn: Turn) {
+        val server = turn.route == Route.FLOOR_CONVERSE || turn.skillId in SERVER_SKILLS
+        if (!server) return
+        app.scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { app.bridge.drainCommands() }
+                .onSuccess { if (it > 0) android.util.Log.i("PawnLink", "after turn: ran $it command(s) the server queued") }
+                .onFailure { android.util.Log.d("PawnLink", "after turn: ${it.message}") }
         }
+    }
 
     /**
      * A local skill's plain reply, reworded by the server's model when phrasing is on (the canonical
@@ -190,3 +208,6 @@ class AssistantBrain(context: Context) {
 }
 
 private const val LANGUAGE_SET = "language.set"
+
+/** Skills whose answers can come from Pawn's agent (which may queue commands for this phone). */
+private val SERVER_SKILLS = setOf("pawn", "media")

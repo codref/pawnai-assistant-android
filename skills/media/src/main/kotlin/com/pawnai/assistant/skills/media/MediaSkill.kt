@@ -41,6 +41,15 @@ class MediaSkill(
             slot("kind", SlotType.Choice(mapOf("article" to emptyList(), "audio" to emptyList())), "article or audio", required = false)
             phrase = false
         },
+        intent("media.queue") {
+            description = "The user wants to add something from their Pawn library to what is playing: at the end of " +
+                "the queue, or right after the current item"
+            slot("what", SlotType.Choice(WHAT.associateWith { emptyList() }), "latest | music | listen | unread | collection | query", required = false)
+            slot("name", SlotType.FreeText(), "Collection name, title or article topic", required = false)
+            slot("kind", SlotType.Choice(mapOf("article" to emptyList(), "audio" to emptyList())), "article or audio", required = false)
+            slot("at", SlotType.Choice(mapOf("end" to emptyList(), "next" to emptyList())), "end of the queue (default) or next", required = false)
+            phrase = false
+        },
         intent("media.pause") { description = "The user wants to pause what is playing"; phrase = false },
         intent("media.resume") { description = "The user wants to resume paused playback"; phrase = false },
         intent("media.next") { description = "The user wants the next track or item"; phrase = false },
@@ -68,6 +77,7 @@ class MediaSkill(
         val nothing = ctx.t("Non c'è niente in riproduzione.", "Nothing is playing.")
         return when (call.intentId) {
             "media.play" -> play(call, ctx, player)
+            "media.queue" -> play(call, ctx, player, queue = if (call.slots["at"]?.toString() == "next") Queue.NEXT else Queue.END)
             "media.pause" -> if (!st.playing) SkillResult.say(nothing) else {
                 player.pause(); SkillResult.say(ctx.t("In pausa.", "Paused."))
             }
@@ -92,21 +102,39 @@ class MediaSkill(
         }
     }
 
-    private suspend fun play(call: Invocation, ctx: SkillContext, player: PlaybackControl): SkillResult {
+    private enum class Queue { NONE, END, NEXT }
+
+    /** `media.play` replaces what plays; `media.queue` adds to it ([queue]), or plays when nothing does. */
+    private suspend fun play(call: Invocation, ctx: SkillContext, player: PlaybackControl, queue: Queue = Queue.NONE): SkillResult {
         val library = ctx.services.get<MediaLibrary>()
         if (library == null || !library.linked()) {
             return SkillResult.say(ctx.t("Questo assistente non è collegato a Pawn.", "This assistant isn't linked to Pawn."))
         }
         val got = try {
-            library.resolve(MediaRules.target(call.slots), ctx.lang)
+            library.resolve(MediaRules.target(call.slots - "at"), ctx.lang)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             return SkillResult.say(ctx.t("Non riesco a raggiungere Pawn.", "I can't reach Pawn."))
         }
         if (got.queue.isNotEmpty()) {
-            player.playQueue(got.queue)
-            return SkillResult.say(got.say)
+            val adding = queue != Queue.NONE && player.state.value.source == PlaybackSource.MEDIA
+            when {
+                !adding -> player.playQueue(got.queue)
+                queue == Queue.NEXT -> player.playNext(got.queue)
+                else -> player.playQueue(got.queue, append = true)
+            }
+            if (!adding) return SkillResult.say(got.say)
+            val n = got.queue.size
+            val first = got.queue.first().title
+            return SkillResult.say(
+                when {
+                    queue == Queue.NEXT && n == 1 -> ctx.t("Dopo questo: $first.", "Up next: $first.")
+                    queue == Queue.NEXT -> ctx.t("Dopo questo, $n elementi da $first.", "Up next: $n items, from $first.")
+                    n == 1 -> ctx.t("In coda: $first.", "Queued: $first.")
+                    else -> ctx.t("Aggiunti $n elementi alla coda.", "Added $n items to the queue.")
+                },
+            )
         }
         if (got.pending) return SkillResult.say(got.say)
         // Nothing matched a direct command: let Pawn's conversation look for it. The floor stays put:
@@ -170,6 +198,15 @@ object MediaRules {
         "^(?:mio\\s+|my\\s+)?(?:articolo|article|narrazione|narration|podcast)\\s+" +
             "(?:su|sul|sulla|sugli|sulle|di|del|della|about|on)\\s+(?<q>.+)$",
     )
+    // "stress fracture della mia libreria", "dalla libreria stress fracture", "X from my library".
+    private const val FROM = "(?:dalla|della|nella|dall|dell|da|di|from|in|on)\\s+(?:la\\s+|the\\s+)?"
+    private const val SHELF = "(?:mia\\s+|my\\s+)?(?:libreria|library|raccolta|collezione|coda di ascolto)"
+    private val TITLE_THEN_LIBRARY_RE = Regex("^(?<q>.+?)\\s+$FROM$SHELF$")
+    private val LIBRARY_THEN_TITLE_RE = Regex("^(?:$FROM)?$SHELF\\s+(?:il\\s+|lo\\s+|la\\s+|l\\s+|the\\s+)?(?<q>.+)$")
+    /** A kind word in front of the title: "il brano X", "l articolo X", "the song X". */
+    private val KIND_WORD_RE = Regex(
+        "^(?:il\\s+|lo\\s+|la\\s+|l\\s+|the\\s+)?(?<k>brano|canzone|pezzo|traccia|podcast|episodio|articolo|narrazione|song|track|episode|article|narration)\\s+(?<q>.+)$",
+    )
     private val AUDIO_WORDS = setOf("brano", "canzone", "track", "song", "podcast", "episodio", "episode")
     // Plain "music" / "la musica" stays the radio's; "my music" is the library.
     private val MUSIC = setOf("mia musica", "musica mia", "mie canzoni", "miei brani", "my music", "my songs", "my tracks")
@@ -203,6 +240,7 @@ object MediaRules {
     val SHARED_WITH_HANDSFREE = setOf("basta ascoltare")
 
     fun match(text: String, lang: Lang): FastMatch? {
+        queue(text)?.let { return it }
         when (text) {
             in PAUSE -> return FastMatch("media.pause")
             in RESUME -> return FastMatch("media.resume")
@@ -225,6 +263,33 @@ object MediaRules {
         return null
     }
 
+    // "metti in coda X", "aggiungi X alla coda", "accoda X", "queue X", "add X to the queue".
+    private val QUEUE_END_RE = listOf(
+        Regex("^(?:metti|mettimi|aggiungi)\\s+in\\s+coda\\s+$ART(?<rest>.+)$"),
+        Regex("^accoda(?:mi)?\\s+$ART(?<rest>.+)$"),
+        Regex("^(?:aggiungi|metti)\\s+$ART(?<rest>.+?)\\s+(?:alla|in)\\s+coda$"),
+        Regex("^(?:queue|queue up|enqueue)\\s+$ART(?<rest>.+)$"),
+        Regex("^add\\s+$ART(?<rest>.+?)\\s+to\\s+(?:the\\s+|my\\s+)?queue$"),
+    )
+    // "metti X subito dopo", "dopo questo metti X", "play X next".
+    private val QUEUE_NEXT_RE = listOf(
+        Regex("^(?:metti|mettimi|riproduci|fammi sentire)\\s+$ART(?<rest>.+?)\\s+(?:subito dopo|dopo questo|dopo questa)$"),
+        Regex("^(?:subito dopo|dopo questo|dopo questa)\\s+(?:metti|mettimi|riproduci)\\s+$ART(?<rest>.+)$"),
+        Regex("^(?:play|put on)\\s+$ART(?<rest>.+?)\\s+next$"),
+    )
+
+    /** `media.queue`: anything named after a queue verb is from the library (a bare title is a search). */
+    private fun queue(text: String): FastMatch? {
+        for ((rules, at) in listOf(QUEUE_NEXT_RE to "next", QUEUE_END_RE to "end")) {
+            for (re in rules) {
+                val rest = re.matchEntire(text)?.groups?.get("rest")?.value?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+                val slots = slotsFor(rest) ?: mapOf("what" to "query", "name" to rest)
+                return FastMatch("media.queue", slots + ("at" to at))
+            }
+        }
+        return null
+    }
+
     /** The words after the play verb → `media.play` slots (null = not ours). */
     fun slotsFor(rest: String): Map<String, Any>? {
         if (rest in MUSIC) return mapOf("what" to "music")
@@ -235,7 +300,14 @@ object MediaRules {
         }
         COLLECTION_RE.matchEntire(rest)?.let { return mapOf("what" to "collection", "name" to it.groups["name"]!!.value.trim()) }
         QUERY_RE.matchEntire(rest)?.let { return mapOf("what" to "query", "name" to it.groups["q"]!!.value.trim(), "kind" to "article") }
-        return null
+        // A title said with "the library": always ours, so the player (not the conversation) answers.
+        val title = (TITLE_THEN_LIBRARY_RE.matchEntire(rest) ?: LIBRARY_THEN_TITLE_RE.matchEntire(rest))
+            ?.groups?.get("q")?.value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        KIND_WORD_RE.matchEntire(title)?.let { m ->
+            val kind = if (m.groups["k"]!!.value in setOf("articolo", "narrazione", "article", "narration")) "article" else "audio"
+            return mapOf("what" to "query", "name" to m.groups["q"]!!.value.trim(), "kind" to kind)
+        }
+        return mapOf("what" to "query", "name" to title)
     }
 
     /** Slots → the `/media/resolve` target. Empty = "resume where I was" (the server's default). */

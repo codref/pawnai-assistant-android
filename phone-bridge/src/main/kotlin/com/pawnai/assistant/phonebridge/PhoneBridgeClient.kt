@@ -126,6 +126,22 @@ class PhoneBridgeClient(
             put("target", target); put("lang", lang); put("narrate", narrate)
         })
 
+    /** Browse root (read-only): `{collections, shelves, resume}`. */
+    fun mediaLibrary(deviceId: String, deviceToken: String): JsonObject =
+        call("GET", devicePath(deviceId) + "/media/library", deviceToken, null)
+
+    /** One page of playable items: a collection, a shelf (`listen` | `music`), a search, or all audio. */
+    fun mediaItems(
+        deviceId: String, deviceToken: String,
+        collection: String = "", shelf: String = "", q: String = "", offset: Int = 0, limit: Int = 50,
+    ): JsonObject {
+        val query = listOf("collection" to collection, "shelf" to shelf, "q" to q)
+            .filter { it.second.isNotBlank() }
+            .map { (k, v) -> k + "=" + URLEncoder.encode(v, "UTF-8") } +
+            listOf("offset=$offset", "limit=$limit")
+        return call("GET", devicePath(deviceId) + "/media/items?" + query.joinToString("&"), deviceToken, null)
+    }
+
     /** Where the user is in a library item; [state] is playing | paused | stopped | finished. */
     fun mediaProgress(deviceId: String, deviceToken: String, itemId: String, positionS: Double, state: String, seconds: Double? = null, title: String = "") {
         call("POST", devicePath(deviceId) + "/media/progress", deviceToken, buildJsonObject {
@@ -141,6 +157,17 @@ class PhoneBridgeClient(
     fun mediaUrl(url: String): String = if (url.startsWith("/")) baseUrl().trimEnd('/') + url else url
 
     /** Forget this phone: the server drops the device and every event it sent. */
+    /**
+     * Map data from this phone's trace and place events (pawnai `GET /v1/devices/{id}/places`).
+     * [from] / [to] are ISO timestamps as a map block carries them; no [from] = the latest marks only.
+     */
+    fun places(deviceId: String, deviceToken: String, from: String?, to: String?): PlacesData {
+        val query = listOf("from" to from, "to" to to)
+            .mapNotNull { (k, v) -> v?.takeIf { it.isNotBlank() }?.let { k + "=" + URLEncoder.encode(it, "UTF-8") } } +
+            "trace=${from != null}"
+        return MapBlocks.places(call("GET", devicePath(deviceId) + "/places?" + query.joinToString("&"), deviceToken, null))
+    }
+
     fun delete(deviceId: String, deviceToken: String) {
         call("DELETE", devicePath(deviceId), deviceToken, null)
     }

@@ -60,7 +60,9 @@ dependencies {
     implementation(project(":skills:media"))
     implementation(project(":skills:radio"))
     implementation(project(":skills:recording"))
+    implementation(project(":skills:places"))
     implementation(project(":recorder"))
+    implementation(project(":sensors"))
     implementation(project(":phone-bridge"))
 
     implementation(libs.coroutines.android)
@@ -73,6 +75,7 @@ dependencies {
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.exoplayer.hls)
     implementation(libs.media3.session)
+    implementation(libs.osmdroid.android)
     implementation(libs.unifiedpush.connector)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime)

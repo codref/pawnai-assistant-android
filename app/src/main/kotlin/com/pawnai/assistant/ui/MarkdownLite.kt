@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -13,14 +14,28 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pawnai.assistant.phonebridge.ChatSegment
+import com.pawnai.assistant.phonebridge.MapBlocks
+import com.pawnai.assistant.ui.insights.ChatMap
 
 /**
  * The small markdown the agent writes for the screen: headings, bullets, **bold**, `code`, and
- * table rows (shown as "a · b · c"). Anything else is plain text.
+ * table rows (shown as "a · b · c"), and `pawn-block` map fences (drawn as a small map, see [ChatMap]).
+ * Anything else is plain text.
  */
 @Composable
 fun MarkdownLite(md: String, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        for (seg in MapBlocks.split(md)) when (seg) {
+            is ChatSegment.Text -> Lines(seg.md)
+            is ChatSegment.Map -> ChatMap(seg.block, Modifier.padding(vertical = 4.dp))
+        }
+    }
+}
+
+@Composable
+private fun Lines(md: String) {
+    run {
         md.lines().map { it.trimEnd() }.filter { it.isNotBlank() }.forEach { raw ->
             val line = raw.trim()
             when {

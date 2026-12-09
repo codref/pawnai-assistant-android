@@ -24,6 +24,7 @@ class PawnApp : Application() {
     val recorderSettings by lazy { com.pawnai.assistant.recording.RecorderSettings(this) }
     val recorder by lazy { com.pawnai.assistant.recording.RecorderHost(this) }
     val ambient by lazy { com.pawnai.assistant.recording.AmbientHost(this) }
+    val sensors by lazy { com.pawnai.assistant.sensors.SensorHost(this) }
     val transcripts by lazy { com.pawnai.assistant.recording.LiveTranscript(this) }
 
     // Phone bridge (push half): opt-in context for pawn-server. Its own ServerSettings instance so a

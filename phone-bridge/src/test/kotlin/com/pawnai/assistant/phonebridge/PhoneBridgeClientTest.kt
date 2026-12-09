@@ -18,7 +18,7 @@ import org.junit.Test
 import java.net.InetSocketAddress
 
 class PhoneBridgeClientTest {
-    private data class Req(val method: String, val path: String, val auth: String?, val body: String)
+    private data class Req(val method: String, val path: String, val auth: String?, val body: String, val query: String? = null)
 
     private lateinit var server: HttpServer
     private val requests = mutableListOf<Req>()
@@ -28,7 +28,7 @@ class PhoneBridgeClientTest {
     @Before fun start() {
         server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/") { ex ->
-            requests += Req(ex.requestMethod, ex.requestURI.path, ex.requestHeaders.getFirst("Authorization"), ex.requestBody.readBytes().decodeToString())
+            requests += Req(ex.requestMethod, ex.requestURI.path, ex.requestHeaders.getFirst("Authorization"), ex.requestBody.readBytes().decodeToString(), ex.requestURI.rawQuery)
             val bytes = reply.toByteArray()
             ex.responseHeaders.add("Content-Type", "application/json")
             ex.sendResponseHeaders(status, bytes.size.toLong())
@@ -166,5 +166,22 @@ class PhoneBridgeClientTest {
 
         assertThat(client.mediaUrl("/v1/media/a1?sig=x")).isEqualTo("http://127.0.0.1:${server.address.port}/v1/media/a1?sig=x")
         assertThat(client.mediaUrl("https://cdn/x.mp3")).isEqualTo("https://cdn/x.mp3")
+    }
+
+    @Test fun placesSendsTheRangeAndParsesTheMap() {
+        reply = """{"tiles":{"url":"https://t/{z}/{x}/{y}.png"},"marks":[{"lat":45.0,"lon":7.0,"label":"Parking","kind":"parking"}],
+            "path":[[[45.0,7.0,1],[45.1,7.1,2]],[]],"totals":{"distance_m":1500,"steps":2100}}"""
+        val d = client.places("abc", "dev-tok", "2026-12-08T08:00:00Z", null)
+        assertThat(requests.last().path).isEqualTo("/v1/devices/abc/places")
+        assertThat(requests.last().query).isEqualTo("from=2026-12-08T08%3A00%3A00Z&trace=true")
+        assertThat(requests.last().auth).isEqualTo("Bearer dev-tok")
+        assertThat(d.path).containsExactly(listOf(45.0 to 7.0, 45.1 to 7.1))
+        assertThat(d.marks.single().kind).isEqualTo("parking")
+        assertThat(d.tileUrl).isEqualTo("https://t/{z}/{x}/{y}.png")
+        assertThat(d.distanceM).isEqualTo(1500)
+        assertThat(d.steps).isEqualTo(2100)
+
+        client.places("abc", "dev-tok", null, null)
+        assertThat(requests.last().query).isEqualTo("trace=false")
     }
 }

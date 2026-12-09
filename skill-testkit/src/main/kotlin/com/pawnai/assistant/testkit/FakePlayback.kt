@@ -19,13 +19,40 @@ class FakePlayback : PlaybackControl {
         if (!append || _state.value.source != PlaybackSource.MEDIA) queue.clear()
         queue += tracks
         val cur = queue.getOrNull(if (append) _state.value.index else 0) ?: return
-        _state.value = PlaybackState(PlaybackSource.MEDIA, cur.title, cur.artist, cur.collection, index = queue.indexOf(cur), total = queue.size)
+        _state.value = PlaybackState(PlaybackSource.MEDIA, cur.title, cur.artist, cur.collection, index = queue.indexOf(cur), total = queue.size, queue = queue.toList())
     }
 
-    override suspend fun playRadio(stationId: String, name: String, urls: List<String>, nowPlaying: String) {
+    override suspend fun playRadio(stationId: String, name: String, urls: List<String>, nowPlaying: String, logo: String, subtext: String) {
         queue.clear()
         radioUrls = urls
-        _state.value = PlaybackState(PlaybackSource.RADIO, name, stationId = stationId, nowPlaying = nowPlaying)
+        _state.value = PlaybackState(PlaybackSource.RADIO, name, stationId = stationId, nowPlaying = nowPlaying, logo = logo, subtext = subtext)
+    }
+
+    override suspend fun skipTo(index: Int) {
+        val t = queue.getOrNull(index) ?: return
+        _state.value = _state.value.copy(index = index, title = t.title, artist = t.artist, collection = t.collection)
+    }
+
+    override suspend fun removeAt(index: Int) {
+        if (index !in queue.indices) return
+        queue.removeAt(index)
+        if (queue.isEmpty()) { stop(); return }
+        val cur = _state.value.index.let { if (index < it) it - 1 else it }.coerceAtMost(queue.size - 1)
+        val t = queue[cur]
+        _state.value = _state.value.copy(index = cur, total = queue.size, queue = queue.toList(), title = t.title, artist = t.artist, collection = t.collection)
+    }
+
+    override suspend fun move(from: Int, to: Int) {
+        if (from !in queue.indices || to !in queue.indices || from == to) return
+        val cur = queue[_state.value.index]
+        queue.add(to, queue.removeAt(from))
+        _state.value = _state.value.copy(index = queue.indexOf(cur), queue = queue.toList())
+    }
+
+    override suspend fun playNext(tracks: List<Track>) {
+        if (_state.value.source != PlaybackSource.MEDIA) { playQueue(tracks, append = false); return }
+        queue.addAll(_state.value.index + 1, tracks)
+        _state.value = _state.value.copy(total = queue.size, queue = queue.toList())
     }
 
     override suspend fun pause() { _state.value = _state.value.copy(paused = true) }

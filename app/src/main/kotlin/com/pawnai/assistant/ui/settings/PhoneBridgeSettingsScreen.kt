@@ -55,6 +55,8 @@ private fun EventKind.title() = when (this) {
     EventKind.NOTIFICATION -> "Notifications"
     EventKind.LOCATION -> "Location"
     EventKind.STATUS -> "Battery & network"
+    EventKind.TRACE -> "Movement (sensor recording)"
+    EventKind.PLACE -> "Parking & places"
 }
 
 private fun EventKind.describe() = when (this) {
@@ -63,6 +65,8 @@ private fun EventKind.describe() = when (this) {
     EventKind.NOTIFICATION -> "Title and text of notifications from the apps you pick."
     EventKind.LOCATION -> "Coarse position (about 1 km) every 15 minutes."
     EventKind.STATUS -> "Battery level, charging, network type, ringer mode."
+    EventKind.TRACE -> "Every 15 minutes: precise path, still / walking / vehicle time, distance, steps. Needs sensor recording on."
+    EventKind.PLACE -> "Each parking spot and named place you mark (and detected parking)."
 }
 
 private fun toolTitle(tool: String) = when (tool) {
@@ -225,6 +229,29 @@ fun PhoneBridgeSettingsScreen(app: PawnApp) {
         )
         if (state.pushEndpoint.isEmpty() && state.liveTools.isNotEmpty()) {
             OutlinedButton(enabled = installed, onClick = { if (bridge.connectPush()) status = "Connecting push…" }) { Text("Connect push") }
+        }
+        // MIUI and other battery savers kill the distributor's connection: wake-ups are then lost and
+        // Pawn's commands only arrive when the app asks for them (after each answer from the server).
+        val ctx = LocalContext.current
+        val throttled = remember(resumed, distributor) {
+            distributor?.let { pkg ->
+                runCatching {
+                    !ctx.getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(pkg)
+                }.getOrDefault(false)
+            } ?: false
+        }
+        if (state.pushEndpoint.isNotEmpty() && throttled) {
+            Text(
+                "⚠ battery optimisation is on for $distributor: the system may stop it and push wake-ups get lost. " +
+                    "Set its battery use to \"No restrictions\".",
+                color = Pawn.Amber, fontSize = 12.sp,
+            )
+            OutlinedButton(onClick = {
+                ctx.startActivity(
+                    Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$distributor"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }) { Text("Open $distributor settings") }
         }
         LiveTools.all.filter { bridge.tools.supported(it) }.forEach { tool ->
             val on = tool in state.liveTools

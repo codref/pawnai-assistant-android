@@ -1,5 +1,6 @@
 package com.pawnai.assistant.bridge
 
+import android.util.Log
 import com.pawnai.assistant.PawnApp
 import org.unifiedpush.android.connector.FailedReason
 import org.unifiedpush.android.connector.PushService
@@ -19,6 +20,7 @@ class BridgePushService : PushService() {
     }
 
     override fun onMessage(message: PushMessage, instance: String) {
+        Log.i("PawnLink", "push: commands waiting")
         BridgeWork.commands(this)
     }
 

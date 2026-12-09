@@ -35,6 +35,7 @@ enum class Route(val title: String, val parent: Route?) {
     TIMER_DETAIL("Timer", CONSOLE),
     TRANSCRIPT("Transcript", CONSOLE),
     HISTORY("Recordings", CONSOLE),
+    INSIGHTS("Places", CONSOLE),
     SETTINGS("Settings", CONSOLE),
     SERVER("Pawn server", SETTINGS),
     PHONE_BRIDGE("Phone bridge", SETTINGS),
@@ -45,6 +46,7 @@ enum class Route(val title: String, val parent: Route?) {
     PLAYBACK("Playback", SETTINGS),
     RECORDING("Recording", SETTINGS),
     AMBIENT("Ambient recording", SETTINGS),
+    SENSORS("Sensors & places", SETTINGS),
     HANDS_FREE("Hands-free & assistant", SETTINGS),
     DIAGNOSTICS("Diagnostics", SETTINGS),
 }
@@ -159,6 +161,11 @@ fun SettingsHome(app: PawnApp, handsFree: Boolean, isAssistant: Boolean, version
             Route.AMBIENT.title,
             if (ambientOn) "on · keeps only real conversations" else "off",
         ) { onOpen(Route.AMBIENT) }
+        val sensorsOn by app.sensors.settings.collectAsState()
+        SettingsRow(
+            Route.SENSORS.title,
+            if (sensorsOn.enabled) "on · location, motion, steps" else "off · parking marks still work",
+        ) { onOpen(Route.SENSORS) }
         SettingsRow(
             Route.HANDS_FREE.title,
             (if (handsFree) "wake word on" else "wake word off") + " · " + if (isAssistant) "assistant ✓" else "not the phone's assistant",

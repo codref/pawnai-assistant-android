@@ -10,7 +10,13 @@ import kotlinx.serialization.json.put
 
 /** What the phone can share. The wire name doubles as the server-side category. Everything is opt-in. */
 enum class EventKind(val wire: String) {
-    CALL("call"), SMS("sms"), NOTIFICATION("notification"), LOCATION("location"), STATUS("status");
+    CALL("call"), SMS("sms"), NOTIFICATION("notification"), LOCATION("location"), STATUS("status"),
+
+    /** Sensor recording, one 15-minute summary per window (precise path, motion, steps). */
+    TRACE("trace"),
+
+    /** Sensor recording marks: parking spots and named places. */
+    PLACE("place");
 
     companion object {
         fun of(wire: String): EventKind? = entries.firstOrNull { it.wire == wire }

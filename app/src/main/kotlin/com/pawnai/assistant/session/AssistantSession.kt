@@ -275,7 +275,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
             val thinkMs = (System.nanoTime() - t0) / 1_000_000
             Log.i(TAG, "routed \"${heard.text}\" → ${turn.route} ${turn.invocation?.intentId ?: ""} in $thinkMs ms")
             lang = brain.replyLang(turn, lang)
-            val spoken = speak(turn, lang, plan.echoFree)
+            val spoken = speak(turn, lang, plan)
             brain.record(
                 TurnEntry(
                     heard.text, turn.route, turn.skillId, turn.invocation?.intentId, spoken.text, turn.result.card,
@@ -447,7 +447,8 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
     private class Spoken(val text: String, val bargeIn: List<ShortArray>?)
 
     /** Speak the reply; returns the frames that interrupted it if the user barged in. */
-    private suspend fun speak(turn: Turn, lang: Lang, echoFree: Boolean): Spoken {
+    private suspend fun speak(turn: Turn, lang: Lang, plan: com.pawnai.assistant.audio.RoutePlan): Spoken {
+        val echoFree = plan.echoFree
         val speech = turn.result.speech ?: return Spoken("", null)
         val text = StringBuilder()
         var lastUtterance: CompletableDeferred<Unit>? = null
@@ -480,10 +481,13 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
                     producer.cancel()
                     tts.stop()
                     Log.i(TAG, "button interrupt after ${frames * 40} ms")
+                    if (plan.hearsItself) discardTail(TAIL_AFTER_STOP_MS)
                     return Spoken(text.toString().trim(), listOf(ShortArray(MicCapture.FRAME)))
                 }
                 val frame = withTimeoutOrNull(100) { capture.frames.receive() } ?: continue
                 frames++
+                // Nothing removes our voice from this mic: whatever the VAD hears is most likely Pawn.
+                if (plan.hearsItself) continue
                 recent.addLast(frame); if (recent.size > PREROLL_FRAMES) recent.removeFirst()
                 // AEC removes our voice, so sustained speech here is the user. Ignore the first 200 ms
                 // while the canceller converges on the new playback.
@@ -498,7 +502,18 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
         } finally {
             producer.cancel() // finished already, unless a call cancelled this reply
         }
+        // The last words are still in the Bluetooth buffer (and the room) when TTS reports done.
+        if (plan.hearsItself) discardTail(TAIL_AFTER_REPLY_MS)
         return Spoken(text.toString().trim(), null)
+    }
+
+    /** Throw away the mic for [ms]: the playback tail that would otherwise be heard as the user. */
+    private suspend fun discardTail(ms: Long) {
+        val until = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < until) {
+            withTimeoutOrNull(100) { capture.frames.receive() }
+        }
+        drain()
     }
 
     /** Debug: raw session audio → files/session_last.wav (overwritten each session). */
@@ -538,6 +553,9 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
         const val FOLLOW_UP_MS = 4500L
         const val BARGE_IN_FRAMES = 4 // 160 ms of speech
         const val BARGE_IN_FRAMES_HEADSET = 3 // 120 ms
+        /** Bluetooth (A2DP) output lags 150-300 ms behind TTS, plus the room's reverb on a speakerphone. */
+        const val TAIL_AFTER_REPLY_MS = 600L
+        const val TAIL_AFTER_STOP_MS = 400L
         /** Conversation style: how long after a reply to wait for the user to talk back before ending. */
         const val CONVERSATION_FOLLOW_UP_MS = 8000L
         private val HUSH = setOf("stop", "basta", "zitto", "zitta", "silenzio", "fermati", "aspetta", "shh", "wait", "quiet", "enough")

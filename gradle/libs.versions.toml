@@ -16,6 +16,7 @@ work = "2.10.1"
 unifiedpush = "3.3.6"
 media3 = "1.8.0"
 awsSdkKotlin = "1.4.74"
+osmdroid = "6.1.20"
 
 [libraries]
 coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
@@ -43,6 +44,7 @@ aws-bom = { module = "aws.sdk.kotlin:bom", version.ref = "awsSdkKotlin" }
 aws-s3 = { module = "aws.sdk.kotlin:s3" }
 pawn-queue = { module = "dev.pawnai:pawn-queue", version = "0.1.0" }
 litertlm-android = { module = "com.google.ai.edge.litertlm:litertlm-android", version.ref = "litertlm" }
+osmdroid-android = { module = "org.osmdroid:osmdroid-android", version.ref = "osmdroid" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

@@ -16,6 +16,14 @@ en | skip forward 30 seconds               | media.seek  | seconds=30
 it | ferma la riproduzione                 | media.stop
 it | cosa sto ascoltando                   | media.now
 en | what's playing                        | media.now
+# Queue: add to what plays (at=end) or right after the current item (at=next).
+it | metti in coda la collezione jazz     | media.queue | what=collection, name=jazz, at=end
+it | aggiungi la mia musica alla coda      | media.queue | what=music, at=end
+it | accoda l'articolo sul nucleare        | media.queue | what=query, name=nucleare, at=end
+it | metti so what subito dopo             | media.queue | what=query, name=so what, at=next
+en | queue the playlist relax              | media.queue | what=collection, name=relax, at=end
+en | add so what to the queue              | media.queue | what=query, name=so what, at=end
+en | play kind of blue next                | media.queue | what=query, name=kind of blue, at=next
 # Not ours: plain music is the radio's, and other verbs' objects stay with their skills.
 it | metti un timer di 5 minuti            | timer.set
 it | leggimelo tutto                       | pawn.read

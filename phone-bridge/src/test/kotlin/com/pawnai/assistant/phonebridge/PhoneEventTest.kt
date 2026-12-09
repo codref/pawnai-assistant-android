@@ -12,7 +12,7 @@ class PhoneEventTest {
     }
 
     @Test fun kindsMatchTheServerCategories() {
-        assertThat(EventKind.entries.map { it.wire }).containsExactly("call", "sms", "notification", "location", "status")
+        assertThat(EventKind.entries.map { it.wire }).containsExactly("call", "sms", "notification", "location", "status", "trace", "place")
         assertThat(EventKind.of("sms")).isEqualTo(EventKind.SMS)
         assertThat(EventKind.of("nope")).isNull()
     }

@@ -68,6 +68,26 @@ class MediaSkillTest {
         assertThat(skill.active()).isTrue()
     }
 
+    @Test fun queueAppendsOrPlaysNextWhileTheLibraryPlays() = runTest {
+        val blue = Track("c3", "Blue in Green", "https://s/v1/media/c3", "audio", "Kind of Blue", "Miles Davis", 337.0)
+        player.playQueue(listOf(so, freddie))
+        reply = MediaResolved("Riproduco Blue in Green.", listOf(blue), false)
+        val end = skill.handle(call("media.queue", mapOf("what" to "query", "name" to "blue in green", "at" to "end")), ctx)
+        assertThat(targets.last()).isEqualTo(mapOf("query" to "blue in green"))
+        assertThat(player.queue).containsExactly(so, freddie, blue)
+        assertThat(said(end)).isEqualTo("In coda: Blue in Green.")
+        val next = skill.handle(call("media.queue", mapOf("what" to "query", "name" to "blue in green", "at" to "next")), ctx)
+        assertThat(player.queue).containsExactly(so, blue, freddie, blue)
+        assertThat(said(next)).isEqualTo("Dopo questo: Blue in Green.")
+    }
+
+    @Test fun queueWithNothingPlayingJustPlays() = runTest {
+        reply = MediaResolved("Riproduco Kind of Blue.", listOf(so, freddie), false)
+        val r = skill.handle(call("media.queue", mapOf("what" to "collection", "name" to "kind of blue", "at" to "next")), ctx)
+        assertThat(player.queue).containsExactly(so, freddie)
+        assertThat(said(r)).isEqualTo("Riproduco Kind of Blue.")
+    }
+
     @Test fun nothingFoundGoesToTheConversationWithoutTakingTheFloor() = runTest {
         val r = skill.handle(call("media.play", mapOf("what" to "query", "name" to "zebre"), "metti l'articolo sulle zebre"), ctx)
         assertThat(asked).containsExactly("metti l'articolo sulle zebre")
@@ -118,6 +138,19 @@ class MediaSkillTest {
         assertThat(skill.fastMatch("basta ascoltare", Lang.IT)?.intentId).isEqualTo("media.stop")
     }
 
+    @Test fun titlesSaidWithTheLibraryArePlayedLocally() {
+        fun slots(t: String) = MediaRules.match(t, Lang.IT)?.takeIf { it.intentId == "media.play" }?.slots
+        assertThat(slots("riproduci stress fracture della mia libreria")).isEqualTo(mapOf("what" to "query", "name" to "stress fracture"))
+        assertThat(slots("riproduci della libreria stress e fracture")).isEqualTo(mapOf("what" to "query", "name" to "stress e fracture"))
+        assertThat(slots("fai partire stress e fraction della libreria")).isEqualTo(mapOf("what" to "query", "name" to "stress e fraction"))
+        assertThat(slots("metti dalla mia libreria il brano stress fracture")).isEqualTo(mapOf("what" to "query", "name" to "stress fracture", "kind" to "audio"))
+        assertThat(slots("play stress fracture from my library")).isEqualTo(mapOf("what" to "query", "name" to "stress fracture"))
+        // Still the old meanings.
+        assertThat(slots("metti la mia libreria")).isEqualTo(mapOf("what" to "listen"))
+        assertThat(slots("metti la mia musica")).isEqualTo(mapOf("what" to "music"))
+        assertThat(MediaRules.match("metti radio deejay", Lang.IT)).isNull()
+    }
+
     @Test fun targets() {
         assertThat(MediaRules.target(mapOf("what" to "latest", "kind" to "audio"))).isEqualTo(mapOf("latest" to true, "kind" to "audio"))
         assertThat(MediaRules.target(mapOf("what" to "music"))).isEqualTo(mapOf("shelf" to "music"))
@@ -137,6 +170,25 @@ class MediaSkillTest {
         assertThat(r.say).startsWith("Riproduco Kind of Blue")
     }
 
+    /** pawnai contracts/voice/media_library.json: the browse root and an items page. */
+    @Test fun libraryContract() {
+        val o = Json.parseToJsonElement(Fixtures.text("contracts/voice/media_library.json")).jsonObject
+        val abs = { u: String -> MediaWire.join("https://pawn.lan:8000/", u) }
+        val root = MediaWire.overview(o["library"]!!.jsonObject, abs)
+        assertThat(root.collections.map { it.name }).containsExactly("Kind of Blue", "Security papers")
+        assertThat(root.collections[0].count).isEqualTo(3)
+        assertThat(root.collections[0].color).isEqualTo("#3de7ff")
+        assertThat(root.shelves.map { it.id }).containsExactly("listen", "music")
+        assertThat(root.resume.single().track.startS).isEqualTo(312.4)
+        assertThat(root.resume.single().ready).isTrue()
+        val page = MediaWire.page(o["items"]!!.jsonObject, abs)
+        assertThat(page.total).isEqualTo(3)
+        assertThat(page.items.map { it.ready }).containsExactly(true, true, false)
+        assertThat(page.items[0].track.url).isEqualTo("https://pawn.lan:8000/v1/media/a1b2c3d4e5f6?exp=1796000000&sig=0f3c")
+        assertThat(page.items[2].track.url).isEmpty()
+        assertThat(page.items[2].track.itemId).isEqualTo("d4e5f6a1b2c3")
+    }
+
     /** pawnai contracts/voice/media_stream.sse: `media_play` / `media_control` commands as pushed. */
     @Test fun streamContract() {
         val cmds = Fixtures.text("contracts/voice/media_stream.sse").lines()
@@ -152,5 +204,20 @@ class MediaSkillTest {
         assertThat(MediaWire.seek("90")).isEqualTo(90.0 to false)
         assertThat(MediaWire.seek("-15")).isEqualTo(-15.0 to true)
         assertThat(MediaWire.seek("soon")).isNull()
+    }
+
+    @Test
+    fun `queue edits keep the current track and the published queue in step`() = runTest {
+        val tracks = (1..4).map { Track("i$it", "T$it", "https://x/$it") }
+        player.playQueue(tracks)
+        player.skipTo(2)
+        assertThat(player.state.value.title).isEqualTo("T3")
+        player.move(3, 0)
+        assertThat(player.state.value.queue.map { it.title }).containsExactly("T4", "T1", "T2", "T3")
+        assertThat(player.state.value.index).isEqualTo(3)
+        player.removeAt(0)
+        assertThat(player.state.value.queue.map { it.title }).containsExactly("T1", "T2", "T3")
+        assertThat(player.state.value.title).isEqualTo("T3")
+        assertThat(player.state.value.index).isEqualTo(2)
     }
 }

@@ -15,4 +15,5 @@ dependencies {
     testImplementation(project(":skills:media"))
     testImplementation(project(":skills:radio"))
     testImplementation(project(":skills:recording"))
+    testImplementation(project(":skills:places"))
 }

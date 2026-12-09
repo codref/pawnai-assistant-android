@@ -117,7 +117,7 @@ class RadioSkill(
             )
         }
         val (station, urls) = found
-        player.playRadio(station.guideId, station.name, urls, station.nowPlaying)
+        player.playRadio(station.guideId, station.name, urls, station.nowPlaying, station.logo, station.subtext)
         store.saveLast(station)
         return SkillResult.say(ctx.t("Metto ${station.name}.", "Playing ${station.name}."))
     }

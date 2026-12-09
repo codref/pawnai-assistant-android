@@ -2,6 +2,7 @@ package com.pawnai.assistant.bridge
 
 import android.content.Context
 import android.os.Build
+import android.util.Log
 import com.pawnai.assistant.phonebridge.CommandRunner
 import com.pawnai.assistant.phonebridge.EventKind
 import com.pawnai.assistant.phonebridge.PhoneBridgeClient
@@ -118,9 +119,13 @@ class PhoneBridge(
         if (!s.enabled || !s.registered || !client.configured) return@withLock 0
         val token = settings.deviceToken
         val pending = withContext(Dispatchers.IO) { client.pendingCommands(s.deviceId, token) }
+        Log.i("PawnLink", "commands: ${pending.size} pending")
         var answered = 0
         for (cmd in pending) {
-            val result = runner.run(cmd) ?: continue // expired: the server already told the agent
+            Log.i("PawnLink", "command ${cmd.id} ${cmd.tool} ${cmd.args.keys.sorted()}")
+            val result = runner.run(cmd)
+            Log.i("PawnLink", "command ${cmd.id} ${cmd.tool} → ${result?.status ?: "expired"} ${result?.message.orEmpty()}")
+            result ?: continue // expired: the server already told the agent
             if (withContext(Dispatchers.IO) { client.postResult(s.deviceId, token, cmd.id, result) }) answered++
         }
         answered

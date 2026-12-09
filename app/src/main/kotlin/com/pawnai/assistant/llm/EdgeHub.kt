@@ -71,4 +71,7 @@ class EdgeHub(private val server: ServerSettings, private val brain: BrainSettin
 
     /** The server's model catalog (Brain screen pickers). Blocking. */
     fun models(): EdgeModels = client().models()
+
+    /** The server's speech-recognition choices (Brain screen picker). Blocking. */
+    fun asrModels(): com.pawnai.assistant.edge.EdgeAsrModels = client().asrModels()
 }

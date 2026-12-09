@@ -34,6 +34,16 @@ internal object Samplers {
         if (s.current.isOn(EventKind.STATUS) && now - s.lastSample("status") >= MIN_INTERVAL_MS) {
             bridge.record(DeviceStatusSampler.sample(context, now)); s.setLastSample("status", now)
         }
+        if (s.current.isOn(EventKind.TRACE)) {
+            val sensors = (context.applicationContext as com.pawnai.assistant.PawnApp).sensors
+            runCatching { com.pawnai.assistant.sensors.SensorBridge.queueTraces(bridge, sensors.store, now) }
+                .onFailure { android.util.Log.w("Samplers", "traces: ${it.message}") }
+        }
+        if (s.current.isOn(EventKind.PLACE)) {
+            val sensors = (context.applicationContext as com.pawnai.assistant.PawnApp).sensors
+            runCatching { com.pawnai.assistant.sensors.SensorBridge.queueMarks(bridge, sensors.store) }
+                .onFailure { android.util.Log.w("Samplers", "marks: ${it.message}") }
+        }
     }
 }
 

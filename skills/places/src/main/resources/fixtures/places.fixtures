@@ -1,0 +1,36 @@
+# Parking
+it | ho parcheggiato qui                      | places.park
+it | ho parcheggiato                          | places.park
+it | ricordati dove ho parcheggiato           | places.park
+it | segna dove ho parcheggiato               | places.park
+it | salva la posizione della macchina        | places.park
+en | I parked here                            | places.park
+en | remember where I parked                  | places.park
+it | dove ho parcheggiato?                    | places.find_car
+it | dov'è la macchina                        | places.find_car
+it | dov'è la mia auto                        | places.find_car
+it | dove ho lasciato la macchina             | places.find_car
+en | where did I park                         | places.find_car
+en | where's my car                           | places.find_car
+# Named places
+it | ricorda questo posto come palestra       | places.mark | label=palestra
+en | remember this place as the gym           | places.mark | label=the gym
+it | dove ho segnato palestra                 | places.find | label=palestra
+# Logging switch
+it | attiva il tracciamento                   | places.tracking | action=on
+it | disattiva la registrazione dei sensori   | places.tracking | action=off
+en | turn off location tracking               | places.tracking | action=off
+en | enable sensor logging                    | places.tracking | action=on
+# "segna: …" with a colon is still the quick drop.
+it | segna: dove ho parcheggiato              | note.drop
+# Habits
+it | quanto ho camminato oggi                 | places.stats | range=today
+it | quanto ho camminato                      | places.stats
+it | quanti passi ho fatto ieri               | places.stats | range=yesterday
+it | quanta strada ho fatto questa settimana  | places.stats | range=week
+en | how many steps did I take today          | places.stats | range=today
+en | how far did I walk this week             | places.stats | range=week
+it | dove ho passato più tempo questa settimana | places.top | range=week
+it | dove sono stato ieri                     | places.top | range=yesterday
+en | where did I spend the most time this month | places.top | range=month
+en | where have I been today                  | places.top | range=today

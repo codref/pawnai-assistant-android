@@ -81,6 +81,13 @@ data class RoutePlan(
     val micTypes: List<Int>,
     /** Our own voice cannot reach the mic (headphones), so barge-in can be more eager. */
     val echoFree: Boolean,
+    /**
+     * Our voice reaches the mic and nothing cancels it: Bluetooth playback (A2DP, outside the call
+     * path, so no echo-canceller reference) heard by the phone's mic. The device may be a speakerphone
+     * or a car, not headphones, and the app cannot tell which. Voice barge-in would hear Pawn itself,
+     * so only a tap interrupts, and listening waits for the playback tail to die out.
+     */
+    val hearsItself: Boolean = false,
 ) {
     /** The capture comes from the headset's own mic (not the phone's). */
     val headsetMic: Boolean get() = headset != null && headset.hasMic && AudioDeviceInfo.TYPE_BUILTIN_MIC !in micTypes
@@ -219,7 +226,8 @@ class AudioRoutes(context: Context) {
             )
             btPhoneMic || !h.hasMic -> RoutePlan(
                 "${h.label} · full-quality playback, phone mic", h, AudioManager.MODE_NORMAL, emptyList(), ASSISTANT,
-                MediaRecorder.AudioSource.VOICE_RECOGNITION, listOf(AudioDeviceInfo.TYPE_BUILTIN_MIC), true,
+                MediaRecorder.AudioSource.VOICE_RECOGNITION, listOf(AudioDeviceInfo.TYPE_BUILTIN_MIC),
+                echoFree = false, hearsItself = true,
             )
             else -> RoutePlan(
                 "${h.label} · headset mic (call audio)", h, AudioManager.MODE_IN_COMMUNICATION,

@@ -139,6 +139,23 @@ class EdgeClientTest {
         assertThat(m.models.map { it.id }).containsExactly("groq@fast", "ollama@gemma3:4b")
     }
 
+    @Test fun asrModels() {
+        routes["/v1/pawn/edge/asr/models"] = Triple(200, "application/json",
+            """{"default":"small","models":[
+              {"id":"small","label":"faster-whisper/small","detects_language":true,"server_engine":false},
+              {"id":"parakeet","label":"nvidia/parakeet-tdt-0.6b-v3","detects_language":false,"server_engine":true},
+              {"id":"future"},{"label":"no id"}]}""")
+        val m = client().asrModels()
+        assertThat(m.default).isEqualTo("small")
+        assertThat(m.models.map { it.id }).containsExactly("small", "parakeet", "future")
+        assertThat(m.models[1]).isEqualTo(EdgeAsrModel("parakeet", "nvidia/parakeet-tdt-0.6b-v3", false, true))
+        assertThat(m.models[2]).isEqualTo(EdgeAsrModel("future", "future", true, false))
+
+        routes.remove("/v1/pawn/edge/asr/models")
+        assertThatThrownBy { client().asrModels() }
+            .isInstanceOfSatisfying(EdgeException::class.java) { assertThat(it.unreachable).isTrue() }
+    }
+
     @Test fun noServerIsUnreachable() {
         assertThatThrownBy { EdgeClient("", "").models() }
             .isInstanceOfSatisfying(EdgeException::class.java) { assertThat(it.unreachable).isTrue() }

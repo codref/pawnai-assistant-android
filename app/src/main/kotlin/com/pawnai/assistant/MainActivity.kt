@@ -55,6 +55,8 @@ class MainActivity : ComponentActivity() {
     private val consolePrefs by lazy { getSharedPreferences("console", MODE_PRIVATE) }
     /** Chat page: read typed replies out too (off = cards only). */
     private var speakReplies by mutableStateOf(false)
+    /** Bumped by an intent asking for the Player page (the media notification's tap). */
+    private var openPlayer by mutableStateOf(0)
 
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
@@ -70,8 +72,11 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             PawnTheme {
-                // Console (voice) and Chat (typed): kept across trips to Settings and back.
-                val pager = androidx.compose.foundation.pager.rememberPagerState { 2 }
+                // Player | Console (voice) | Chat (typed): kept across trips to Settings and back.
+                val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = PAGE_CONSOLE) { 3 }
+                androidx.compose.runtime.LaunchedEffect(openPlayer) {
+                    if (openPlayer > 0) { route = Route.CONSOLE; pager.scrollToPage(PAGE_PLAYER) }
+                }
                 Column(Modifier.fillMaxSize().background(Pawn.Void).safeDrawingPadding()) {
                     BackHandler(enabled = route.parent != null) { back() }
                     if (route == Route.CONSOLE) ConsolePages(pager)
@@ -87,26 +92,28 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch { com.pawnai.assistant.handsfree.HandsFree.on.collect { handsFree = it } }
     }
 
-    /** Page 0 the voice Console, page 1 (swipe left) the typed Chat over the same turns. */
+    /** The voice Console in the middle; swipe right for the Player, left for the typed Chat over the same turns. */
     @androidx.compose.runtime.Composable
     private fun ConsolePages(pager: androidx.compose.foundation.pager.PagerState) {
         val scope = androidx.compose.runtime.rememberCoroutineScope()
         val turns by app.brain.turns.collectAsState()
         val langState by app.language.state.collectAsState()
-        val chatOn = pager.currentPage == 1
-        BackHandler(enabled = chatOn) { scope.launch { pager.animateScrollToPage(0) } }
+        val chatOn = pager.currentPage == PAGE_CHAT
+        val toConsole: () -> Unit = { scope.launch { pager.animateScrollToPage(PAGE_CONSOLE) } }
+        BackHandler(enabled = pager.currentPage != PAGE_CONSOLE) { toConsole() }
         androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 0) { page ->
-            if (page == 0) Console { scope.launch { pager.animateScrollToPage(1) } }
+            if (page == PAGE_PLAYER) com.pawnai.assistant.ui.PlayerScreen(app, onBack = toConsole)
+            else if (page == PAGE_CONSOLE) Console(
+                onChat = { scope.launch { pager.animateScrollToPage(PAGE_CHAT) } },
+                onPlayer = { scope.launch { pager.animateScrollToPage(PAGE_PLAYER) } },
+            )
             else com.pawnai.assistant.ui.ChatScreen(
                 turns = turns,
                 active = chatOn && !pager.isScrollInProgress,
-                onBack = { scope.launch { pager.animateScrollToPage(0) } },
+                onBack = toConsole,
                 speak = speakReplies,
                 onSpeak = { on -> speakReplies = on; consolePrefs.edit().putBoolean(KEY_SPEAK_REPLIES, on).apply() },
-                languages = langState.allowed,
                 lang = langState.current,
-                locked = langState.mode != com.pawnai.assistant.sdk.LanguageControl.AUTO,
-                onLang = { l -> app.language.setMode(l?.code ?: com.pawnai.assistant.sdk.LanguageControl.AUTO) },
                 timers = app.timers,
                 onTimerClick = ::openTimerDetail,
             ) { text, lang ->
@@ -117,13 +124,14 @@ class MainActivity : ComponentActivity() {
     }
 
     @androidx.compose.runtime.Composable
-    private fun Console(onChat: () -> Unit) {
+    private fun Console(onChat: () -> Unit, onPlayer: () -> Unit) {
         val turns by app.brain.turns.collectAsState()
         val session by app.session.state.collectAsState()
         val llmReady = app.brain.llm?.ready?.collectAsState()?.value
         val langState by app.language.state.collectAsState()
         val recStatus by app.recorder.status.collectAsState()
         val ambientOn by app.ambient.on.collectAsState()
+        val sensorPrefs by app.sensors.settings.collectAsState()
         if (newTake) com.pawnai.assistant.ui.NewTakeSheet(app, onDismiss = { newTake = false }, onStarted = { newTake = false })
         ConsoleScreen(
             turns, session,
@@ -143,7 +151,8 @@ class MainActivity : ComponentActivity() {
                 )
                 com.pawnai.assistant.ui.RecordingCard(app, onTranscript = ::openTranscript)
                 com.pawnai.assistant.ui.AmbientCard(app)
-                com.pawnai.assistant.ui.NowPlayingBar(app)
+                com.pawnai.assistant.ui.SensorCard(app, onOpen = { route = Route.INSIGHTS })
+                com.pawnai.assistant.ui.NowPlayingBar(app, onOpen = onPlayer)
             },
             timers = app.timers,
             onTimerClick = ::openTimerDetail,
@@ -159,6 +168,7 @@ class MainActivity : ComponentActivity() {
             },
             recording = recStatus.recording,
             onHistory = { route = Route.HISTORY },
+            onPlaces = if (sensorPrefs.enabled) ({ route = Route.INSIGHTS }) else null,
             ambientOn = ambientOn,
             onAmbient = ::toggleAmbient,
             onChat = onChat,
@@ -234,6 +244,8 @@ class MainActivity : ComponentActivity() {
             Route.PLAYBACK -> com.pawnai.assistant.ui.settings.PlaybackSettingsScreen(app)
             Route.RECORDING -> com.pawnai.assistant.ui.settings.RecordingSettingsScreen(app)
             Route.AMBIENT -> com.pawnai.assistant.ui.settings.AmbientSettingsScreen(app)
+            Route.SENSORS -> com.pawnai.assistant.ui.settings.SensorSettingsScreen(app)
+            Route.INSIGHTS -> com.pawnai.assistant.ui.insights.InsightsScreen(app, onSettings = { route = Route.SENSORS })
             Route.HANDS_FREE -> HandsFreeSettingsScreen(handsFree, ::toggleHandsFree, isAssistant, ::openAssistantSettings)
             Route.DIAGNOSTICS -> SpikeScreen(probeRunning, ::runProbe) { com.pawnai.assistant.ui.AudioTestPanel(app) }
         }
@@ -252,6 +264,7 @@ class MainActivity : ComponentActivity() {
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         ) com.pawnai.assistant.handsfree.HandsFree.start(this)
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) app.ambient.resumeIfEnabled()
+        app.sensors.resumeIfEnabled()
         // Warm Gemma while the user is looking at the app, so the first LLM turn is not a cold start.
         app.brain.llm?.prewarm()
     }
@@ -269,6 +282,7 @@ class MainActivity : ComponentActivity() {
         if (intent?.getBooleanExtra("talk", false) == true) toggleSession(app.language.prior())
         // From the Ambient tile when Android refused the microphone service from the background.
         if (intent?.getBooleanExtra(EXTRA_AMBIENT_ON, false) == true) { intent.removeExtra(EXTRA_AMBIENT_ON); toggleAmbient(true) }
+        if (intent?.getBooleanExtra(EXTRA_OPEN_PLAYER, false) == true) { intent.removeExtra(EXTRA_OPEN_PLAYER); openPlayer++ }
         intent?.getStringExtra(AndroidTimerService.EXTRA_ID)?.takeIf { it.isNotBlank() }?.let { openTimerDetail(it) }
     }
 
@@ -359,6 +373,10 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_AMBIENT_ON = "ambient_on"
+        const val EXTRA_OPEN_PLAYER = "open_player"
         private const val KEY_SPEAK_REPLIES = "speak_replies"
+        private const val PAGE_PLAYER = 0
+        private const val PAGE_CONSOLE = 1
+        private const val PAGE_CHAT = 2
     }
 }

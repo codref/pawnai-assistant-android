@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -41,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.edge.EdgeAsrModels
 import com.pawnai.assistant.llm.BackendId
 import com.pawnai.assistant.llm.BrainConfig
 import com.pawnai.assistant.sdk.Lang
@@ -60,6 +62,7 @@ private val SAMPLE = mapOf(
  * Brain setup: who answers what no local skill matched, in order. Mirrors the Voice screen: the
  * first backend that is available and does not decline answers; local skills always run first.
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun BrainSetupScreen(app: PawnApp) {
     val settings = app.brainSettings
@@ -73,6 +76,14 @@ fun BrainSetupScreen(app: PawnApp) {
     var models by remember { mutableStateOf<List<String>?>(null) }
     var modelsError by remember { mutableStateOf<String?>(null) }
     val status = remember { mutableStateMapOf<BackendId, String?>() }
+    // The server's ASR choices; null until fetched, or when the server is old/unreachable (→ ASR_CHOICES).
+    var asrModels by remember { mutableStateOf<EdgeAsrModels?>(null) }
+    LaunchedEffect(config.remoteAsr) {
+        if (config.remoteAsr && asrModels == null) {
+            asrModels = runCatching { withContext(Dispatchers.IO) { app.brain.edge.asrModels() } }
+                .getOrNull()?.takeIf { it.models.isNotEmpty() }
+        }
+    }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -147,16 +158,21 @@ fun BrainSetupScreen(app: PawnApp) {
         val asrStatus = app.brain.edge.gate.unavailable(com.pawnai.assistant.edge.EdgeRole.ASR)
         ToggleRow(
             "Server speech recognition",
-            "Whisper on the server hears every enabled language and switches language on its own. " +
+            "The server transcribes each command and tells the languages apart; the phone's recognizer is the fallback. " +
                 (if (config.remoteAsr) asrStatus?.let { "Now: $it." } ?: "Now: ready." else "Off: the phone's recognizer only."),
             config.remoteAsr,
         ) { settings.setRemoteAsr(it) }
         if (config.remoteAsr) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("" to "default", "base" to "base", "small" to "small", "medium" to "medium").forEach { (v, label) ->
+            val choices = asrChoices(asrModels, config.asrModel)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                choices.forEach { (v, label) ->
                     FilterChip(selected = config.asrModel == v, onClick = { settings.setAsrModel(v) }, label = { Text(label) })
                 }
             }
+            Text(
+                asrDescription(asrModels, config.asrModel),
+                color = Pawn.Muted, fontSize = 12.sp,
+            )
         }
         ToggleRow(
             "Reword replies",
@@ -279,3 +295,39 @@ private fun ModelRow(title: String, hint: String?, selected: Boolean, onClick: (
         }
     }
 }
+
+/** Chips: the server's list when it sent one, else [ASR_CHOICES]; a saved choice the server lacks stays visible. */
+private fun asrChoices(server: EdgeAsrModels?, selected: String): List<Pair<String, String>> {
+    if (server == null) return ASR_CHOICES
+    val default = server.default?.takeIf { it.isNotBlank() }?.let { "default ($it)" } ?: "default"
+    val list = listOf("" to default) + server.models.map { m ->
+        m.id to (if (m.serverEngine) m.label.substringAfterLast('/') else m.id)
+    }
+    return if (selected.isNotEmpty() && list.none { it.first == selected }) list + (selected to "$selected (not on server)") else list
+}
+
+private fun asrDescription(server: EdgeAsrModels?, selected: String): String {
+    if (server == null) return when (selected) {
+        "" -> "The server's choice (edge.asr_model)."
+        "parakeet" -> "The server's main transcription engine, the one used for recordings (Parakeet TDT v3, or " +
+            "Whisper large-v3 if the server is set to it). No language detection: mixed Italian and English stays " +
+            "as spoken, and the language is guessed from the words."
+        else -> "A $selected faster-whisper model kept for commands. Larger is more accurate and slower; " +
+            "it detects the language among the enabled ones."
+    }
+    val id = selected.ifEmpty { server.default.orEmpty() }
+    val m = server.models.firstOrNull { it.id == id }
+        ?: return if (selected.isEmpty()) "The server's choice (edge.asr_model)."
+        else "This server doesn't offer \"$selected\"; commands will fail over to the phone's recognizer."
+    val prefix = if (selected.isEmpty()) "The server's choice (edge.asr_model): " else ""
+    val body = if (m.serverEngine) "the server's main transcription engine, the one used for recordings (${m.label})."
+    else "${m.label}, a small model kept for commands. Larger is more accurate and slower."
+    val language = if (m.detectsLanguage) " It detects the language among the enabled ones."
+    else " No language detection: mixed Italian and English stays as spoken, and the language is guessed from the words."
+    return prefix + (if (prefix.isEmpty()) body.replaceFirstChar { it.uppercase() } else body) + language
+}
+
+/** What pawn-server's `/v1/pawn/edge/asr` accepts as `model` ("" = the server's `edge.asr_model`); the fallback list. */
+private val ASR_CHOICES = listOf(
+    "" to "default", "tiny" to "tiny", "base" to "base", "small" to "small", "medium" to "medium", "parakeet" to "parakeet",
+)

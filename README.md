@@ -137,6 +137,14 @@ volume, radio presets, default station and preferred country in Settings → **P
     collezione jazz", "metti l'articolo sul nucleare".
   - Control it: "pausa", "riprendi", "salta", "indietro di trenta secondi", "cosa sto ascoltando",
     "ferma la riproduzione".
+  - Queue it: "metti in coda la collezione jazz", "aggiungi la mia musica alla coda", "metti So
+    What subito dopo", "play Kind of Blue next".
+  - Browse it on the Player page's **LIBRARY** tab. It shows what you left halfway, the Listen and
+    Music shelves, the collections (Pawn's playlists, ordered in the portal) and a search. Tap a
+    row to play from there, `⤵` to play it next, `+` to add it to the queue. An article that isn't
+    narrated yet says *narrate & play* and joins the queue when it's ready. Browsing is read-only
+    (`GET /v1/devices/{id}/media/library` and `/media/items`); uploads and collections are managed
+    in the Pawn portal.
   - When nothing in the library matches, the request goes to the pawn-server conversation.
   - Progress goes to the server every 15 s and on pause, skip, stop and finish.
   - With the **Play from your library** and **Control library playback** live tools on,

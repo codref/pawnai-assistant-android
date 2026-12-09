@@ -2,6 +2,7 @@ package com.pawnai.assistant.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,7 +27,7 @@ import kotlinx.coroutines.launch
 
 /** The Console's now-playing card: library track or radio station, with transport controls. Hidden when idle. */
 @Composable
-fun NowPlayingBar(app: PawnApp, modifier: Modifier = Modifier) {
+fun NowPlayingBar(app: PawnApp, modifier: Modifier = Modifier, onOpen: () -> Unit = {}) {
     val st by app.playback.state.collectAsState()
     if (!st.playing) return
     val scope = rememberCoroutineScope()
@@ -38,11 +39,12 @@ fun NowPlayingBar(app: PawnApp, modifier: Modifier = Modifier) {
             .padding(horizontal = 10.dp, vertical = 6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+            // Tap the titles for the full Player page (also a swipe right from the Console).
+            Column(Modifier.weight(1f).clickable(onClick = onOpen)) {
                 Text(
                     (if (radio) "RADIO" else "LIBRARY") +
                         (if (!radio && st.total > 1) " · ${st.index + 1}/${st.total}" else "") +
-                        (if (st.ducked) " · ducked" else "") + (if (st.paused) " · paused" else ""),
+                        (if (st.ducked) " · ducked" else "") + (if (st.waiting) " · waiting" else if (st.paused) " · paused" else "") + "  ›",
                     color = Pawn.Muted, fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 2.sp,
                 )
                 Text(st.title.ifEmpty { "…" }, color = Pawn.Text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -52,7 +54,7 @@ fun NowPlayingBar(app: PawnApp, modifier: Modifier = Modifier) {
             }
             if (!radio) TextButton(onClick = { scope.launch { app.playback.prev() } }) { Text("⏮", color = Pawn.Cyan) }
             TextButton(onClick = { scope.launch { if (st.paused) app.playback.resume() else app.playback.pause() } }) {
-                Text(if (st.paused) "▶" else "⏸", color = Pawn.Cyan)
+                Text(if (st.paused) "▶" else "❚❚", color = Pawn.Cyan)
             }
             if (!radio) TextButton(onClick = { scope.launch { app.playback.next() } }) { Text("⏭", color = Pawn.Cyan) }
             TextButton(onClick = { scope.launch { app.playback.stop() } }) { Text("■", color = Pawn.Amber) }

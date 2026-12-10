@@ -20,8 +20,8 @@ class PhoneSkill : Skill {
             Lang.EN to "pause or resume sharing your location, notifications, texts and calls",
         ),
         cues = mapOf(
-            Lang.IT to listOf("condivi*"),
-            Lang.EN to listOf("sharing", "share my", "stop sharing"),
+            Lang.IT to listOf("condivi*", "posizion*", "localizzazione"),
+            Lang.EN to listOf("sharing", "share my", "stop sharing", "my location"),
         ),
     )
 

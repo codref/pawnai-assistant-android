@@ -15,12 +15,14 @@ sealed interface Selection {
     data class Call(val invocation: Invocation) : Selection
     /** No tool fits; the model answered in words. */
     data class Reply(val text: String) : Selection
+    /** Nothing usable, and why ("unknown", "timer.set: missing duration"). */
+    data class None(val why: String) : Selection
 }
 
 /**
  * Picks a tool for utterances the fast path did not understand. Implemented by the on-device LLM
  * (function calling over [com.pawnai.assistant.sdk.ToolSchemas]).
- * Null = no opinion (model unavailable, invalid call).
+ * Null = no opinion and no reason to give; prefer [Selection.None].
  */
 fun interface ToolSelector {
     suspend fun select(utterance: String, lang: Lang, registry: SkillRegistry): Selection?
@@ -34,8 +36,8 @@ sealed interface Reply {
     data class Words(val text: String) : Reply
     /** A conversational skill (pawn-server) answered; its floor rules apply. */
     data class Converse(val skillId: String, val result: SkillResult) : Reply
-    /** Could not answer: try the next backend. */
-    data object Declined : Reply
+    /** Could not answer ([why]): try the next backend. */
+    data class Declined(val why: String = "declined") : Reply
 }
 
 /**
@@ -61,8 +63,9 @@ class SelectorBackend(
     override suspend fun reply(utterance: String, ctx: SkillContext, registry: SkillRegistry): Reply =
         when (val s = selector.select(utterance, ctx.lang, registry)) {
             is Selection.Call -> Reply.Call(s.invocation)
-            is Selection.Reply -> if (s.text.isBlank()) Reply.Declined else Reply.Words(s.text)
-            null -> Reply.Declined
+            is Selection.Reply -> if (s.text.isBlank()) Reply.Declined() else Reply.Words(s.text)
+            is Selection.None -> Reply.Declined(s.why)
+            null -> Reply.Declined()
         }
 }
 
@@ -74,8 +77,8 @@ class SkillBackend(
 ) : ReplyBackend {
     override fun unavailable(ctx: SkillContext) = availability(ctx)
     override suspend fun reply(utterance: String, ctx: SkillContext, registry: SkillRegistry): Reply {
-        val skill = registry.skill(skillId) ?: return Reply.Declined
-        return skill.tryConverse(utterance, ctx)?.let { Reply.Converse(skillId, it) } ?: Reply.Declined
+        val skill = registry.skill(skillId) ?: return Reply.Declined()
+        return skill.tryConverse(utterance, ctx)?.let { Reply.Converse(skillId, it) } ?: Reply.Declined()
     }
 }
 
@@ -91,6 +94,8 @@ data class Turn(
     val backend: String? = null,
     /** Backends passed over on the way, with the reason ("pawn: unreachable"). */
     val skipped: List<String> = emptyList(),
+    /** What the local-first pass did: the cue it saw or not, and what each selector said. For [TurnLog]. */
+    val localFirst: List<String> = emptyList(),
 )
 
 /**
@@ -123,9 +128,14 @@ class Router(
     private var lastActive: String? = null
 
     suspend fun handle(utterance: String, ctx: SkillContext): Turn {
+        asked.clear()
+        tried.clear()
+        return route(utterance, ctx).copy(localFirst = tried.toList())
+    }
+
+    private suspend fun route(utterance: String, ctx: SkillContext): Turn {
         val lang = ctx.lang
         if (utterance.isBlank()) return Turn(Route.EMPTY, null, null, SkillResult.Silent)
-        asked.clear()
 
         floorHolder?.let { holderId ->
             val holder = registry.skill(holderId)
@@ -140,7 +150,7 @@ class Router(
                 localFirst(utterance, ctx, holderId)?.let { return it }
                 holder.tryConverse(utterance, ctx)?.let { return apply(Route.FLOOR_CONVERSE, holder, null, it) }
                 // The holder (pawn-server) can't answer: let the rest of the chain try, else say why.
-                val skipped = listOf("${chain.firstOrNull { it.skillId == holderId }?.id ?: holderId}: unreachable")
+                val skipped = mutableListOf("${chain.firstOrNull { it.skillId == holderId }?.id ?: holderId}: unreachable")
                 chain(utterance, ctx, exclude = holderId, skipped)?.let { return it }
                 return apply(Route.FLOOR_CONVERSE, holder, null, holder.converse(utterance, ctx))
                     .copy(skipped = skipped)
@@ -166,15 +176,23 @@ class Router(
      * in [asked], so if the chain reaches that backend later it answers without a second model run.
      */
     private suspend fun localFirst(utterance: String, ctx: SkillContext, conversational: String): Turn? {
-        registry.cuedSkill(utterance, ctx.lang, exclude = remoteSkills + conversational) ?: return null
+        val cue = registry.cuedSkill(utterance, ctx.lang, exclude = remoteSkills + conversational)
+        tried += "cue: ${cue ?: "none"}"
+        if (cue == null) return null
         for (backend in chain) {
-            if (backend.skillId != null || backend.unavailable(ctx) != null) continue
+            if (backend.skillId != null) continue
+            backend.unavailable(ctx)?.let { why -> tried += "${backend.id}: $why"; continue }
             val reply = backend.reply(utterance, ctx, registry)
             val call = (reply as? Reply.Call)?.invocation
             if (call != null && call.skillId !in remoteSkills && call.skillId != conversational && registry.skill(call.skillId) != null) {
                 return run(Route.TOOL_CALL, call, ctx).copy(backend = backend.id)
             }
             asked[backend.id] = reply
+            tried += "${backend.id}: " + when (reply) {
+                is Reply.Call -> "picked ${reply.invocation.intentId}"
+                is Reply.Declined -> reply.why
+                else -> "answered in words"
+            }
         }
         return null
     }
@@ -182,12 +200,16 @@ class Router(
     /** Replies the local-first pass already got this turn, by backend id (the chain reuses them). */
     private val asked = mutableMapOf<String, Reply>()
 
-    private suspend fun chain(utterance: String, ctx: SkillContext, exclude: String?, skippedIn: List<String>): Turn? {
-        val skipped = skippedIn.toMutableList()
+    /** This turn's [Turn.localFirst]. */
+    private val tried = mutableListOf<String>()
+
+    /** Adds every backend it passes over to [skipped], also when none answers. */
+    private suspend fun chain(utterance: String, ctx: SkillContext, exclude: String?, skipped: MutableList<String>): Turn? {
         val usable = chain.filter { exclude == null || it.skillId != exclude }
         for (backend in usable) {
             backend.unavailable(ctx)?.let { why -> skipped += "${backend.id}: $why"; continue }
             val reply = asked[backend.id] ?: backend.reply(utterance, ctx, registry)
+            var why = "declined"
             val turn = when (reply) {
                 is Reply.Call -> {
                     // A tool call into a remote skill (Gemma's "ask pawn") only counts while that
@@ -196,14 +218,14 @@ class Router(
                     val via = chain.firstOrNull { it.skillId == target }
                     val blocked = target == exclude || registry.skill(target) == null ||
                         (target in remoteSkills && (via == null || via !in usable || via.unavailable(ctx) != null))
-                    if (blocked) null else run(Route.TOOL_CALL, reply.invocation, ctx)
+                    if (blocked) { why = "picked ${reply.invocation.intentId}, not available"; null } else run(Route.TOOL_CALL, reply.invocation, ctx)
                 }
                 is Reply.Words -> Turn(Route.LLM_REPLY, null, null, SkillResult.say(reply.text))
                 is Reply.Converse -> registry.skill(reply.skillId)?.let { apply(Route.FALLBACK, it, null, reply.result) }
-                Reply.Declined -> null
+                is Reply.Declined -> { why = reply.why; null }
             }
             if (turn != null) return turn.copy(backend = backend.id, skipped = skipped)
-            skipped += "${backend.id}: declined"
+            skipped += "${backend.id}: $why"
         }
         return null
     }

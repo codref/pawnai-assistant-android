@@ -125,6 +125,17 @@ Code layout:
 - `app/.../bridge/`: collectors, outbox (SQLite), WorkManager upload and command workers, the push service.
 - `app/src/sideload/`: content-provider collectors and `SEND_SMS`.
 
+## Intent log
+
+Every turn the exact fast path did not settle is logged on the phone with the reason each step passed
+("cue: none", "remote: timer.set: missing duration"), in `files/logs/intent.jsonl`. It holds what you
+said, conversations included, never the replies. It is never uploaded and is capped at about 1 MB.
+
+- `scripts/intent-log.sh` pulls and prints it over adb. `--fixtures` prints lines to label and add to
+  pawnai's `contracts/utterances/misheard.fixtures`.
+- `scripts/export-intent-catalog.sh` refreshes the prompt and schema that pawnai's
+  `scripts/eval_intents.py` uses. Run it after changing a skill's intents.
+
 ## Library playback and radio
 
 One Media3 player (`app/.../playback/PlaybackHub.kt`) plays either the Pawn library or a radio

@@ -22,7 +22,7 @@ import kotlinx.serialization.json.putJsonObject
 /**
  * The server's small LLM as a tool selector (`POST /v1/pawn/edge/intent`): it picks one of the
  * skills' intents, with slots, under a JSON schema built from the same [ToolSchemas] the on-device
- * model gets. "unknown" or any failure is no opinion, so the reply chain moves on; failures trip
+ * model gets. "unknown" or any failure is a [Selection.None] with the reason, so the reply chain moves on; failures trip
  * [gate]. Port of the Linux `RemoteIntentLLM` (`commands/llm.py` prompt and schema).
  */
 class RemoteToolSelector(
@@ -35,17 +35,18 @@ class RemoteToolSelector(
         private set
 
     override suspend fun select(utterance: String, lang: Lang, registry: SkillRegistry): Selection? {
-        if (gate.unavailable(EdgeRole.LLM) != null) return null
+        gate.unavailable(EdgeRole.LLM)?.let { return Selection.None(it) }
         val skills = registry.skills
         val reply = try {
             withContext(Dispatchers.IO) { client().intent(systemPrompt(skills), utterance, schema(skills), model()) }
         } catch (e: EdgeException) {
             gate.failed(EdgeRole.LLM, e)
-            return null
+            return Selection.None("failed: ${e.message}")
         }
         gate.ok(EdgeRole.LLM)
         lastModel = reply.model
-        return parse(reply.content, skills, lang, utterance)?.let { Selection.Call(it) }
+        var why = "declined"
+        return parse(reply.content, skills, lang, utterance) { why = it }?.let { Selection.Call(it) } ?: Selection.None(why)
     }
 
     companion object {
@@ -86,13 +87,16 @@ class RemoteToolSelector(
             put("additionalProperties", false)
         }
 
-        /** The model's JSON → a validated invocation; null for unknown, invalid or not exposed. */
-        fun parse(content: String, skills: List<Skill>, lang: Lang, utterance: String): com.pawnai.assistant.sdk.Invocation? {
-            val o = runCatching { Json.parseToJsonElement(content) as? JsonObject }.getOrNull() ?: return null
-            val intent = (o["intent"] as? JsonPrimitive)?.contentOrNull ?: return null
-            if (intent == UNKNOWN) return null
+        /** The model's JSON → a validated invocation; null (and [onReject] the reason) for unknown, invalid or not exposed. */
+        fun parse(
+            content: String, skills: List<Skill>, lang: Lang, utterance: String, onReject: (String) -> Unit = {},
+        ): com.pawnai.assistant.sdk.Invocation? {
+            val o = runCatching { Json.parseToJsonElement(content) as? JsonObject }.getOrNull()
+            val intent = (o?.get("intent") as? JsonPrimitive)?.contentOrNull
+            if (o == null || intent == null) { onReject("not an intent: ${content.take(80)}"); return null }
+            if (intent == UNKNOWN) { onReject(UNKNOWN); return null }
             val args = JsonObject(o.filterKeys { it != "intent" }.filterValues { it !is JsonNull })
-            return ToolSchemas.decode(skills, ToolSchemas.toolName(intent), args, lang, utterance)
+            return ToolSchemas.decode(skills, ToolSchemas.toolName(intent), args, lang, utterance, onReject)
         }
     }
 }

@@ -263,6 +263,8 @@ class RouterTest {
 
         // No cue: straight to pawn, the LLM never runs.
         val talk = r.handle("raccontami una barzelletta", ctx)
+        assertThat(t.localFirst).containsExactly("cue: timer")
+        assertThat(talk.localFirst).containsExactly("cue: none")
         assertThat(talk.route).isEqualTo(Route.FALLBACK)
         assertThat(picker.runs).isEqualTo(1)
     }
@@ -289,6 +291,7 @@ class RouterTest {
         assertThat(t.route).isEqualTo(Route.FALLBACK)
         assertThat(t.backend).isEqualTo("pawn")
         assertThat(runs).isEqualTo(1)
+        assertThat(t.localFirst).containsExactly("cue: timer", "local: answered in words")
 
         // pawn-server down: the LLM's answer from the local-first pass is reused, not asked again.
         flaky.online = false

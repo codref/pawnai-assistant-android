@@ -27,4 +27,18 @@ class RemoteToolSelectorTest {
         assertThat(RemoteToolSelector.parse("""{"intent":"clock.time","bogus":1}""", skills, Lang.IT, "x")).isNull()
         assertThat(RemoteToolSelector.parse("not json", skills, Lang.IT, "x")).isNull()
     }
+
+    @Test fun parseSaysWhyItRejected() {
+        fun why(content: String): String? {
+            var why: String? = null
+            RemoteToolSelector.parse(content, skills, Lang.IT, "x") { why = it }
+            return why
+        }
+        assertThat(why("""{"intent":"unknown"}""")).isEqualTo("unknown")
+        assertThat(why("""{"intent":"timer.set"}""")).isEqualTo("timer.set: missing duration")
+        assertThat(why("""{"intent":"timer.set","duration":"boh"}""")).isEqualTo("timer.set: bad duration \"boh\"")
+        assertThat(why("""{"intent":"clock.time","bogus":1}""")).isEqualTo("clock.time: unexpected bogus")
+        assertThat(why("not json")).isEqualTo("not an intent: not json")
+        assertThat(why("""{"intent":"clock.time"}""")).isNull()
+    }
 }

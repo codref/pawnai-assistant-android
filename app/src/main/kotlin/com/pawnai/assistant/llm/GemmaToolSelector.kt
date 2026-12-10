@@ -95,7 +95,7 @@ class GemmaToolSelector(
 
     override suspend fun select(utterance: String, lang: Lang, registry: SkillRegistry): Selection? = withContext(thread) {
         val conv = runCatching { (warm ?: scope.async { newConversation() }).await() }.getOrElse {
-            Log.w(TAG, "LLM unavailable", it); warm = null; return@withContext null
+            Log.w(TAG, "LLM unavailable", it); warm = null; return@withContext Selection.None("failed to load: ${it.message}")
         }
         warm = null
         ready.value = false
@@ -106,13 +106,15 @@ class GemmaToolSelector(
             val call = reply.toolCalls.firstOrNull()
             if (call != null) {
                 val args = JsonObject(call.arguments.mapValues { (_, v) -> json(v) })
-                ToolSchemas.decode(registry.skills, call.name, args, lang, utterance)?.let { Selection.Call(it) }
+                var why = "declined"
+                ToolSchemas.decode(registry.skills, call.name, args, lang, utterance) { why = it }?.let { Selection.Call(it) }
+                    ?: Selection.None(why)
             } else {
                 val text = reply.contents.contents.filterIsInstance<Content.Text>().joinToString(" ") { it.text }.trim()
                 text.takeIf { it.isNotEmpty() }?.let { Selection.Reply(it) }
             }
         } catch (e: Exception) {
-            Log.w(TAG, "LLM turn failed", e); null
+            Log.w(TAG, "LLM turn failed", e); Selection.None("failed: ${e.message}")
         } finally {
             conv.close()
             warm = scope.async { newConversation().also { ready.value = true } }

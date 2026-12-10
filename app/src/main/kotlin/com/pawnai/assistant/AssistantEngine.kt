@@ -109,6 +109,8 @@ class AssistantBrain(context: Context) {
         BackendId.REMOTE -> edge.gate.unavailable(com.pawnai.assistant.edge.EdgeRole.LLM)
     }
     private val mutex = Mutex()
+    /** What the fast path missed, and why, for the intent test set. Stays on the phone. */
+    private val turnLog = com.pawnai.assistant.brain.TurnLog(java.io.File(app.getExternalFilesDir("logs"), "intent.jsonl"))
 
     private val _turns = MutableStateFlow<List<TurnEntry>>(emptyList())
     val turns: StateFlow<List<TurnEntry>> = _turns
@@ -153,8 +155,18 @@ class AssistantBrain(context: Context) {
     suspend fun handle(utterance: String, lang: Lang, announce: (String) -> Unit = {}): Turn =
         mutex.withLock {
             router.chain = chain()
-            phrased(router.handle(utterance, context(lang, announce)), utterance, lang)
+            val turn = router.handle(utterance, context(lang, announce))
+            logTurn(utterance, lang, turn)
+            phrased(turn, utterance, lang)
         }.also(::pullServerCommands)
+
+    private fun logTurn(utterance: String, lang: Lang, turn: Turn) {
+        val at = System.currentTimeMillis()
+        app.scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { turnLog.add(utterance, lang, turn, at) }
+                .onFailure { android.util.Log.w("PawnBrain", "intent log: ${it.message}") }
+        }
+    }
 
     /**
      * Pawn's tools queue commands for this phone (`media_play`, `media_control`, …) without waiting,
@@ -199,6 +211,7 @@ class AssistantBrain(context: Context) {
         val said = (turn.result.speech as? com.pawnai.assistant.sdk.Speech.Text)?.text.orEmpty()
         buildString {
             append(turn.backend ?: turn.skillId ?: "-").append(" · ").append(turn.route.name.lowercase()).append(" · ").append(ms).append(" ms")
+            if (turn.localFirst.isNotEmpty()) append("\nlocal first: ").append(turn.localFirst.joinToString("; "))
             if (turn.skipped.isNotEmpty()) append("\nskipped: ").append(turn.skipped.joinToString("; "))
             if (said.isNotBlank()) append("\n“").append(said).append("”")
         }

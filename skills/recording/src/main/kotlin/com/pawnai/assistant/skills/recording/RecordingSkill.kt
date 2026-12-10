@@ -32,7 +32,7 @@ class RecordingSkill(
         id = "recording",
         name = mapOf(Lang.IT to "Registratore", Lang.EN to "Recorder"),
         summary = mapOf(Lang.IT to "registrare le riunioni", Lang.EN to "record meetings"),
-        cues = mapOf(Lang.IT to listOf("registra*"), Lang.EN to listOf("recording")),
+        cues = mapOf(Lang.IT to listOf("registra*"), Lang.EN to listOf("record*")),
     )
 
     override val intents = listOf(
@@ -45,6 +45,7 @@ class RecordingSkill(
         },
         intent("recording.stop") {
             description = "The user wants to stop the recording"
+            confirm("Fermo la registrazione?", "Stop the recording?")
             phrases(Lang.IT, "(ferma|termina|chiudi) la registrazione", "stop [alla] registrazione", "smetti di registrare", "basta registrare")
             phrases(Lang.EN, "stop [the] recording", "end the recording")
         },
@@ -55,7 +56,8 @@ class RecordingSkill(
         },
         intent("recording.note") {
             description = "The user dictates a note for the recording"
-            slot("text", SlotType.FreeText(maxLength = 500), "The note text")
+            slot("text", SlotType.FreeText(maxLength = 500), "The note text", ask = "Cosa devo annotare?" to "What should I note down?")
+            examples("annota nella registrazione che il budget è approvato", "note for the recording: ask Marco")
             phrase = false
         },
         intent("recording.status") {
@@ -71,6 +73,7 @@ class RecordingSkill(
         },
         intent("recording.ambient_discard") {
             description = "The user wants the conversation being recorded automatically to be thrown away"
+            confirm("Butto via questa registrazione?", "Throw this recording away?")
             phrase = false
             phrases(Lang.IT, "scarta questa conversazione", "non registrare questa conversazione", "butta via questa registrazione")
             phrases(Lang.EN, "discard this conversation")
@@ -101,6 +104,8 @@ class RecordingSkill(
     }
 
     override fun active(): Boolean = recorder?.status?.value?.recording == true
+
+    override fun situation(ctx: SkillContext) = if (active()) "a recording is running" else null
 
     private fun recorder(ctx: SkillContext) = ctx.services.get<RecorderControl>() ?: recorder
 

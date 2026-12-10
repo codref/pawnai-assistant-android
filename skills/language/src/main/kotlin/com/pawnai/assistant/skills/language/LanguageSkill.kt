@@ -26,6 +26,7 @@ class LanguageSkill : Skill {
         id = "language",
         name = mapOf(Lang.IT to "Lingua", Lang.EN to "Language"),
         summary = mapOf(Lang.IT to "cambiare lingua", Lang.EN to "switch language"),
+        cues = mapOf(Lang.IT to listOf("parla in", "parliamo in", "lingua"), Lang.EN to listOf("speak", "talk in", "language")),
     )
 
     private val language = SlotType.Choice(
@@ -41,6 +42,7 @@ class LanguageSkill : Skill {
             exposeToLlm = true
             phrase = false // the confirmation is already in the new language
             slot("language", language, "The language code (it, en, fr, de, es, pt) or auto", required = false)
+            examples("parla in tedesco", "speak italian", "lingua automatica")
             val lock = "[$POLITE] ($VERBS) [$PREPS] [l] {language}"
             val auto = listOf(
                 "(lingua|language|langue|sprache|idioma) [in] {language}",

@@ -125,6 +125,17 @@ Code layout:
 - `app/.../bridge/`: collectors, outbox (SQLite), WorkManager upload and command workers, the push service.
 - `app/src/sideload/`: content-provider collectors and `SEND_SMS`.
 
+## Understanding misheard commands
+
+What the exact phrases miss goes to the intent models before the Pawn conversation:
+- a word that is, or sounds like, a skill's cue ("taimer") asks every enabled model (Settings → Brain);
+- without one, only **Server model** is asked, and only outside a conversation, so talk stays fast;
+- a command with a required detail missing is asked about ("Per quanto tempo?"). The next sentence is
+  the answer; "lascia perdere" drops the question;
+- stopping or discarding a recording needs a "sì" when a model picked it, not when said exactly.
+
+The server model gets example phrases and what the phone is doing ("the radio is playing"), without titles.
+
 ## Intent log
 
 Every turn the exact fast path did not settle is logged on the phone with the reason each step passed

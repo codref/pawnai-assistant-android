@@ -32,36 +32,41 @@ object ToolSchemas {
         skills.flatMap { it.intents }.filter { it.exposeToLlm }.forEach { add(forIntent(it)) }
     }
 
+    /** What a model's tool call amounts to. */
+    sealed interface Decoded {
+        data class Ok(val invocation: Invocation) : Decoded
+        /** The right shape, but required [slot] is missing or unusable; [invocation] has the others. */
+        data class Incomplete(val invocation: Invocation, val slot: SlotSpec, val why: String) : Decoded
+        data class Bad(val why: String) : Decoded
+    }
+
+    /** Turn a model tool call into an [Invocation], or null if the name or any argument is invalid. */
+    fun decode(skills: List<Skill>, name: String, arguments: JsonObject, lang: Lang, utterance: String): Invocation? =
+        (read(skills, name, arguments, lang, utterance) as? Decoded.Ok)?.invocation
+
     /**
-     * Turn a model tool call into an [Invocation], or null if the name or any argument is invalid;
-     * [onReject] then gets the reason ("timer.set: missing duration").
+     * [decode] with the reason when it fails. A required slot the model left out or garbled is looked
+     * for in the [utterance] itself first. A bad optional slot rejects the call: dropping it could
+     * widen the command ("stop sharing my location" → stop sharing everything).
      */
-    fun decode(
-        skills: List<Skill>, name: String, arguments: JsonObject, lang: Lang, utterance: String,
-        onReject: (String) -> Unit = {},
-    ): Invocation? {
+    fun read(skills: List<Skill>, name: String, arguments: JsonObject, lang: Lang, utterance: String): Decoded {
         for (skill in skills) for (intent in skill.intents) {
             if (!intent.exposeToLlm || toolName(intent.id) != name) continue
+            arguments.keys.firstOrNull { k -> intent.slot(k) == null }?.let { return Decoded.Bad("${intent.id}: unexpected $it") }
             val slots = mutableMapOf<String, Any>()
+            var open: Pair<SlotSpec, String>? = null
             for (spec in intent.slots) {
                 val raw = arguments[spec.name]
-                if (raw == null) {
-                    if (!spec.required) continue
-                    onReject("${intent.id}: missing ${spec.name}")
-                    return null
-                }
-                slots[spec.name] = spec.type.decode(raw, lang) ?: run {
-                    onReject("${intent.id}: bad ${spec.name} $raw")
-                    return null
-                }
+                if (raw == null && !spec.required) continue
+                val value = raw?.let { spec.type.decode(it, lang) } ?: if (spec.required) spec.type.find(utterance, lang) else null
+                if (value != null) { slots[spec.name] = value; continue }
+                val why = if (raw == null) "${intent.id}: missing ${spec.name}" else "${intent.id}: bad ${spec.name} $raw"
+                if (!spec.required || open != null) return Decoded.Bad(why)
+                open = spec to why
             }
-            arguments.keys.firstOrNull { k -> intent.slots.none { it.name == k } }?.let { k ->
-                onReject("${intent.id}: unexpected $k")
-                return null
-            }
-            return Invocation(skill.manifest.id, intent.id, slots, lang, utterance, Invocation.Source.TOOL_CALL)
+            val call = Invocation(skill.manifest.id, intent.id, slots, lang, utterance, Invocation.Source.TOOL_CALL)
+            return open?.let { (spec, why) -> Decoded.Incomplete(call, spec, why) } ?: Decoded.Ok(call)
         }
-        onReject("no such tool: $name")
-        return null
+        return Decoded.Bad("no such tool: $name")
     }
 }

@@ -34,29 +34,37 @@ class RemoteToolSelector(
     @Volatile var lastModel: String? = null
         private set
 
-    override suspend fun select(utterance: String, lang: Lang, registry: SkillRegistry): Selection? {
+    override suspend fun select(utterance: String, lang: Lang, registry: SkillRegistry) = select(utterance, lang, registry, "")
+
+    override suspend fun select(utterance: String, lang: Lang, registry: SkillRegistry, now: String): Selection? {
         gate.unavailable(EdgeRole.LLM)?.let { return Selection.None(it) }
         val skills = registry.skills
         val reply = try {
-            withContext(Dispatchers.IO) { client().intent(systemPrompt(skills), utterance, schema(skills), model()) }
+            withContext(Dispatchers.IO) { client().intent(systemPrompt(skills), message(utterance, now), schema(skills), model()) }
         } catch (e: EdgeException) {
             gate.failed(EdgeRole.LLM, e)
             return Selection.None("failed: ${e.message}")
         }
         gate.ok(EdgeRole.LLM)
         lastModel = reply.model
-        var why = "declined"
-        return parse(reply.content, skills, lang, utterance) { why = it }?.let { Selection.Call(it) } ?: Selection.None(why)
+        return parse(reply.content, skills, lang, utterance)
     }
 
     companion object {
         const val UNKNOWN = "unknown"
 
+        private const val MAX_UTTERANCE = 300
+        private const val MAX_NOW = 180
+
         private const val HEADER =
             "You are the command parser of a voice assistant. The user speaks Italian, English or another language " +
-                "(the intents and slots stay the same in every language); the text comes from speech recognition and " +
-                "may contain mistakes. Reply with ONE JSON object: the intent plus only the slots the user mentioned. " +
-                "If no intent fits, reply {\"intent\": \"unknown\"}."
+                "(the intents and slots stay the same in every language). The text comes from speech recognition: words may " +
+                "be misspelled, split, joined or replaced by others that sound alike. Work out what the user most likely " +
+                "said, as a person would, and pick the intent they want. " +
+                "Reply with ONE JSON object: the intent plus only the slots the user mentioned. Pick an intent even when one " +
+                "of its slots was not said. Reply {\"intent\": \"unknown\"} when the user asks a question or talks about a " +
+                "subject instead of giving a command, or when the text makes no sense. " +
+                "A first line \"Now: …\" says what the device is doing; use it to understand words like \"it\" or \"stop that\"."
 
         fun exposed(skills: List<Skill>) = skills.flatMap { it.intents }.filter { it.exposeToLlm }
 
@@ -65,9 +73,16 @@ class RemoteToolSelector(
             for (i in exposed(skills)) {
                 append("- ").append(i.id).append(": ").append(i.description)
                 if (i.slots.isNotEmpty()) append(" (slots: ").append(i.slots.joinToString(", ") { "${it.name}: ${it.description}" }).append(')')
+                if (i.examples.isNotEmpty()) append(". E.g. ").append(i.examples.joinToString(", ") { "\"$it\"" })
                 append('\n')
             }
             append("- ").append(UNKNOWN).append(": anything else\n")
+        }
+
+        /** The user message. What is going on goes here, not in the system prompt, which the server's model caches. */
+        fun message(utterance: String, now: String): String {
+            val said = utterance.trim().take(MAX_UTTERANCE)
+            return if (now.isBlank()) said else "Now: ${now.take(MAX_NOW)}\nUser: $said"
         }
 
         fun schema(skills: List<Skill>): JsonObject = buildJsonObject {
@@ -87,16 +102,14 @@ class RemoteToolSelector(
             put("additionalProperties", false)
         }
 
-        /** The model's JSON → a validated invocation; null (and [onReject] the reason) for unknown, invalid or not exposed. */
-        fun parse(
-            content: String, skills: List<Skill>, lang: Lang, utterance: String, onReject: (String) -> Unit = {},
-        ): com.pawnai.assistant.sdk.Invocation? {
+        /** The model's JSON → a validated call, a question for a missing slot, or the reason there is none. */
+        fun parse(content: String, skills: List<Skill>, lang: Lang, utterance: String): Selection {
             val o = runCatching { Json.parseToJsonElement(content) as? JsonObject }.getOrNull()
             val intent = (o?.get("intent") as? JsonPrimitive)?.contentOrNull
-            if (o == null || intent == null) { onReject("not an intent: ${content.take(80)}"); return null }
-            if (intent == UNKNOWN) { onReject(UNKNOWN); return null }
+            if (o == null || intent == null) return Selection.None("not an intent: ${content.take(80)}")
+            if (intent == UNKNOWN) return Selection.None(UNKNOWN)
             val args = JsonObject(o.filterKeys { it != "intent" }.filterValues { it !is JsonNull })
-            return ToolSchemas.decode(skills, ToolSchemas.toolName(intent), args, lang, utterance, onReject)
+            return Selection.of(ToolSchemas.read(skills, ToolSchemas.toolName(intent), args, lang, utterance))
         }
     }
 }

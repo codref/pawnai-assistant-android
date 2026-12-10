@@ -31,7 +31,10 @@ class PlacesSkill(private val sensors: SensorControl? = null) : Skill {
         id = "places",
         name = mapOf(Lang.IT to "Luoghi", Lang.EN to "Places"),
         summary = mapOf(Lang.IT to "ricordare dove hai parcheggiato", Lang.EN to "remember where you parked"),
-        cues = mapOf(Lang.IT to listOf("parcheggi*"), Lang.EN to listOf("parked", "parking")),
+        cues = mapOf(
+            Lang.IT to listOf("parcheggi*", "la macchina", "l auto", "quanti passi", "ho camminato", "questo posto", "ho segnato", "spostamenti"),
+            Lang.EN to listOf("parked", "parking", "the car", "my car", "steps", "this place", "this spot", "my movements"),
+        ),
     )
 
     override val intents = listOf(
@@ -64,18 +67,21 @@ class PlacesSkill(private val sensors: SensorControl? = null) : Skill {
         intent("places.mark") {
             description = "The user wants the current position remembered as a named place"
             phrase = false
-            slot("label", SlotType.FreeText(maxLength = 40), "The place name, e.g. palestra")
+            slot("label", SlotType.FreeText(maxLength = 40), "The place name, e.g. palestra", ask = "Come lo chiamo?" to "What should I call it?")
+            examples("ricorda questo posto come ufficio", "save this spot as gym")
             phrases(Lang.IT, "(ricorda|ricordati|segna|memorizza|salva) questo (posto|luogo) come {label}", "chiama questo posto {label}")
             phrases(Lang.EN, "(remember|save|mark) this (place|spot) as {label}", "call this place {label}")
         },
         intent("places.find") {
             description = "The user asks where a place they marked by name is"
             phrase = false
-            slot("label", SlotType.FreeText(maxLength = 40), "The place name the user marked")
+            slot("label", SlotType.FreeText(maxLength = 40), "The place name the user marked", ask = "Quale posto?" to "Which place?")
+            examples("dove ho segnato ufficio", "where did i mark gym")
             phrases(Lang.IT, "dove ho segnato {label}", "quanto dista il posto {label}")
             phrases(Lang.EN, "where did i mark {label}", "how far is the place {label}")
         },
         intent("places.stats") {
+            examples("quanti passi ho fatto ieri", "how much did i walk today")
             description = "The user asks how much they walked / travelled / how many steps, today or over a period"
             phrase = false
             slot("range", RANGE, "today | yesterday | week | month", required = false)
@@ -92,6 +98,7 @@ class PlacesSkill(private val sensors: SensorControl? = null) : Skill {
             )
         },
         intent("places.top") {
+            examples("dove sono stato ieri", "where have i been today")
             description = "The user asks where they spent most of their time, today or over a period"
             phrase = false
             slot("range", RANGE, "today | yesterday | week | month", required = false)

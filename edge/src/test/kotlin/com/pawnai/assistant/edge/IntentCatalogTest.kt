@@ -2,6 +2,7 @@ package com.pawnai.assistant.edge
 
 import com.pawnai.assistant.sdk.Skill
 import com.pawnai.assistant.sdk.SkillRegistry
+import com.pawnai.assistant.sdk.SlotType
 import com.pawnai.assistant.skills.clock.ClockSkill
 import com.pawnai.assistant.skills.core.CoreSkill
 import com.pawnai.assistant.skills.handsfree.HandsFreeSkill
@@ -48,7 +49,14 @@ class IntentCatalogTest {
                 for (i in RemoteToolSelector.exposed(skills)) addJsonObject {
                     put("id", i.id)
                     put("description", i.description)
+                    // A pick of a remote skill's intent (pawn.ask) goes to the conversation.
+                    put("conversation", i.id.startsWith("pawn."))
                     putJsonArray("required") { i.slots.filter { it.required }.forEach { add(it.name) } }
+                    // Left out, the phone asks for these instead of dropping the command.
+                    putJsonArray("asks") { i.slots.filter { it.ask.isNotEmpty() }.forEach { add(it.name) } }
+                    // Left out, the phone looks for these in the words itself.
+                    putJsonArray("durations") { i.slots.filter { it.type is SlotType.Duration }.forEach { add(it.name) } }
+                    putJsonArray("examples") { i.examples.forEach { add(it) } }
                     putJsonObject("phrases") {
                         i.phrases.forEach { (lang, list) -> putJsonArray(lang.code) { list.forEach { add(JsonPrimitive(it)) } } }
                     }
@@ -65,12 +73,20 @@ class IntentCatalogTest {
         assertThat(misheard.groupBy { it.lang to it.utterance }.filterValues { it.size > 1 }.keys).isEmpty()
     }
 
+    /** The prompt's examples must not be test lines: the score would mean nothing. */
+    @Test fun noTestLineIsInThePrompt() {
+        val examples = RemoteToolSelector.exposed(skills).flatMap { it.examples }.map { com.pawnai.assistant.sdk.Text.normalize(it) }.toSet()
+        assertThat(misheard.map { com.pawnai.assistant.sdk.Text.normalize(it.utterance) }.filter { it in examples }).isEmpty()
+    }
+
     /** The fast path may miss these, but must not run something else. Prints today's baseline. */
     @Test fun fastPathNeverPicksTheWrongIntent() {
         val registry = SkillRegistry(skills)
         val got = misheard.associateWith { registry.matcher.match(it.utterance, it.lang)?.intent?.id }
         val missed = misheard.filter { it.intent != null && got[it] == null }
         val cued = missed.count { registry.cuedSkill(it.utterance, it.lang, exclude = setOf("pawn")) != null }
+        val talk = misheard.filter { it.intent == null }
+        println("talk: ${talk.count { registry.cuedSkill(it.utterance, it.lang, exclude = setOf("pawn")) != null }} of ${talk.size} have a cue")
         println("misheard: ${misheard.count { it.intent != null }} commands, ${missed.size} miss the fast path, $cued of those have a cue")
         assertThat(got.filter { (f, id) -> id != null && id != f.intent }.map { (f, id) -> "${f.utterance}: $id, not ${f.intent ?: "-"}" }).isEmpty()
     }

@@ -106,9 +106,7 @@ class GemmaToolSelector(
             val call = reply.toolCalls.firstOrNull()
             if (call != null) {
                 val args = JsonObject(call.arguments.mapValues { (_, v) -> json(v) })
-                var why = "declined"
-                ToolSchemas.decode(registry.skills, call.name, args, lang, utterance) { why = it }?.let { Selection.Call(it) }
-                    ?: Selection.None(why)
+                Selection.of(ToolSchemas.read(registry.skills, call.name, args, lang, utterance))
             } else {
                 val text = reply.contents.contents.filterIsInstance<Content.Text>().joinToString(" ") { it.text }.trim()
                 text.takeIf { it.isNotEmpty() }?.let { Selection.Reply(it) }

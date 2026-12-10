@@ -30,10 +30,15 @@ class MediaSkill(
         id = "media",
         name = mapOf(Lang.IT to "Libreria", Lang.EN to "Library"),
         summary = mapOf(Lang.IT to "riprodurre gli articoli e la musica della tua libreria", Lang.EN to "play articles and music from your library"),
+        cues = mapOf(
+            Lang.IT to listOf("riproduzione", "riproduci", "brano", "canzone", "collezione", "playlist", "in pausa", "ultimo articolo", "alla coda", "in coda", "avanti di", "indietro di"),
+            Lang.EN to listOf("playback", "track", "song", "collection", "playlist", "pause", "latest article", "last article", "queue", "skip"),
+        ),
     )
 
     override val intents = listOf(
         intent("media.play") {
+            examples("riproduci la collezione rock", "fammi ascoltare l'ultimo articolo", "play my music")
             description = "The user wants to listen to something from their Pawn library: the latest saved article, " +
                 "a collection/playlist/album, their own music, the listen queue, or an article about a topic"
             slot("what", SlotType.Choice(WHAT.associateWith { emptyList() }), "latest | music | listen | unread | collection | query", required = false)
@@ -42,6 +47,7 @@ class MediaSkill(
             phrase = false
         },
         intent("media.queue") {
+            examples("metti in coda la collezione rock", "add my latest article to the queue")
             description = "The user wants to add something from their Pawn library to what is playing: at the end of " +
                 "the queue, or right after the current item"
             slot("what", SlotType.Choice(WHAT.associateWith { emptyList() }), "latest | music | listen | unread | collection | query", required = false)
@@ -50,17 +56,18 @@ class MediaSkill(
             slot("at", SlotType.Choice(mapOf("end" to emptyList(), "next" to emptyList())), "end of the queue (default) or next", required = false)
             phrase = false
         },
-        intent("media.pause") { description = "The user wants to pause what is playing"; phrase = false },
-        intent("media.resume") { description = "The user wants to resume paused playback"; phrase = false },
-        intent("media.next") { description = "The user wants the next track or item"; phrase = false },
-        intent("media.prev") { description = "The user wants the previous track or to restart this one"; phrase = false },
+        intent("media.pause") { description = "The user wants to pause what is playing"; phrase = false; examples("metti in pausa", "pause it") },
+        intent("media.resume") { description = "The user wants to resume paused playback"; phrase = false; examples("riprendi la riproduzione", "resume playback") },
+        intent("media.next") { description = "The user wants the next track or item"; phrase = false; examples("prossimo brano", "next track") },
+        intent("media.prev") { description = "The user wants the previous track or to restart this one"; phrase = false; examples("brano precedente", "previous track") },
         intent("media.seek") {
+            examples("vai avanti di un minuto", "go back twenty seconds")
             description = "The user wants to jump forward or back in what is playing"
             slot("seconds", SlotType.Integer(min = -36_000, max = 36_000), "Seconds to jump; negative = back")
             phrase = false
         },
-        intent("media.stop") { description = "The user wants to stop library playback"; phrase = false },
-        intent("media.now") { description = "The user asks what is playing"; phrase = false },
+        intent("media.stop") { description = "The user wants to stop library playback"; phrase = false; examples("ferma la riproduzione", "stop playback") },
+        intent("media.now") { description = "The user asks what is playing"; phrase = false; examples("cosa c'è in riproduzione", "what's playing") },
     )
 
     override fun fastMatch(text: String, lang: Lang): FastMatch? {
@@ -172,6 +179,12 @@ class MediaSkill(
     }
 
     override fun active(): Boolean = playback?.state?.value?.source == PlaybackSource.MEDIA
+
+    override fun situation(ctx: SkillContext) = when {
+        !active() -> null
+        playback?.state?.value?.paused == true -> "library playback is paused"
+        else -> "something from the library is playing"
+    }
 
     companion object {
         val WHAT = listOf("latest", "music", "listen", "unread", "collection", "query")

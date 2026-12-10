@@ -31,10 +31,37 @@ class SkillRegistry(skills: List<Skill>) {
         }
     }
 
-    /** The first skill outside [exclude] whose [SkillManifest.cues] [utterance] mentions, or null. */
+    /** One-word cues long enough to recognise when misheard: skill id, word, and whether it is a stem. */
+    private val soundCues: Map<Lang, List<Triple<String, String, Boolean>>> = Lang.entries.associateWith { lang ->
+        skills.flatMap { s ->
+            s.manifest.cues[lang].orEmpty().mapNotNull { c ->
+                val word = Text.normalize(c.trimEnd().removeSuffix("*"))
+                Triple(s.manifest.id, word, c.trimEnd().endsWith("*")).takeIf { ' ' !in word && word.length >= MIN_SOUND_CUE }
+            }
+        }
+    }
+
+    /**
+     * The first skill outside [exclude] whose [SkillManifest.cues] [utterance] mentions, or null. After
+     * the exact cues, words that only sound like one count ("taimer", "tai mer", "reggistra").
+     */
     fun cuedSkill(utterance: String, lang: Lang, exclude: Set<String> = emptySet()): String? {
         val text = Text.normalize(utterance)
-        return cues.getValue(lang.canonical).firstOrNull { (id, re) -> id !in exclude && re.containsMatchIn(text) }?.first
+        cues.getValue(lang.canonical).firstOrNull { (id, re) -> id !in exclude && re.containsMatchIn(text) }?.let { return it.first }
+        val words = text.split(' ')
+        val heard = words + words.zipWithNext { a, b -> a + b }
+        return soundCues.getValue(lang.canonical).firstOrNull { (id, cue, stem) ->
+            id !in exclude && heard.any { w ->
+                Text.similarity(w, cue) >= SOUNDS_LIKE ||
+                    stem && (cue.length..cue.length + 1).any { n -> w.length > n && Text.similarity(w.take(n), cue) >= SOUNDS_LIKE }
+            }
+        }?.first
     }
+
+    private companion object {
+        const val MIN_SOUND_CUE = 5
+        const val SOUNDS_LIKE = 0.8
+    }
+
     fun manifests(): List<SkillManifest> = skills.map { it.manifest }
 }

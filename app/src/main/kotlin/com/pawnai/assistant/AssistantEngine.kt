@@ -86,7 +86,7 @@ class AssistantBrain(context: Context) {
     private val brainSettings = (app as PawnApp).brainSettings
     /** pawn-server's edge models: intent parsing, phrasing, speech recognition. */
     val edge = com.pawnai.assistant.llm.EdgeHub(server, brainSettings)
-    private val remoteBackend: ReplyBackend = SelectorBackend(BackendId.REMOTE.name.lowercase(), edge.selector) {
+    private val remoteBackend: ReplyBackend = SelectorBackend(BackendId.REMOTE.name.lowercase(), edge.selector, quick = true) {
         edge.gate.unavailable(com.pawnai.assistant.edge.EdgeRole.LLM)
     }
     private val localBackend: ReplyBackend? = llm?.let { SelectorBackend(BackendId.LOCAL.name.lowercase(), it) }

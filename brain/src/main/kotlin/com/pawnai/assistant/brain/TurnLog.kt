@@ -34,7 +34,7 @@ class TurnLog(private val file: File, private val maxBytes: Long = 512 * 1024) {
 
     companion object {
         fun wanted(turn: Turn): Boolean = when (turn.route) {
-            Route.EMPTY, Route.FAST_PATH, Route.FLOOR_INTENT -> false
+            Route.EMPTY, Route.FAST_PATH, Route.FLOOR_INTENT, Route.ANSWER -> false
             Route.FLOOR_LOCAL -> turn.invocation?.source == Invocation.Source.FUZZY
             else -> true
         }

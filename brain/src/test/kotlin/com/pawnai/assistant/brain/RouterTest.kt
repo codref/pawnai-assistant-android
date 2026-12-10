@@ -9,6 +9,7 @@ import com.pawnai.assistant.sdk.SkillManifest
 import com.pawnai.assistant.sdk.SkillRegistry
 import com.pawnai.assistant.sdk.SkillResult
 import com.pawnai.assistant.sdk.Speech
+import com.pawnai.assistant.sdk.ToolSchemas
 import com.pawnai.assistant.sdk.intent
 import com.pawnai.assistant.skills.clock.ClockSkill
 import com.pawnai.assistant.skills.core.CoreSkill
@@ -16,6 +17,7 @@ import com.pawnai.assistant.skills.timer.TimerSkill
 import com.pawnai.assistant.testkit.FakeSkillContext
 import com.pawnai.assistant.testkit.Fixtures
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.Test
 
@@ -299,6 +301,109 @@ class RouterTest {
         assertThat(down.route).isEqualTo(Route.LLM_REPLY)
         assertThat(down.backend).isEqualTo("local")
         assertThat(runs).isEqualTo(2)
+    }
+
+    /** A model that always gives [reply], and records what it was told. */
+    private class Scripted(var reply: Selection) : ToolSelector {
+        val heard = mutableListOf<String>()
+        val nows = mutableListOf<String>()
+        override suspend fun select(utterance: String, lang: Lang, registry: SkillRegistry): Selection { heard += utterance; return reply }
+        override suspend fun select(utterance: String, lang: Lang, registry: SkillRegistry, now: String): Selection {
+            nows += now
+            return select(utterance, lang, registry)
+        }
+    }
+
+    private fun picked(tool: String, said: String = "x", all: List<Skill> = skills) =
+        Selection.of(ToolSchemas.read(all, tool, JsonObject(emptyMap()), Lang.IT, said))
+
+    @Test fun withoutACueOnlyTheQuickModelIsAskedAndNotMidConversation() = runTest {
+        val slow = Scripted(Selection.None("unknown"))
+        val quick = Scripted(Selection.None("unknown"))
+        val r = Router(
+            SkillRegistry(skills),
+            listOf(SkillBackend("pawn", "chat"), SelectorBackend("local", slow), SelectorBackend("remote", quick, quick = true)),
+        ).apply { remoteSkills = setOf("chat") }
+        val first = r.handle("raccontami una barzelletta", ctx)
+        assertThat(first.route).isEqualTo(Route.FALLBACK)
+        assertThat(first.localFirst).containsExactly("cue: none", "remote: unknown")
+        assertThat(slow.heard).isEmpty()
+        assertThat(r.floorHolder).isEqualTo("chat")
+        r.handle("un'altra", ctx) // the conversation has the floor now: no detour
+        assertThat(quick.heard).hasSize(1)
+        r.handle("metti un taimer", ctx) // sounds like a cue: both are asked, floor or not
+        assertThat(slow.heard).hasSize(1)
+        assertThat(quick.heard).hasSize(2)
+    }
+
+    private fun asking(reply: Selection, all: List<Skill> = skills) =
+        Router(SkillRegistry(all), listOf(SkillBackend("pawn", "chat"), SelectorBackend("remote", Scripted(reply), quick = true)))
+            .apply { remoteSkills = setOf("chat") }
+
+    @Test fun aMissingDurationIsAskedForAndTheAnswerCompletesTheCommand() = runTest {
+        val r = asking(picked("timer_set"))
+        val q = r.handle("mi metteresti un taimer", ctx)
+        assertThat(q.route).isEqualTo(Route.ASK)
+        assertThat((q.result.speech as Speech.Text).text).isEqualTo("Per quanto tempo?")
+        assertThat(q.localFirst).containsExactly("cue: timer", "remote: timer.set: missing duration")
+        assertThat(ctx.timers.started).isEmpty()
+        val a = r.handle("direi cinque minuti", ctx)
+        assertThat(a.route).isEqualTo(Route.ANSWER)
+        assertThat(ctx.timers.started.single().first).isEqualTo(300)
+        assertThat(chat.heard).isEmpty()
+    }
+
+    @Test fun aQuestionIsDroppedByCancelByAnotherCommandAndByTalk() = runTest {
+        val r = asking(picked("timer_set"))
+        r.handle("mi metteresti un taimer", ctx)
+        val never = r.handle("lascia perdere", ctx)
+        assertThat(never.route).isEqualTo(Route.ANSWER)
+        assertThat(never.invocation).isNull() // not a generic "stop": nothing else is cancelled, the session goes on
+
+        r.handle("mi metteresti un taimer", ctx)
+        assertThat(r.handle("che ore sono", ctx).skillId).isEqualTo("clock")
+
+        r.chain = listOf(SkillBackend("pawn", "chat"))
+        assertThat(r.handle("cinque minuti", ctx).route).isEqualTo(Route.FALLBACK) // no question is open any more
+        assertThat(ctx.timers.started).isEmpty()
+    }
+
+    @Test fun aModelsGuessAtARiskyCommandNeedsAYes() = runTest {
+        var ran = 0
+        val risky = object : Skill {
+            override val manifest = SkillManifest("risky", mapOf(Lang.IT to "Risky"))
+            override val intents = listOf(
+                intent("risky.wipe") { description = "Wipe"; confirm("Cancello?", "Wipe it?"); phrases(Lang.IT, "cancella tutto") },
+            )
+            override suspend fun handle(call: Invocation, ctx: SkillContext): SkillResult { ran++; return SkillResult.say("Fatto.") }
+        }
+        val all = skills + risky
+        val r = asking(picked("risky_wipe", all = all), all)
+        assertThat((r.handle("togli di mezzo la roba", ctx).result.speech as Speech.Text).text).isEqualTo("Cancello?")
+        r.handle("no", ctx)
+        assertThat(ran).isEqualTo(0)
+        r.handle("togli di mezzo la roba", ctx)
+        assertThat(r.handle("Sì, certo.", ctx).route).isEqualTo(Route.ANSWER)
+        assertThat(ran).isEqualTo(1)
+        assertThat(r.handle("cancella tutto", ctx).route).isEqualTo(Route.FAST_PATH) // said exactly: no question
+        assertThat(ran).isEqualTo(2)
+    }
+
+    @Test fun theModelIsToldWhatIsGoingOn() = runTest {
+        val model = Scripted(Selection.None("unknown"))
+        val r = Router(SkillRegistry(skills), listOf(SelectorBackend("remote", model, quick = true)))
+        r.handle("boh", ctx)
+        r.handle("metti un timer di cinque minuti", ctx)
+        r.handle("toglilo", ctx)
+        assertThat(model.nows).containsExactly("", "a timer is running; last command: timer.set")
+    }
+
+    @Test fun cuesMatchMisheardWords() {
+        val reg = SkillRegistry(allSkills())
+        for (said in listOf("metti un taimer", "imposta un tai mer", "togli il temer")) assertThat(reg.cuedSkill(said, Lang.IT)).isEqualTo("timer")
+        assertThat(reg.cuedSkill("ferma la reggistrazione", Lang.IT)).isEqualTo("recording")
+        assertThat(reg.cuedSkill("spegni la rario", Lang.IT)).isNotNull() // any cue opens the gate; the model picks the skill
+        assertThat(reg.cuedSkill("raccontami una barzelletta", Lang.IT)).isNull()
     }
 
     @Test fun cuesMatchWholeWordsAndStems() {

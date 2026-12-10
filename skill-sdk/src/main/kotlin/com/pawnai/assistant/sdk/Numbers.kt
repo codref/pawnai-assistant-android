@@ -186,6 +186,25 @@ object Numbers {
         }
         return if (consumedAny && total > 0) total else null
     }
+
+    /**
+     * The longest duration said inside [text] ("fra dieci minuti spegni il forno" → 600), or null.
+     * Needs a unit: a bare number, or the "un" of "un timer", is not a duration here.
+     */
+    fun findDuration(text: String, spoken: Lang): Int? {
+        val lang = spoken.canonical
+        val tokens = Text.normalize(text).split(' ').filter { it.isNotEmpty() }
+        val unitMap = units.getValue(lang)
+        for (size in minOf(tokens.size, MAX_DURATION_WORDS) downTo 1) for (start in 0..tokens.size - size) {
+            val window = tokens.subList(start, start + size)
+            val said = window.joinToString(" ")
+            if (window.none { it in unitMap } && phrases.getValue(lang).none { (p, _) -> " $said ".contains(" $p ") }) continue
+            parseDuration(said, lang)?.let { return it }
+        }
+        return null
+    }
+
+    private const val MAX_DURATION_WORDS = 10
 }
 
 /** Speakable durations: "5 minuti", "un'ora e 30 minuti", "two hours and a minute". */

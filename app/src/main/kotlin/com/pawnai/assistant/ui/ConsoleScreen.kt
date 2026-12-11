@@ -64,8 +64,9 @@ fun ConsoleScreen(
     recording: Boolean = false,
     /** The recorded takes (history). */
     onHistory: (() -> Unit)? = null,
-    /** Places / insights (shown while sensor recording is on). */
+    /** Places / insights; [placesOn] fills the chip while location tracking logs. */
     onPlaces: (() -> Unit)? = null,
+    placesOn: Boolean = false,
     /** Ambient listening switch on the control row. */
     ambientOn: Boolean = false,
     onAmbient: ((Boolean) -> Unit)? = null,
@@ -119,7 +120,7 @@ fun ConsoleScreen(
                 }
             }
         }
-        if (onRecord != null || onAmbient != null) ControlDeck(onRecord, recording, onHistory, onPlaces, ambientOn, onAmbient)
+        if (onRecord != null || onAmbient != null) ControlDeck(onRecord, recording, onHistory, onPlaces, placesOn, ambientOn, onAmbient)
         // Status, recording and ambient cards scroll on their own. With no conversation yet they take all the
         // free space; once there are turns they are capped so the conversation stays visible.
         val maxStatus = (LocalConfiguration.current.screenHeightDp * 0.45f).dp
@@ -173,7 +174,7 @@ private fun ConsoleFooter(languages: List<Lang>, lang: Lang, locked: Boolean, on
 
 /** The record / ambient controls under the header: always one tap away. */
 @Composable
-private fun ControlDeck(onRecord: (() -> Unit)?, recording: Boolean, onHistory: (() -> Unit)?, onPlaces: (() -> Unit)?, ambientOn: Boolean, onAmbient: ((Boolean) -> Unit)?) {
+private fun ControlDeck(onRecord: (() -> Unit)?, recording: Boolean, onHistory: (() -> Unit)?, onPlaces: (() -> Unit)?, placesOn: Boolean, ambientOn: Boolean, onAmbient: ((Boolean) -> Unit)?) {
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         if (onRecord != null) {
             val blink = if (recording) rememberBlink() else 1f
@@ -190,7 +191,8 @@ private fun ControlDeck(onRecord: (() -> Unit)?, recording: Boolean, onHistory: 
         }
         if (onPlaces != null) {
             Spacer(Modifier.width(8.dp))
-            HudChip("◎ PLACES", Pawn.Cyan, onClick = onPlaces)
+            // Always shown: muted while location tracking is off, filled while it logs.
+            HudChip("◎ PLACES", if (placesOn) Pawn.Cyan else Pawn.Muted, filled = placesOn, onClick = onPlaces)
         }
         Spacer(Modifier.weight(1f))
         if (onAmbient != null) {

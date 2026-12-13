@@ -44,6 +44,8 @@ class PawnSkillTest {
         var requests = 0
         override fun requestUnlock() { requests++ }
         override fun lock() { unlocked = false }
+        var touches = 0
+        override fun touch() { touches++ }
     }
     private val access = FakeAccess()
 
@@ -69,7 +71,7 @@ class PawnSkillTest {
         assertThat((skill.handle(call("pawn.unlock"), ctx()).speech as Speech.Text).text).contains("già sbloccato")
     }
 
-    @Test fun lockByVoiceByServerAndOnConversationEnd() = runTest {
+    @Test fun lockByVoiceAndByServerButNotOnConversationEnd() = runTest {
         val skill = PawnSkill()
         access.unlocked = true
         assertThat((skill.handle(call("pawn.lock"), ctx()).speech as Speech.Text).text).contains("bloccato")
@@ -80,10 +82,22 @@ class PawnSkillTest {
         skill.converse("blocca tutto per favore", ctx())
         assertThat(access.unlocked).isFalse()
 
+        // Ending the conversation or the floor timing out keeps access: only idle time closes it.
         access.unlocked = true
-        skill.relockOnReset = { access.lock() }
         skill.handle(call("pawn.end"), ctx())
-        assertThat(access.unlocked).isFalse()
+        assertThat(access.unlocked).isTrue()
+        skill.release()
+        assertThat(access.unlocked).isTrue()
+    }
+
+    @Test fun fullTurnsKeepAccessAlive() = runTest {
+        val skill = PawnSkill(newId = { "voice:t" })
+        reply = sse("answer" to """{"content":"ok","controls":[]}""", "done" to "{}")
+        skill.converse("ciao", ctx())
+        assertThat(access.touches).isEqualTo(0) // chat turns don't touch a locked access
+        access.unlocked = true
+        skill.converse("quali sessioni ho?", ctx())
+        assertThat(access.touches).isEqualTo(1)
     }
 
     private fun sse(vararg events: Pair<String, String>) = events.joinToString("") { (e, d) -> "event: $e\ndata: $d\n\n" }

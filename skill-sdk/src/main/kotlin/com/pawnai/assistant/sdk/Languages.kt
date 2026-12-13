@@ -35,6 +35,8 @@ object Languages {
             "dalla", "dal", "nella", "nel", "sul", "sulla", "dei", "delle", "quello", "quella", "questo", "questa", "qualcosa",
             "quale", "quali", "dove", "perché", "anche", "più", "fammi", "riproduci", "ascolta", "ascoltiamo", "apri", "chiudi",
             "imposta", "annulla", "ferma", "raccontami", "vorrei", "voglio", "facciamo", "parliamo", "abbiamo", "posso", "puoi",
+            "in", "da", "su", "tra", "fra", "sei", "sai", "fai", "ti", "si", "ma", "mio", "mia", "tuo", "tua", "domani", "ieri",
+            "adesso", "ancora", "sempre", "già", "ecco", "grazie",
         ),
         "en" to setOf(
             "the", "a", "an", "is", "are", "what", "how", "to", "of", "and", "in", "on", "for", "you", "it", "me", "my", "please",
@@ -62,8 +64,9 @@ object Languages {
 
     /**
      * The allowed language whose function words [text] uses most, with its share of the hits.
-     * (null, 0) when unsure (no hits or a tie). The first known word counts three times, so a
-     * quoted title in another language does not flip the guess.
+     * (null, 0) when unsure (no hits or a tie). The first word known to only one language counts
+     * three times, so a quoted title in another language does not flip the guess (a shared word like
+     * "in" gets no bonus).
      */
     fun guessFromText(text: String, allowed: Collection<String>): Pair<String?, Double> {
         val words = wordRe.findAll(text.lowercase()).flatMap { it.value.split('\'') }.filter { it.isNotEmpty() }.toList()
@@ -72,7 +75,7 @@ object Languages {
         if (known.isEmpty()) return null to 0.0
         val unique = words.toSet()
         val scores = known.mapValues { (_, vocab) -> unique.count { it in vocab } }.toMutableMap()
-        words.firstOrNull { w -> known.values.any { w in it } }?.let { first ->
+        words.firstOrNull { w -> known.values.count { w in it } == 1 }?.let { first ->
             for ((code, vocab) in known) if (first in vocab) scores[code] = scores.getValue(code) + 2
         }
         val total = scores.values.sum()

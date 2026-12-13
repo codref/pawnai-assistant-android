@@ -14,9 +14,10 @@ data class SkillManifest(
     val version: String = "1",
     /**
      * Words or short phrases that say "this is a command for me" however it is phrased ("timer",
-     * "sveglia", "che ore"). A trailing `*` matches any ending ("condivi*"). When an utterance misses
-     * the fast path but carries a cue, the router asks the phone's LLM for a local tool before handing
-     * it to a conversation (pawn-server). Keep them distinctive: each hit costs an LLM pass.
+     * "sveglia", "che ore"). A trailing `*` matches any ending ("condivi*"); single words of five letters
+     * or more also match when misheard ("taimer"). When an utterance misses the fast path but carries a
+     * cue, the router asks the intent models for a local tool before handing it to a conversation
+     * (pawn-server). Keep them distinctive: each hit costs a model pass.
      */
     val cues: Map<Lang, List<String>> = emptyMap(),
 ) {
@@ -32,7 +33,8 @@ data class Invocation(
     val utterance: String,
     val source: Source,
 ) {
-    enum class Source { FAST_PATH, FUZZY, TOOL_CALL }
+    /** COMMAND = picked by the user directly (a `/command`), no matching involved. */
+    enum class Source { FAST_PATH, FUZZY, TOOL_CALL, COMMAND }
 
     inline fun <reified T : Any> slot(name: String): T? = slots[name] as? T
     inline fun <reified T : Any> require(name: String): T =
@@ -207,6 +209,12 @@ interface Skill {
      * holder or the last skill did not claim goes to an active skill's [cancel].
      */
     fun active(): Boolean = false
+
+    /**
+     * What is going on in this skill, in a few English words for the intent model ("the radio is
+     * playing"), so "spegnila" makes sense. No titles or contents. Must be cheap; null = nothing.
+     */
+    fun situation(ctx: SkillContext): String? = null
 
     /**
      * Code-level fast path, for matching rules that templates cannot express (a verb plus a target

@@ -54,12 +54,14 @@ class RadioSkill(
         id = "radio",
         name = mapOf(Lang.IT to "Radio", Lang.EN to "Radio"),
         summary = mapOf(Lang.IT to "mettere la radio", Lang.EN to "play the radio"),
+        cues = mapOf(Lang.IT to listOf("radio", "stazione", "sintonizza*", "musica"), Lang.EN to listOf("radio", "station", "tune in", "music")),
     )
 
     override val intents = listOf(
         intent("radio.play") {
             description = "The user wants to listen to a radio station or music (station name if said)"
             slot("station", SlotType.FreeText(), "The station name, e.g. radio capital, rtl 102.5, bbc radio 1", required = false)
+            examples("metti radio capital", "accendi la radio", "metti un po' di musica", "play bbc radio 2")
             phrase = false
         },
         intent("radio.stop") {
@@ -194,6 +196,8 @@ class RadioSkill(
     }
 
     override fun active(): Boolean = playback?.state?.value?.source == PlaybackSource.RADIO
+
+    override fun situation(ctx: SkillContext) = if (active()) "the radio is playing" else null
 
     companion object {
         const val MAX_CANDIDATES = 4

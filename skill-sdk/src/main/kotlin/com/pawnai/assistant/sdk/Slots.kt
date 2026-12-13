@@ -19,6 +19,8 @@ sealed class SlotType {
     abstract fun schema(description: String): JsonObject
     /** Decode and validate an argument produced by the LLM. Null = invalid. */
     abstract fun decode(json: JsonElement, lang: Lang): Any?
+    /** The value said somewhere in a whole sentence, when that is unambiguous. Null = not found. */
+    open fun find(utterance: String, lang: Lang): Any? = null
 
     /** Whole number. */
     data class Integer(val min: Int = 0, val max: Int = 9999) : SlotType() {
@@ -38,6 +40,7 @@ sealed class SlotType {
      */
     data class Duration(val maxSeconds: Int = 24 * 3600) : SlotType() {
         override fun parse(raw: String, lang: Lang) = Numbers.parseDuration(raw, lang)?.takeIf { it <= maxSeconds }
+        override fun find(utterance: String, lang: Lang) = Numbers.findDuration(utterance, lang)?.takeIf { it <= maxSeconds }
         override fun schema(description: String) = buildJsonObject {
             put("type", "string")
             put("description", "$description, copied as the user said it (e.g. \"7 minuti\", \"un'ora e mezza\", \"ten minutes\")")
@@ -91,4 +94,6 @@ data class SlotSpec(
     val type: SlotType,
     val description: String,
     val required: Boolean = true,
+    /** The question when the user left this required slot out ("Per quanto tempo?"). Empty = never asked. */
+    val ask: Map<Lang, String> = emptyMap(),
 )

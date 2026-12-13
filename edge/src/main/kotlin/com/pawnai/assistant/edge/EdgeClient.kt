@@ -252,7 +252,8 @@ class EdgeClient(
 
     companion object {
         const val USER_AGENT = "pawn-assistant-android/0.1"
-        const val MAX_INTENT_TEXT = 300
+        /** The server cuts there too. */
+        const val MAX_INTENT_TEXT = 500
         /** An older pawn-server without the edge endpoints: treat as unreachable. */
         private val OLD_SERVER = setOf(404, 405, 501)
 

@@ -29,6 +29,13 @@ class IntentSpec internal constructor(
      * be said verbatim: server answers, confirmations in another language, playback announcements.
      */
     val phrase: Boolean = true,
+    /** Ways to say it, for the intent model's prompt: [IntentBuilder.examples], else the first plain phrase per language, at its shortest. */
+    val examples: List<String> = emptyList(),
+    /**
+     * Asked before running when a model picked this intent (an exact phrase runs at once): for
+     * commands that lose something when the model guessed wrong.
+     */
+    val confirm: Map<Lang, String> = emptyMap(),
 ) {
     fun slot(name: String): SlotSpec? = slots.firstOrNull { it.name == name }
     override fun toString() = "IntentSpec($id)"
@@ -42,11 +49,19 @@ class IntentBuilder internal constructor(private val id: String) {
     private val slots = mutableListOf<SlotSpec>()
     private val phrases = mutableMapOf<Lang, MutableList<String>>()
     private val raw = mutableMapOf<Lang, MutableList<Regex>>()
+    private val examples = mutableListOf<String>()
+    private var confirm: Map<Lang, String> = emptyMap()
 
-    fun slot(name: String, type: SlotType, description: String, required: Boolean = true) {
+    /** See [IntentSpec.examples]. Needed where the phrases have slots or the matching is in code. */
+    fun examples(vararg said: String) { examples += said }
+
+    /** See [IntentSpec.confirm]. */
+    fun confirm(it: String, en: String) { confirm = mapOf(Lang.IT to it, Lang.EN to en) }
+
+    fun slot(name: String, type: SlotType, description: String, required: Boolean = true, ask: Pair<String, String>? = null) {
         require(SLOT_NAME.matches(name)) { "Slot name '$name' must be alphanumeric, starting with a letter" }
         require(slots.none { it.name == name }) { "Duplicate slot '$name' in $id" }
-        slots += SlotSpec(name, type, description, required)
+        slots += SlotSpec(name, type, description, required, ask?.let { (it, en) -> mapOf(Lang.IT to it, Lang.EN to en) }.orEmpty())
     }
 
     fun phrases(lang: Lang, vararg templates: String) {
@@ -61,13 +76,16 @@ class IntentBuilder internal constructor(private val id: String) {
     internal fun build(): IntentSpec {
         require(description.isNotBlank()) { "Intent $id needs a description (it is shown to the LLM)" }
         require(phrases.isNotEmpty() || raw.isNotEmpty() || exposeToLlm) { "Intent $id has no phrases and is hidden from the LLM: unreachable" }
-        val spec = IntentSpec(
+        fun spec(examples: List<String>) = IntentSpec(
             id, description, slots.toList(), phrases.mapValues { it.value.toList() }, exposeToLlm,
-            raw.mapValues { it.value.toList() }, phrase,
+            raw.mapValues { it.value.toList() }, phrase, examples, confirm,
         )
+        val spec = spec(examples.toList())
         // Compile every template now so mistakes fail at startup / in unit tests, not mid-conversation.
-        for ((_, list) in spec.phrases) for (t in list) Template.parse(t, spec)
-        return spec
+        val plain = spec.phrases.values.mapNotNull { list ->
+            list.map { Template.parse(it, spec) }.firstNotNullOfOrNull { t -> t.variants.minByOrNull { it.length } }
+        }
+        return if (examples.isEmpty()) spec(plain) else spec
     }
 
     private companion object {

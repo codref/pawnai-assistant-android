@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated: Pawn launcher icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M0,0h108v108h-108z" android:fillColor="#FF05080C" />
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="54" android:centerY="54" android:gradientRadius="44"
+                android:startColor="#473DE7FF" android:centerColor="#123DE7FF" android:endColor="#003DE7FF" />
+        </aapt:attr>
+    </path>
+    <path android:pathData="M0,2h108M0,5h108M0,8h108M0,11h108M0,14h108M0,17h108M0,20h108M0,23h108M0,26h108M0,29h108M0,32h108M0,35h108M0,38h108M0,41h108M0,44h108M0,47h108M0,50h108M0,53h108M0,56h108M0,59h108M0,62h108M0,65h108M0,68h108M0,71h108M0,74h108M0,77h108M0,80h108M0,83h108M0,86h108M0,89h108M0,92h108M0,95h108M0,98h108M0,101h108M0,104h108M0,107h108" android:strokeColor="#0D3DE7FF" android:strokeWidth="0.5" />
+</vector>

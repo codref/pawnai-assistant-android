@@ -14,6 +14,9 @@ import com.pawnai.assistant.sdk.Speech
 import com.pawnai.assistant.sdk.Text
 import com.pawnai.assistant.sdk.intent
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
@@ -25,8 +28,9 @@ import java.util.UUID
  *
  * Access starts as "chat" (no server-side tools). "Sblocca le sessioni" asks the phone to verify the
  * user (fingerprint, face or screen lock, see [PawnAccess]); while unlocked, turns go out as "full".
- * Access locks again on "blocca le sessioni", when the server sends the lock control, when the
- * conversation ends, or when the unlock expires. "Sblocca col telefono" (said to the laptop in the
+ * Access locks again on "blocca le sessioni", when the server sends the lock control, on "nuova
+ * conversazione" / "continua qui", or after a stretch without use. Releasing the floor (silence,
+ * "fine conversazione", the end of a headset session) does not lock it. "Sblocca col telefono" (said to the laptop in the
  * Linux client) means the same thing here: this is the phone.
  *
  * The conversation is a rolling session per device (`POST /v1/pawn/voice/session`): ending, timing
@@ -54,13 +58,19 @@ class PawnSkill(
     )
 
     var conversation: String? = null
-        private set
+        private set(v) { field = v; publish() }
     /** True after a release: ask the server again on the next turn (resume or roll over). */
     private var stale = true
+        set(v) { field = v; publish() }
     private var failures = 0
     /** The model the server reported for this session (for the Brain screen). */
     var serverModel: String? = null
-        private set
+        private set(v) { field = v; publish() }
+
+    private val _info = MutableStateFlow(PawnSessionInfo())
+    /** The conversation as the Pawn deck's session bar shows it. */
+    val info: StateFlow<PawnSessionInfo> = _info.asStateFlow()
+    private fun publish() { _info.value = PawnSessionInfo(conversation, serverModel, conversation != null && !stale) }
     val breaker = CircuitBreaker()
     /** The last answer's screen-only detail (markdown), for "leggimelo tutto". */
     var lastDisplay: String? = null
@@ -158,14 +168,12 @@ class PawnSkill(
     )
 
     /**
-     * Release the conversation: full access closes and the next turn asks the server again, which
-     * resumes the same session while it is recent. Nothing is forgotten.
+     * Release the conversation: the next turn asks the server again, which resumes the same session
+     * while it is recent. Nothing is forgotten, and full access stays as it is (it expires when idle).
      */
-    fun release() { stale = true; failures = 0; relockOnReset?.invoke() }
+    fun release() { stale = true; failures = 0 }
     /** Kept for callers of the old API: a release (the session is rolling now). */
     fun reset() = release()
-    /** Set by the app: closing the conversation also closes full access. */
-    var relockOnReset: (() -> Unit)? = null
 
     private fun access(ctx: SkillContext) = ctx.services.get<PawnAccess>()
 
@@ -279,6 +287,7 @@ class PawnSkill(
         val answer = try {
             val conv = ensureConversation(s, ctx)
             val level = if (access(ctx)?.unlocked == true) "full" else "chat"
+            if (level == "full") access(ctx)?.touch()
             withContext(Dispatchers.IO) {
                 clientFactory(s).voice(
                     conv, text, access = level, lang = ctx.lang.code,
@@ -371,6 +380,11 @@ class PawnSkill(
     ).copy(floor = Floor.Release)
 
     companion object {
+        /**
+         * What pawn-server can do with voice conversations today: one rolling session per device (open,
+         * new, claim). Listing, forking and deleting need server endpoints that don't exist yet.
+         */
+        val CAPABILITIES = PawnCapabilities(list = false, fork = false, delete = false)
         const val FOLLOW_UP_MS = 8000L
         const val MAX_FAILURES = 3
         const val UNLOCK_WAIT_MS = 30_000L
@@ -378,3 +392,9 @@ class PawnSkill(
         const val DOWN_ERROR_MS = 20_000L
     }
 }
+
+/** The current conversation: its server key, the model that answered last, and whether it is held now. */
+data class PawnSessionInfo(val conversation: String? = null, val model: String? = null, val live: Boolean = false)
+
+/** Session operations the server supports, so the app can grey out the rest. */
+data class PawnCapabilities(val list: Boolean, val fork: Boolean, val delete: Boolean)

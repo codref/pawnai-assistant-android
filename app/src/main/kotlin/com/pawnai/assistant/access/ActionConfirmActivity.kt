@@ -65,9 +65,9 @@ class ActionConfirmActivity : ComponentActivity() {
                     Modifier.fillMaxSize().background(Pawn.Void).verticalScroll(rememberScrollState()).padding(24.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Text("PAWN WANTS TO ACT", color = Pawn.Amber, fontFamily = FontFamily.Monospace, letterSpacing = 3.sp, fontSize = 12.sp)
+                    Text("PAWN WANTS TO ACT", color = Pawn.Amber, fontFamily = com.pawnai.assistant.ui.PawnMono, letterSpacing = 3.sp, fontSize = 12.sp)
                     Text(req.title, color = Pawn.Text, fontSize = 22.sp)
-                    Text(req.subject, color = Pawn.Cyan, fontFamily = FontFamily.Monospace)
+                    Text(req.subject, color = Pawn.Cyan, fontFamily = com.pawnai.assistant.ui.PawnMono)
                     Text(
                         req.body, color = Pawn.Text, fontSize = 16.sp,
                         modifier = Modifier.fillMaxWidth()
@@ -75,7 +75,7 @@ class ActionConfirmActivity : ComponentActivity() {
                             .border(1.dp, Pawn.CyanDim, CutCornerShape(topEnd = 12.dp))
                             .padding(14.dp),
                     )
-                    Text("Expires in ${(left / 1000).coerceAtLeast(0)} s", color = Pawn.Muted, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                    Text("Expires in ${(left / 1000).coerceAtLeast(0)} s", color = Pawn.Muted, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 12.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Button(onClick = ::verify) { Text(req.confirmLabel) }
                         OutlinedButton(onClick = { answer(false) }) { Text("Don't send") }

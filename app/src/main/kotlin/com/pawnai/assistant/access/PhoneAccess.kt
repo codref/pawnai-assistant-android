@@ -28,8 +28,10 @@ sealed interface AccessEvent {
 
 /**
  * Full access to the pawn agent, granted only after the phone verifies the user (fingerprint, face or
- * the screen lock, see [UnlockActivity]) and held in memory for [UNLOCK_MINUTES]: a restart, "blocca
- * le sessioni", the server's lock control or the end of the conversation lock it again.
+ * the screen lock, see [UnlockActivity]) and held in memory until [UNLOCK_MINUTES] pass without use:
+ * every turn ([touch]) pushes the expiry back. A restart, "blocca le sessioni", the server's lock
+ * control, "nuova conversazione" / "continua qui" or the idle timeout lock it again. Ending a
+ * conversation or a headset session does not.
  */
 class PhoneAccess(context: Context) : PawnAccess {
     private val app = context.applicationContext
@@ -47,6 +49,13 @@ class PhoneAccess(context: Context) : PawnAccess {
             }
             return _state.value is AccessState.Unlocked
         }
+
+    override fun touch() {
+        if (!unlocked) return // also expires a stale grant instead of reviving it
+        val s = _state.value as? AccessState.Unlocked ?: return
+        val until = System.currentTimeMillis() + IDLE_MS
+        if (until > s.untilMillis) _state.value = AccessState.Unlocked(until)
+    }
 
     override fun requestUnlock() {
         if (unlocked) return
@@ -68,8 +77,8 @@ class PhoneAccess(context: Context) : PawnAccess {
     /** Called by [UnlockActivity]. */
     internal fun granted() {
         cancelPrompt()
-        _state.value = AccessState.Unlocked(System.currentTimeMillis() + UNLOCK_MINUTES * 60_000L)
-        Log.i(TAG, "full access granted for $UNLOCK_MINUTES min")
+        _state.value = AccessState.Unlocked(System.currentTimeMillis() + IDLE_MS)
+        Log.i(TAG, "full access granted until $UNLOCK_MINUTES min idle")
         _events.tryEmit(AccessEvent.Granted)
     }
 
@@ -100,7 +109,9 @@ class PhoneAccess(context: Context) : PawnAccess {
     private fun cancelPrompt() = app.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
 
     companion object {
+        /** Full access closes after this many minutes without a turn. */
         const val UNLOCK_MINUTES = 15
+        private const val IDLE_MS = UNLOCK_MINUTES * 60_000L
         private const val TAG = "PawnAccess"
         private const val CHANNEL = "unlock"
         private const val NOTIFICATION_ID = 7

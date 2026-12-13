@@ -8,9 +8,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.collectAsState
@@ -28,7 +31,6 @@ import com.pawnai.assistant.platform.AndroidTimerService
 import com.pawnai.assistant.ui.ConsoleScreen
 import com.pawnai.assistant.ui.Pawn
 import com.pawnai.assistant.ui.PawnTheme
-import com.pawnai.assistant.ui.SessionStatusRow
 import com.pawnai.assistant.ui.TimerDetailScreen
 import com.pawnai.assistant.ui.settings.AudioSettingsScreen
 import com.pawnai.assistant.ui.settings.HandsFreeSettingsScreen
@@ -47,6 +49,9 @@ class MainActivity : ComponentActivity() {
     private var selectedTimerId by mutableStateOf<String?>(null)
     private var isAssistant by mutableStateOf(false)
     private var handsFree by mutableStateOf(false)
+    /** Settings → Hands-free → "Centre the core". [stageOverride]: swiped down to compact (false) or to the stage (true); null = automatic. */
+    private var stagePref by mutableStateOf(true)
+    private var stageOverride by mutableStateOf<Boolean?>(null)
     private var serverStatus by mutableStateOf("")
     private var newTake by mutableStateOf(false)
     private var transcriptSession by mutableStateOf<String?>(null)
@@ -55,6 +60,17 @@ class MainActivity : ComponentActivity() {
     private val consolePrefs by lazy { getSharedPreferences("console", MODE_PRIVATE) }
     /** Chat page: read typed replies out too (off = cards only). */
     private var speakReplies by mutableStateOf(false)
+    /** The Pawn deck's picks, pins and notes: kept here so they outlive the page. */
+    private val deck = com.pawnai.assistant.ui.pawn.DeckState()
+    /** The deck's turns run on the activity's scope: swiping away must not cancel a reply on its way. */
+    private val deckHost = object : com.pawnai.assistant.ui.pawn.DeckHost {
+        override suspend fun submit(text: String, lang: com.pawnai.assistant.sdk.Lang) {
+            lifecycleScope.async { console.submit(text, lang, speakReplies) }.await()
+        }
+        override suspend fun command(intent: String, slots: Map<String, Any>, shown: String, lang: com.pawnai.assistant.sdk.Lang): Boolean =
+            lifecycleScope.async { console.command(intent, slots, shown, lang, speakReplies) }.await()
+        override fun say(text: String, lang: com.pawnai.assistant.sdk.Lang) = console.say(text, lang)
+    }
     /** Bumped by an intent asking for the Player page (the media notification's tap). */
     private var openPlayer by mutableStateOf(0)
 
@@ -79,55 +95,92 @@ class MainActivity : ComponentActivity() {
                 }
                 Column(Modifier.fillMaxSize().background(Pawn.Void).safeDrawingPadding()) {
                     BackHandler(enabled = route.parent != null) { back() }
-                    if (route == Route.CONSOLE) ConsolePages(pager)
-                    else SettingsScaffold(
-                        route.title,
-                        onBack = ::back,
-                    ) { SettingsPage(route) }
+                    // A quick cross-fade between the pages and Settings instead of a hard cut.
+                    androidx.compose.animation.AnimatedContent(
+                        route == Route.CONSOLE,
+                        transitionSpec = {
+                            androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(140)) togetherWith
+                                androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(90))
+                        },
+                        label = "settings",
+                    ) { onPages ->
+                        if (onPages) ConsolePages(pager)
+                        else SettingsScaffold(
+                            route.title,
+                            onBack = ::back,
+                        ) { SettingsPage(route) }
+                    }
                 }
             }
         }
         handleIntent(intent)
         // Follow hands-free changes made elsewhere (voice command, settings page) on the console switch.
-        lifecycleScope.launch { com.pawnai.assistant.handsfree.HandsFree.on.collect { handsFree = it } }
+        lifecycleScope.launch { com.pawnai.assistant.handsfree.HandsFree.on.collect { handsFree = it; stageOverride = null } }
+        stagePref = com.pawnai.assistant.handsfree.HandsFree.loadStage(this)
+        lifecycleScope.launch { com.pawnai.assistant.handsfree.HandsFree.stage.collect { stagePref = it } }
     }
 
-    /** The voice Console in the middle; swipe right for the Player, left for the typed Chat over the same turns. */
+    /** The voice Console in the middle; swipe right for the Player, left for the Pawn deck over the same turns. */
     @androidx.compose.runtime.Composable
     private fun ConsolePages(pager: androidx.compose.foundation.pager.PagerState) {
         val scope = androidx.compose.runtime.rememberCoroutineScope()
         val turns by app.brain.turns.collectAsState()
         val langState by app.language.state.collectAsState()
-        val chatOn = pager.currentPage == PAGE_CHAT
         val toConsole: () -> Unit = { scope.launch { pager.animateScrollToPage(PAGE_CONSOLE) } }
-        BackHandler(enabled = pager.currentPage != PAGE_CONSOLE) { toConsole() }
-        androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 0) { page ->
+        val offConsole by androidx.compose.runtime.remember { androidx.compose.runtime.derivedStateOf { pager.currentPage != PAGE_CONSOLE } }
+        BackHandler(enabled = offConsole) { toConsole() }
+        // Neighbours stay composed (no first-frame build on a swipe); a short flick commits, and the snap is quick.
+        val fling = androidx.compose.foundation.pager.PagerDefaults.flingBehavior(
+            state = pager,
+            snapPositionalThreshold = 0.2f,
+            snapAnimationSpec = androidx.compose.animation.core.spring(
+                stiffness = androidx.compose.animation.core.Spring.StiffnessMedium,
+                visibilityThreshold = 1f,
+            ),
+        )
+        com.pawnai.assistant.ui.HudTabStrip(
+            labels = listOf("player", "console", "pawn"),
+            position = { pager.currentPage + pager.currentPageOffsetFraction },
+            onSelect = { i -> scope.launch { pager.animateScrollToPage(i) } },
+            modifier = Modifier.padding(horizontal = 12.dp),
+        )
+        androidx.compose.foundation.pager.HorizontalPager(
+            pager, Modifier.fillMaxSize(),
+            beyondViewportPageCount = 1,
+            flingBehavior = fling,
+            key = { it },
+        ) { page ->
+            // Only the settled page animates; the ones kept warm beside it hold still.
+            val settled by androidx.compose.runtime.remember(page) {
+                androidx.compose.runtime.derivedStateOf { pager.settledPage == page && !pager.isScrollInProgress }
+            }
+            androidx.compose.runtime.CompositionLocalProvider(com.pawnai.assistant.ui.LocalMotion provides (settled || page == pager.targetPage)) {
             if (page == PAGE_PLAYER) com.pawnai.assistant.ui.PlayerScreen(app, onBack = toConsole)
             else if (page == PAGE_CONSOLE) Console(
-                onChat = { scope.launch { pager.animateScrollToPage(PAGE_CHAT) } },
                 onPlayer = { scope.launch { pager.animateScrollToPage(PAGE_PLAYER) } },
+                onChat = { scope.launch { pager.animateScrollToPage(PAGE_CHAT) } },
             )
-            else com.pawnai.assistant.ui.ChatScreen(
+            else com.pawnai.assistant.ui.pawn.PawnDeck(
+                app = app,
+                deck = deck,
+                host = deckHost,
                 turns = turns,
-                active = chatOn && !pager.isScrollInProgress,
-                onBack = toConsole,
+                active = settled,
+                lang = langState.current,
                 speak = speakReplies,
                 onSpeak = { on -> speakReplies = on; consolePrefs.edit().putBoolean(KEY_SPEAK_REPLIES, on).apply() },
-                lang = langState.current,
-                timers = app.timers,
+                onBack = toConsole,
                 onTimerClick = ::openTimerDetail,
-            ) { text, lang ->
-                // On the activity's scope: swiping away from Chat must not cancel a reply on its way.
-                lifecycleScope.async { console.submit(text, lang, speakReplies) }.await()
+            )
             }
         }
     }
 
     @androidx.compose.runtime.Composable
-    private fun Console(onChat: () -> Unit, onPlayer: () -> Unit) {
+    private fun Console(onPlayer: () -> Unit, onChat: () -> Unit) {
         val turns by app.brain.turns.collectAsState()
         val session by app.session.state.collectAsState()
-        val llmReady = app.brain.llm?.ready?.collectAsState()?.value
+        val stage = stageOverride ?: (stagePref && (handsFree || session != com.pawnai.assistant.session.SessionState.Idle))
         val langState by app.language.state.collectAsState()
         val recStatus by app.recorder.status.collectAsState()
         val ambientOn by app.ambient.on.collectAsState()
@@ -135,7 +188,6 @@ class MainActivity : ComponentActivity() {
         if (newTake) com.pawnai.assistant.ui.NewTakeSheet(app, onDismiss = { newTake = false }, onStarted = { newTake = false })
         ConsoleScreen(
             turns, session,
-            when (llmReady) { null -> null; true -> "gemma ready"; false -> "gemma idle" },
             isAssistant = isAssistant,
             onSetAssistant = ::openAssistantSettings,
             onSettings = { route = Route.SETTINGS },
@@ -143,12 +195,6 @@ class MainActivity : ComponentActivity() {
             onHandsFree = ::toggleHandsFree,
             onMic = { lang -> toggleSession(lang) },
             statusRow = {
-                SessionStatusRow(
-                    app, handsFree,
-                    onAudio = { route = Route.AUDIO },
-                    onHandsFree = { route = Route.HANDS_FREE },
-                    onServerSettings = { route = Route.SERVER },
-                )
                 com.pawnai.assistant.ui.RecordingCard(app, onTranscript = ::openTranscript)
                 com.pawnai.assistant.ui.AmbientCard(app)
                 com.pawnai.assistant.ui.SensorCard(app, onOpen = { route = Route.INSIGHTS })
@@ -156,6 +202,9 @@ class MainActivity : ComponentActivity() {
             },
             timers = app.timers,
             onTimerClick = ::openTimerDetail,
+            diagnostics = { com.pawnai.assistant.ui.ServerStatusLine(app, onServerSettings = { route = Route.SERVER }) },
+            routeButton = { com.pawnai.assistant.ui.RouteButton(app, onAudioSettings = { route = Route.AUDIO }) },
+            accessButton = { com.pawnai.assistant.ui.AccessButton(app) },
             languages = langState.allowed,
             lang = langState.current,
             locked = langState.mode != com.pawnai.assistant.sdk.LanguageControl.AUTO,
@@ -168,10 +217,24 @@ class MainActivity : ComponentActivity() {
             },
             recording = recStatus.recording,
             onHistory = { route = Route.HISTORY },
-            onPlaces = if (sensorPrefs.enabled) ({ route = Route.INSIGHTS }) else null,
+            onPlaces = { route = Route.INSIGHTS },
+            placesOn = sensorPrefs.enabled,
             ambientOn = ambientOn,
             onAmbient = ::toggleAmbient,
-            onChat = onChat,
+            stage = stage,
+            level = { app.session.level.value },
+            cues = app.session.cues,
+            onCoreGesture = { g ->
+                val a = com.pawnai.assistant.ui.coreAction(g, session, stage)
+                if (!app.runCommonCoreAction(this, a, console::say)) when (a) {
+                    com.pawnai.assistant.ui.CoreAction.START -> toggleSession(langState.current)
+                    com.pawnai.assistant.ui.CoreAction.TOGGLE_HANDS_FREE -> toggleHandsFree(!handsFree)
+                    com.pawnai.assistant.ui.CoreAction.OPEN_CHAT -> onChat()
+                    com.pawnai.assistant.ui.CoreAction.COLLAPSE -> stageOverride = false
+                    com.pawnai.assistant.ui.CoreAction.EXPAND -> stageOverride = true
+                    else -> {}
+                }
+            },
         )
     }
 
@@ -246,7 +309,10 @@ class MainActivity : ComponentActivity() {
             Route.AMBIENT -> com.pawnai.assistant.ui.settings.AmbientSettingsScreen(app)
             Route.SENSORS -> com.pawnai.assistant.ui.settings.SensorSettingsScreen(app)
             Route.INSIGHTS -> com.pawnai.assistant.ui.insights.InsightsScreen(app, onSettings = { route = Route.SENSORS })
-            Route.HANDS_FREE -> HandsFreeSettingsScreen(handsFree, ::toggleHandsFree, isAssistant, ::openAssistantSettings)
+            Route.HANDS_FREE -> HandsFreeSettingsScreen(
+                handsFree, ::toggleHandsFree, isAssistant, ::openAssistantSettings,
+                stage = stagePref, onStage = { com.pawnai.assistant.handsfree.HandsFree.setStage(this, it); stageOverride = null },
+            )
             Route.DIAGNOSTICS -> SpikeScreen(probeRunning, ::runProbe) { com.pawnai.assistant.ui.AudioTestPanel(app) }
         }
     }

@@ -232,12 +232,12 @@ private fun SearchField(b: LibraryBrowser) {
     ) {
         Text("⌕", color = Pawn.Cyan, fontSize = 14.sp, modifier = Modifier.padding(end = 8.dp))
         Box(Modifier.weight(1f)) {
-            if (b.search.isEmpty()) Text("search the library", color = Pawn.Muted, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
+            if (b.search.isEmpty()) Text("search the library", color = Pawn.Muted, fontFamily = PawnMono, fontSize = 13.sp)
             BasicTextField(
                 value = b.search,
                 onValueChange = { b.search = it },
                 singleLine = true,
-                textStyle = TextStyle(color = Pawn.Text, fontFamily = FontFamily.Monospace, fontSize = 13.sp),
+                textStyle = TextStyle(color = Pawn.Text, fontFamily = PawnMono, fontSize = 13.sp),
                 cursorBrush = SolidColor(Pawn.Cyan),
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -296,7 +296,7 @@ private fun EntryRow(
             .padding(start = 10.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(if (now) "▶" else if (t.kind == "audio") "♪" else "¶", color = if (e.ready) Pawn.Cyan else Pawn.Amber, fontFamily = FontFamily.Monospace, modifier = Modifier.width(18.dp))
+        Text(if (now) "▶" else if (t.kind == "audio") "♪" else "¶", color = if (e.ready) Pawn.Cyan else Pawn.Amber, fontFamily = PawnMono, modifier = Modifier.width(18.dp))
         Column(Modifier.weight(1f)) {
             Text(t.title.ifEmpty { t.itemId }, color = if (now) Pawn.Cyan else Pawn.Text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val dur = t.seconds?.takeIf { it > 0 }

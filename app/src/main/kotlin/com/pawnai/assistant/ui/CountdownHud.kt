@@ -84,7 +84,7 @@ fun ActiveTimersBar(
         Text(
             "ACTIVE TIMERS",
             color = Pawn.CyanDim,
-            fontFamily = FontFamily.Monospace,
+            fontFamily = PawnMono,
             fontSize = 11.sp,
             letterSpacing = 3.sp,
         )
@@ -146,7 +146,7 @@ fun CountdownPanel(
         paused || ended -> 0
         else -> 1600
     }
-    val pulse = if (pulsePeriod > 0) {
+    val pulse = if (pulsePeriod > 0 && LocalMotion.current) {
         val t = rememberInfiniteTransition(label = "timer-pulse")
         t.animateFloat(
             0.75f, 1f,
@@ -196,7 +196,7 @@ fun CountdownPanel(
             Text(
                 label.uppercase(),
                 color = Pawn.Muted,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = PawnMono,
                 fontSize = 11.sp,
                 letterSpacing = 2.sp,
                 maxLines = 1,
@@ -204,7 +204,7 @@ fun CountdownPanel(
             Text(
                 AndroidTimerService.formatRemain(rem),
                 color = accent,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = PawnMono,
                 fontSize = digitSize,
                 letterSpacing = 2.sp,
             )
@@ -215,7 +215,7 @@ fun CountdownPanel(
                 else -> null
             }
             if (status != null) {
-                Text(status, color = accent, fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 2.sp)
+                Text(status, color = accent, fontFamily = PawnMono, fontSize = 10.sp, letterSpacing = 2.sp)
             }
         }
         if (onClick != null) {

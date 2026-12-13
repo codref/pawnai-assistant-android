@@ -35,7 +35,8 @@ class TimerSkill : Skill {
     override val intents = listOf(
         intent("timer.set") {
             description = "Start a countdown timer, optionally with a short name"
-            slot("duration", duration, "How long the timer runs")
+            slot("duration", duration, "How long the timer runs", ask = "Per quanto tempo?" to "For how long?")
+            examples("metti un timer di dieci minuti", "timer pasta otto minuti", "wake me in half an hour")
             slot("name", nameSlot, "Optional short name (e.g. pasta, oven)", required = false)
             phrases(
                 Lang.IT,
@@ -129,7 +130,8 @@ class TimerSkill : Skill {
         },
         intent("timer.add") {
             description = "Add time to a running or paused timer"
-            slot("duration", duration, "How much time to add")
+            slot("duration", duration, "How much time to add", ask = "Quanto tempo aggiungo?" to "How much time should I add?")
+            examples("aggiungi cinque minuti al timer", "add a minute to the timer")
             slot("name", nameSlot, "Optional timer name", required = false)
             phrases(
                 Lang.IT,
@@ -161,6 +163,16 @@ class TimerSkill : Skill {
             )
         },
     )
+
+    override fun situation(ctx: SkillContext): String? {
+        val timers = ctx.services.get<TimerService>()?.list().orEmpty()
+        return when {
+            timers.isEmpty() -> null
+            timers.any { it.ringing } -> "a timer is ringing"
+            timers.all { it.paused } -> "a timer is paused"
+            else -> if (timers.size == 1) "a timer is running" else "${timers.size} timers are running"
+        }
+    }
 
     override suspend fun handle(call: Invocation, ctx: SkillContext): SkillResult {
         val service = ctx.services.get<TimerService>()

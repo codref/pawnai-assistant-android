@@ -42,6 +42,9 @@ sealed interface SessionState {
     data object Paused : SessionState
 }
 
+/** One-shot visual cues for the presence core: [LISTEN] a listen window opened, [BARGE] the reply was cut off. */
+enum class CoreCue { LISTEN, BARGE }
+
 /** How the current session runs: [conversation] = Headphones-style continuous talk; [route] = audio route label. */
 data class SessionInfo(val conversation: Boolean, val route: String)
 
@@ -84,6 +87,16 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
     private val _info = MutableStateFlow<SessionInfo?>(null)
     /** Style and route of the running session; null when idle. */
     val info: StateFlow<SessionInfo?> = _info
+
+    /** Mic loudness 0..1 ((dBFS + 60) / 50, quantized to 1/50) for the presence core; 0 when idle. */
+    private val _level = MutableStateFlow(0f)
+    val level: StateFlow<Float> = _level
+    private val _cues = kotlinx.coroutines.flow.MutableSharedFlow<CoreCue>(extraBufferCapacity = 4)
+    val cues: kotlinx.coroutines.flow.SharedFlow<CoreCue> = _cues
+
+    private fun meter(frame: ShortArray) {
+        _level.value = coreLevel(dbfs(frame))
+    }
 
     /** Set by the headset/notification button: stop talking and/or listen now. */
     @Volatile private var tapped = false
@@ -168,7 +181,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
                 val it = lang == Lang.IT
                 val say = when (e) {
                     com.pawnai.assistant.access.AccessEvent.Granted ->
-                        if (it) "Sbloccato per ${com.pawnai.assistant.access.PhoneAccess.UNLOCK_MINUTES} minuti." else "Unlocked for ${com.pawnai.assistant.access.PhoneAccess.UNLOCK_MINUTES} minutes."
+                        if (it) "Sbloccato. Si richiude dopo ${com.pawnai.assistant.access.PhoneAccess.UNLOCK_MINUTES} minuti di inattività." else "Unlocked. It locks again after ${com.pawnai.assistant.access.PhoneAccess.UNLOCK_MINUTES} idle minutes."
                     is com.pawnai.assistant.access.AccessEvent.Denied -> if (it) "Sblocco annullato." else "Unlock cancelled."
                 }
                 tts.enqueue(say, lang)
@@ -194,6 +207,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
                 // keep the conversation, the floor and full access.
                 Log.i(TAG, "session paused: call")
                 _state.value = SessionState.Paused
+                _level.value = 0f
                 pawnApp.link.reportPresence(inSession = true, onCall = true, headset = headset)
                 stt.cancel()
                 tts.stop()
@@ -229,6 +243,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
                 pawnApp.link.resolveClip("false_wake") // no-op when a request already confirmed the wake
                 pawnApp.link.reportPresence(inSession = false)
                 _info.value = null
+                _level.value = 0f
                 _state.value = SessionState.Idle
             }
         }
@@ -255,7 +270,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
             preroll = emptyList()
             if (heard.text.isNotBlank()) pawnApp.link.resolveClip("confirmed") // the wake led to a request
             // On-device recognition hears the language it was started in: that is the turn's language.
-            if (heard.text.isNotBlank()) lang = pawnApp.language.commit(heard.lang ?: lang, heard.langProb, heard.short)
+            if (heard.text.isNotBlank()) lang = pawnApp.language.commit(heard.lang ?: lang, heard.langProb, heard.short, heard.text)
             if (conversation && hushed && isHush(heard.text)) {
                 // "stop" / "basta" said over the reply: it was meant to silence Pawn, not end the talk.
                 Log.i(TAG, "hush: \"${heard.text}\"")
@@ -318,6 +333,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
             if (tapped) { tapped = false; withContext(Dispatchers.IO) { Earcons.listen() }; drain(); return listOf(ShortArray(MicCapture.FRAME)) }
             val frame = withTimeoutOrNull(200) { capture.frames.receive() } ?: continue
             debugPcm?.write(frame)
+            meter(frame)
             ring.addLast(frame); if (ring.size > PREROLL_FRAMES) ring.removeFirst()
             if (endpointer.push(vad.prob(frame)) == Endpointer.Event.SPEECH_START) {
                 (_state.value as? SessionState.Listening)?.let { _state.value = it.copy(hearing = true) }
@@ -349,6 +365,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
         var attempts = 0
         while (attempts++ < 2) {
             _state.value = SessionState.Listening(followUp = followUp)
+            _cues.tryEmit(CoreCue.LISTEN)
             endpointer.reset()
             vad.reset()
             stt.begin(lang)
@@ -393,6 +410,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
                     stt.write(frame)
                     heardPcm?.add(frame)
                     debugPcm?.write(frame)
+                    meter(frame)
                     val p = vad.prob(frame)
                     if (p >= 0.5f) lastVoiceAt = System.currentTimeMillis()
                     secMaxP = maxOf(secMaxP, p); secMaxDb = maxOf(secMaxDb, dbfs(frame))
@@ -434,14 +452,18 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
         val r = brain.edge.transcribe(pcm, forced, candidates) ?: return null
         if (r.text.isBlank()) return null
         val heardLang = Lang.ofOrNull(r.language)
+        // Parakeet does no language ID: with several candidates the server returns none and the
+        // words are the only evidence, which is weak (stop words), so switching needs the stricter
+        // threshold, as for short clips.
+        val guessed = forced == null && heardLang == null
         val (lang, prob) = when {
             forced != null -> forced to 1.0
             heardLang != null -> heardLang to (r.languageProb ?: 1.0)
             else -> com.pawnai.assistant.sdk.Languages.guessFromText(r.text, candidates.map { it.code })
                 .let { (c, p) -> Lang.ofOrNull(c) to p }
         }
-        Log.i(TAG, "remote asr (${r.model}, ${r.ms?.toInt()} ms): \"${r.text}\" [${lang?.code} %.2f] local was \"$local\"".format(prob))
-        return Heard(r.text, (System.nanoTime() - t0) / 1_000_000, lang, prob, short = samples < SHORT_CLIP_SAMPLES)
+        Log.i(TAG, "remote asr (${r.model}, ${r.ms?.toInt()} ms): \"${r.text}\" [${lang?.code} %.2f${if (guessed) " from words" else ""}] local was \"$local\"".format(prob))
+        return Heard(r.text, (System.nanoTime() - t0) / 1_000_000, lang, prob, short = guessed || samples < SHORT_CLIP_SAMPLES)
     }
 
     private class Spoken(val text: String, val bargeIn: List<ShortArray>?)
@@ -481,11 +503,13 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
                     producer.cancel()
                     tts.stop()
                     Log.i(TAG, "button interrupt after ${frames * 40} ms")
+                    _cues.tryEmit(CoreCue.BARGE)
                     if (plan.hearsItself) discardTail(TAIL_AFTER_STOP_MS)
                     return Spoken(text.toString().trim(), listOf(ShortArray(MicCapture.FRAME)))
                 }
                 val frame = withTimeoutOrNull(100) { capture.frames.receive() } ?: continue
                 frames++
+                meter(frame)
                 // Nothing removes our voice from this mic: whatever the VAD hears is most likely Pawn.
                 if (plan.hearsItself) continue
                 recent.addLast(frame); if (recent.size > PREROLL_FRAMES) recent.removeFirst()
@@ -496,6 +520,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
                     producer.cancel()
                     tts.stop()
                     Log.i(TAG, "barge-in after ${frames * 40} ms")
+                    _cues.tryEmit(CoreCue.BARGE)
                     return Spoken(text.toString().trim(), recent.toList())
                 }
             }
@@ -567,4 +592,10 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
         const val RESUME_SETTLE_MS = 800L
         const val RESUME_CUE_MAX_MS = 6000L
     }
+}
+
+/** dBFS → 0..1 for the presence core: −60 dBFS is silence, −10 is loud; quantized so jitter doesn't redraw. */
+internal fun coreLevel(db: Double): Float {
+    val v = ((db + 60) / 50).coerceIn(0.0, 1.0)
+    return (kotlin.math.round(v * 50) / 50).toFloat()
 }

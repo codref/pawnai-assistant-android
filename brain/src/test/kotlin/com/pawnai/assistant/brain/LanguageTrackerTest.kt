@@ -19,6 +19,18 @@ class LanguageTrackerTest {
         assertThat(tr.prior()).isEqualTo(Lang.IT)
     }
 
+    @Test fun theWordsVetoAWrongAsrLabel() {
+        val tr = tracker(Lang.IT, Lang.EN)
+        // Parakeet labelled this "en" at 0.60, exactly the threshold.
+        assertThat(tr.commit(Lang.EN, 0.60, text = "Sei in grado di organizzarmi la giornata?")).isEqualTo(Lang.IT)
+        assertThat(tr.lastKept).isTrue()
+        // A real switch still goes through, with or without the text.
+        assertThat(tr.commit(Lang.EN, 0.9, text = "What do I have to do tomorrow?")).isEqualTo(Lang.EN)
+        assertThat(tr.commit(Lang.IT, 0.9, text = "Che cosa ho da fare domani?")).isEqualTo(Lang.IT)
+        // Text with no function words doesn't block a confident label.
+        assertThat(tr.commit(Lang.EN, 0.9, text = "Spotify")).isEqualTo(Lang.EN)
+    }
+
     @Test fun switchingNeedsConfidenceAndMoreInAConversation() {
         val tr = tracker(Lang.IT, Lang.EN)
         assertThat(tr.commit(Lang.EN, 0.5)).isEqualTo(Lang.IT)

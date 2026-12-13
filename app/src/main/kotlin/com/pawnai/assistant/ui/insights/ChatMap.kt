@@ -112,7 +112,7 @@ fun ChatMap(block: MapBlock, modifier: Modifier = Modifier) {
     }
 
     Column(modifier) {
-        block.title?.let { Text(it.uppercase(), color = Pawn.Muted, fontFamily = FontFamily.Monospace, fontSize = 11.sp) }
+        block.title?.let { Text(it.uppercase(), color = Pawn.Muted, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 11.sp) }
         Box(
             Modifier.fillMaxWidth().height(180.dp).padding(top = 4.dp)
                 .border(1.dp, Pawn.CyanDim, CutCornerShape(topEnd = 8.dp)).clipToBounds(),
@@ -130,7 +130,7 @@ fun ChatMap(block: MapBlock, modifier: Modifier = Modifier) {
                 ).joinToString(" · ")
             else -> null
         }
-        foot?.let { Text(it, color = Pawn.Muted, fontFamily = FontFamily.Monospace, fontSize = 11.sp) }
+        foot?.let { Text(it, color = Pawn.Muted, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 11.sp) }
     }
 }
 

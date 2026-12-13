@@ -48,7 +48,7 @@ fun AudioSettingsScreen(app: PawnApp) {
         val conversation = app.audioRoutes.conversational(mode)
         Text(
             "now → " + if (conversation) "conversation" else "speaker session",
-            color = Pawn.Text, fontFamily = FontFamily.Monospace, fontSize = 12.sp,
+            color = Pawn.Text, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 12.sp,
         )
 
         SectionHeader("Route")
@@ -73,7 +73,7 @@ fun AudioSettingsScreen(app: PawnApp) {
             }
         }
         if (routes.choiceMissing) Text("The chosen headset is not connected: Auto is used meanwhile.", color = Pawn.Amber, fontSize = 12.sp)
-        Text("in use → " + (headset?.label ?: "phone"), color = Pawn.Text, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+        Text("in use → " + (headset?.label ?: "phone"), color = Pawn.Text, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 12.sp)
         if (headset?.kind == Headset.Kind.BLUETOOTH && headset?.hasMic == true) {
             Text(
                 "With the phone mic, Pawn listens through the phone and the headphones keep full-quality playback. " +

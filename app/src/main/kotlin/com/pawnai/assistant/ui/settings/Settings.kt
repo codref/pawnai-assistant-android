@@ -57,7 +57,7 @@ fun SettingsScaffold(title: String, onBack: () -> Unit, content: @Composable () 
     Column(Modifier.fillMaxSize().background(Pawn.Void)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text("‹", color = Pawn.Cyan, fontSize = 26.sp) }
-            Text(title.uppercase(), color = Pawn.Cyan, fontFamily = FontFamily.Monospace, letterSpacing = 4.sp)
+            com.pawnai.assistant.ui.NeonTitle(title.uppercase(), 16.sp)
         }
         Box(Modifier.weight(1f).fillMaxWidth()) { content() }
     }
@@ -66,7 +66,7 @@ fun SettingsScaffold(title: String, onBack: () -> Unit, content: @Composable () 
 @Composable
 fun SectionHeader(text: String) {
     Text(
-        text.uppercase(), color = Pawn.Muted, fontFamily = FontFamily.Monospace, fontSize = 11.sp, letterSpacing = 3.sp,
+        text.uppercase(), color = Pawn.Muted, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 11.sp, letterSpacing = 3.sp,
         modifier = Modifier.padding(top = 12.dp, bottom = 2.dp),
     )
 }
@@ -84,7 +84,7 @@ fun SettingsRow(title: String, summary: String, warn: Boolean = false, onClick: 
     ) {
         Column(Modifier.weight(1f)) {
             Text(title, color = Pawn.Text)
-            Text(summary, color = if (warn) Pawn.Amber else Pawn.Muted, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+            Text(summary, color = if (warn) Pawn.Amber else Pawn.Muted, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 12.sp)
         }
         Spacer(Modifier.width(8.dp))
         Text("›", color = Pawn.CyanDim, fontSize = 22.sp)
@@ -176,7 +176,7 @@ fun SettingsHome(app: PawnApp, handsFree: Boolean, isAssistant: Boolean, version
         SettingsRow(Route.DIAGNOSTICS.title, "audio test, probes & log") { onOpen(Route.DIAGNOSTICS) }
 
         Text(
-            "Pawn $version", color = Pawn.Muted, fontFamily = FontFamily.Monospace, fontSize = 11.sp,
+            "Pawn $version", color = Pawn.Muted, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 11.sp,
             modifier = Modifier.padding(top = 16.dp).align(Alignment.CenterHorizontally),
         )
     }

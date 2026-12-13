@@ -51,6 +51,7 @@ fun HudCard(
         modifier.fillMaxWidth()
             .background(Pawn.Panel, HudShape)
             .border(1.dp, accent.copy(alpha = 0.75f), HudShape)
+            .neonGlow(accent.copy(alpha = 0.5f), HudShape, 4.dp)
             .drawWithCache {
                 val lines = Path()
                 val step = 3.dp.toPx()
@@ -71,7 +72,7 @@ fun HudCard(
 /** Monospace, spaced-out uppercase label. */
 @Composable
 fun HudLabel(text: String, color: Color = Pawn.Muted, size: TextUnit = 11.sp, modifier: Modifier = Modifier) {
-    Text(text.uppercase(), color = color, fontFamily = FontFamily.Monospace, fontSize = size, letterSpacing = 2.sp, modifier = modifier)
+    Text(text.uppercase(), color = color, fontFamily = PawnMono, fontSize = size, letterSpacing = 2.sp, modifier = modifier)
 }
 
 /** A cut-corner outlined HUD button. [danger] paints it in [Pawn.Fault]. */
@@ -93,7 +94,7 @@ fun HudButton(
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
     ) {
-        Text(text.uppercase(), color = c, fontFamily = FontFamily.Monospace, fontSize = 12.sp, letterSpacing = 1.sp)
+        Text(text.uppercase(), color = c, fontFamily = PawnMono, fontSize = 12.sp, letterSpacing = 1.sp)
     }
 }
 
@@ -117,6 +118,7 @@ fun HudToggle(checked: Boolean, onChange: (Boolean) -> Unit, on: Color = Pawn.Sp
 /** 0.25..1 alpha pulse for a "live" dot. */
 @Composable
 fun rememberBlink(periodMs: Int = 900): Float {
+    if (!LocalMotion.current) return 1f
     val t = rememberInfiniteTransition(label = "blink")
     val a by t.animateFloat(0.25f, 1f, infiniteRepeatable(tween(periodMs / 2), RepeatMode.Reverse), label = "blink")
     return a
@@ -138,10 +140,11 @@ fun HudChip(text: String, color: Color, modifier: Modifier = Modifier, filled: B
         modifier
             .background(if (filled) color.copy(alpha = 0.18f) else Color.Transparent, HudSmallShape)
             .border(1.dp, color, HudSmallShape)
+            .let { if (filled) it.neonGlow(color, HudSmallShape, 4.dp) else it }
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 4.dp),
     ) {
-        Text(text, color = color, fontFamily = FontFamily.Monospace, fontSize = 11.sp, letterSpacing = 1.sp)
+        Text(text, color = color, fontFamily = PawnMono, fontSize = 11.sp, letterSpacing = 1.sp)
     }
 }
 

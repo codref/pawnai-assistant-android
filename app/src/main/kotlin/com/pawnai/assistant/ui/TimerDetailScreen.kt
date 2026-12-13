@@ -79,7 +79,7 @@ fun TimerDetailScreen(
                 info.paused -> Pawn.Muted
                 else -> Pawn.Speak
             },
-            fontFamily = FontFamily.Monospace,
+            fontFamily = PawnMono,
             fontSize = 12.sp,
             letterSpacing = 3.sp,
         )
@@ -109,7 +109,7 @@ fun TimerDetailScreen(
                     FilterChip(
                         selected = false,
                         onClick = { scope.launch { timers.add(m * 60, timerId) } },
-                        label = { Text(label, fontFamily = FontFamily.Monospace, letterSpacing = 1.sp) },
+                        label = { Text(label, fontFamily = PawnMono, letterSpacing = 1.sp) },
                     )
                 }
             }
@@ -120,7 +120,7 @@ fun TimerDetailScreen(
                     FilterChip(
                         selected = false,
                         onClick = { scope.launch { timers.subtract(m * 60, timerId) } },
-                        label = { Text(label, fontFamily = FontFamily.Monospace, letterSpacing = 1.sp) },
+                        label = { Text(label, fontFamily = PawnMono, letterSpacing = 1.sp) },
                     )
                 }
             }
@@ -141,7 +141,7 @@ private fun SectionLabel(text: String) {
     Text(
         text,
         color = Pawn.CyanDim,
-        fontFamily = FontFamily.Monospace,
+        fontFamily = PawnMono,
         fontSize = 11.sp,
         letterSpacing = 3.sp,
         modifier = Modifier.padding(top = 4.dp),
@@ -166,7 +166,7 @@ private fun ActionPanel(
         Text(
             label,
             color = color,
-            fontFamily = FontFamily.Monospace,
+            fontFamily = PawnMono,
             fontSize = 14.sp,
             letterSpacing = 3.sp,
         )

@@ -45,7 +45,7 @@ fun NowPlayingBar(app: PawnApp, modifier: Modifier = Modifier, onOpen: () -> Uni
                     (if (radio) "RADIO" else "LIBRARY") +
                         (if (!radio && st.total > 1) " · ${st.index + 1}/${st.total}" else "") +
                         (if (st.ducked) " · ducked" else "") + (if (st.waiting) " · waiting" else if (st.paused) " · paused" else "") + "  ›",
-                    color = Pawn.Muted, fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 2.sp,
+                    color = Pawn.Muted, fontFamily = PawnMono, fontSize = 10.sp, letterSpacing = 2.sp,
                 )
                 Text(st.title.ifEmpty { "…" }, color = Pawn.Text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val sub = if (radio) st.nowPlaying else listOf(st.artist, st.collection).filter { it.isNotBlank() }.joinToString(" · ")

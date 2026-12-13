@@ -183,7 +183,7 @@ fun PhoneBridgeSettingsScreen(app: PawnApp) {
                 !bridge.canRegister -> "Set the pawn-server token first (Pawn server page)"
                 else -> "not registered"
             },
-            color = if (state.registered) Pawn.Speak else Pawn.Amber, fontFamily = FontFamily.Monospace, fontSize = 12.sp,
+            color = if (state.registered) Pawn.Speak else Pawn.Amber, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 12.sp,
         )
         if (!state.registered) {
             OutlinedButton(enabled = bridge.canRegister && !busy, onClick = { run("Register") { bridge.register() } }) { Text("Register phone") }
@@ -225,7 +225,7 @@ fun PhoneBridgeSettingsScreen(app: PawnApp) {
                 state.pushError.isNotEmpty() -> state.pushError
                 else -> "push not connected"
             },
-            color = if (state.pushEndpoint.isNotEmpty()) Pawn.Speak else Pawn.Amber, fontFamily = FontFamily.Monospace, fontSize = 12.sp,
+            color = if (state.pushEndpoint.isNotEmpty()) Pawn.Speak else Pawn.Amber, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 12.sp,
         )
         if (state.pushEndpoint.isEmpty() && state.liveTools.isNotEmpty()) {
             OutlinedButton(enabled = installed, onClick = { if (bridge.connectPush()) status = "Connecting push…" }) { Text("Connect push") }
@@ -281,16 +281,16 @@ fun PhoneBridgeSettingsScreen(app: PawnApp) {
         Text(
             "Last sync: " + if (state.lastSyncMs == 0L) "never" else DateUtils.getRelativeTimeSpanString(state.lastSyncMs).toString() +
                 " · $pending queued",
-            color = Pawn.Text, fontFamily = FontFamily.Monospace, fontSize = 12.sp,
+            color = Pawn.Text, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 12.sp,
         )
-        if (state.lastError.isNotEmpty()) Text("Last error: ${state.lastError}", color = Pawn.Amber, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+        if (state.lastError.isNotEmpty()) Text("Last error: ${state.lastError}", color = Pawn.Amber, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 12.sp)
         OutlinedButton(enabled = state.enabled && state.registered, onClick = { BridgeWork.now(context); status = "Upload queued" }) { Text("Send now") }
 
         SectionHeader("Server data")
         Text("Deletes this phone and everything it sent from pawn-server, and switches sharing off.", color = Pawn.Muted, fontSize = 13.sp)
         OutlinedButton(enabled = state.registered && !busy, onClick = { confirmForget = true }) { Text("Forget server data") }
 
-        if (status.isNotEmpty()) Text(status, color = Pawn.Text, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+        if (status.isNotEmpty()) Text(status, color = Pawn.Text, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 12.sp)
     }
 
     if (confirmForget) {
@@ -310,7 +310,7 @@ private fun ToggleRow(title: String, summary: String, checked: Boolean, enabled:
         Column(Modifier.weight(1f)) {
             Text(title, color = if (enabled) Pawn.Text else Pawn.Muted)
             Text(summary, color = Pawn.Muted, fontSize = 13.sp)
-            if (warning.isNotEmpty()) Text(warning, color = Pawn.Amber, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+            if (warning.isNotEmpty()) Text(warning, color = Pawn.Amber, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 12.sp)
         }
         Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
     }
@@ -340,7 +340,7 @@ private fun AppPicker(selected: Set<String>, onChange: (Set<String>) -> Unit) {
                 Checkbox(checked = pkg in selected, onCheckedChange = { onChange(if (it) selected + pkg else selected - pkg) })
                 Column(Modifier.weight(1f)) {
                     Text(label, color = Pawn.Text, fontSize = 14.sp)
-                    Text(pkg, color = Pawn.Muted, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                    Text(pkg, color = Pawn.Muted, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 11.sp)
                 }
             }
         }

@@ -68,7 +68,7 @@ private fun TakeRow(app: PawnApp, t: TakeRecord, canTranscript: Boolean, onTrans
     HudCard(accent) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                t.label, color = Pawn.Text, fontFamily = FontFamily.Monospace, fontSize = 13.sp, maxLines = 1,
+                t.label, color = Pawn.Text, fontFamily = PawnMono, fontSize = 13.sp, maxLines = 1,
                 modifier = Modifier.weight(1f),
             )
             when {

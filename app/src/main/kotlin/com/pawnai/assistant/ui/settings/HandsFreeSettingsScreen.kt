@@ -21,7 +21,14 @@ import com.pawnai.assistant.ui.Pawn
 
 /** The "hey pawn" wake word and the phone's assistant role (long-press home / power). */
 @Composable
-fun HandsFreeSettingsScreen(handsFree: Boolean, onHandsFree: (Boolean) -> Unit, isAssistant: Boolean, onSetAssistant: () -> Unit) {
+fun HandsFreeSettingsScreen(
+    handsFree: Boolean,
+    onHandsFree: (Boolean) -> Unit,
+    isAssistant: Boolean,
+    onSetAssistant: () -> Unit,
+    stage: Boolean = true,
+    onStage: (Boolean) -> Unit = {},
+) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -38,11 +45,23 @@ fun HandsFreeSettingsScreen(handsFree: Boolean, onHandsFree: (Boolean) -> Unit, 
             }
             Switch(checked = handsFree, onCheckedChange = onHandsFree)
         }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Centre the core", color = Pawn.Text)
+                Text(
+                    "While hands-free is on or Pawn is listening, the console shows the pawn core big in the middle. " +
+                        "On the core: tap to talk, double tap to repeat, hold to end (or toggle hands-free), " +
+                        "swipe sideways for the language, up for the chat, down for the compact console.",
+                    color = Pawn.Muted, fontSize = 13.sp,
+                )
+            }
+            Switch(checked = stage, onCheckedChange = onStage)
+        }
 
         SectionHeader("Phone assistant")
         Text(
             if (isAssistant) "✓ Pawn is the phone's assistant" else "Pawn is not the phone's assistant",
-            color = if (isAssistant) Pawn.Speak else Pawn.Amber, fontFamily = FontFamily.Monospace, fontSize = 12.sp,
+            color = if (isAssistant) Pawn.Speak else Pawn.Amber, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 12.sp,
         )
         Text(
             "As the assistant, Pawn opens on long-press of home or power. Android only lets you change this " +

@@ -206,7 +206,7 @@ private fun HealthLine(app: PawnApp, snap: com.pawnai.assistant.recorder.ambient
     Row(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         parts.forEach { (t, c) -> HudLabel(t, color = c, size = 9.sp) }
     }
-    blocker?.let { Text(it, color = Pawn.Muted, fontSize = 10.sp, fontFamily = FontFamily.Monospace) }
+    blocker?.let { Text(it, color = Pawn.Muted, fontSize = 10.sp, fontFamily = PawnMono) }
 }
 
 /** Name field, Keep, Cut & send, Discard (two taps) for the open conversation. */

@@ -33,7 +33,8 @@ data class Invocation(
     val utterance: String,
     val source: Source,
 ) {
-    enum class Source { FAST_PATH, FUZZY, TOOL_CALL }
+    /** COMMAND = picked by the user directly (a `/command`), no matching involved. */
+    enum class Source { FAST_PATH, FUZZY, TOOL_CALL, COMMAND }
 
     inline fun <reified T : Any> slot(name: String): T? = slots[name] as? T
     inline fun <reified T : Any> require(name: String): T =

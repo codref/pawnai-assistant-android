@@ -48,6 +48,8 @@ android {
 kotlin { jvmToolchain(17) }
 
 dependencies {
+    testImplementation(libs.junit)
+    testImplementation(libs.assertj)
     implementation(project(":brain"))
     implementation(project(":edge"))
     implementation(project(":skills:core"))

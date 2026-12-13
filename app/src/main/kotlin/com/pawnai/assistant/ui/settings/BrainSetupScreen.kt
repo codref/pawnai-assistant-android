@@ -130,7 +130,7 @@ fun BrainSetupScreen(app: PawnApp) {
             ) { Text(if (busy) "Asking…" else "Ask as Pawn would") }
         }
         Text("A test is a real turn: it goes into your voice conversation, and a local command really runs.", color = Pawn.Muted, fontSize = 11.sp)
-        if (result.isNotEmpty()) Text(result, color = Pawn.Text, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+        if (result.isNotEmpty()) Text(result, color = Pawn.Text, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 12.sp)
 
         config.order.forEachIndexed { rank, id ->
             BackendCard(
@@ -218,7 +218,7 @@ private fun BackendCard(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("$rank", color = if (enabled) Pawn.Cyan else Pawn.Muted, fontSize = 22.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.width(28.dp))
+            Text("$rank", color = if (enabled) Pawn.Cyan else Pawn.Muted, fontSize = 22.sp, fontFamily = com.pawnai.assistant.ui.PawnMono, modifier = Modifier.width(28.dp))
             Column(Modifier.weight(1f)) {
                 Text(id.title, color = Pawn.Text, fontWeight = FontWeight.SemiBold)
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -290,7 +290,7 @@ private fun ModelRow(title: String, hint: String?, selected: Boolean, onClick: (
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
         RadioButton(selected = selected, onClick = null)
         Column(Modifier.padding(start = 8.dp)) {
-            Text(title, color = Pawn.Text, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
+            Text(title, color = Pawn.Text, fontSize = 14.sp, fontFamily = com.pawnai.assistant.ui.PawnMono)
             hint?.let { Text(it, color = Pawn.Muted, fontSize = 11.sp) }
         }
     }

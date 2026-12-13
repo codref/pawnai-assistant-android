@@ -38,7 +38,7 @@ fun Waveform(
     live: Boolean = true,
 ) {
     var frame by remember { mutableLongStateOf(0L) }
-    if (live) LaunchedEffect(meter) { while (true) withFrameNanos { frame = it } }
+    if (live && LocalMotion.current) LaunchedEffect(meter) { while (true) withFrameNanos { frame = it } }
     val bars = seconds * PEAKS_PER_SEC
     val buf = remember(bars) { FloatArray(bars + 1) }
     Canvas(

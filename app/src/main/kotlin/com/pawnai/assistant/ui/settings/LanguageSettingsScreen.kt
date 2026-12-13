@@ -67,6 +67,6 @@ fun LanguageSettingsScreen(app: PawnApp) {
                 FilterChip(selected = s.mode == l.code, onClick = { language.setMode(l.code) }, label = { Text("only ${l.nativeName}") })
             }
         }
-        Text("now → ${s.current.nativeName}", color = Pawn.Text, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+        Text("now → ${s.current.nativeName}", color = Pawn.Text, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 12.sp)
     }
 }

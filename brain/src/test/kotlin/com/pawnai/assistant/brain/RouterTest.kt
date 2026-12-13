@@ -81,6 +81,16 @@ class RouterTest {
         assertThat(r.handle("basta", ctx).skillId).isEqualTo("core")
     }
 
+    @Test fun aCommandRunsItsIntentDirectlyAndTakesTheFloor() = runTest {
+        val r = Router(SkillRegistry(skills))
+        val t = r.command("chat.start", emptyMap(), "/start", ctx)!!
+        assertThat(t.route).isEqualTo(Route.COMMAND)
+        assertThat(t.invocation?.source).isEqualTo(Invocation.Source.COMMAND)
+        assertThat(r.floorHolder).isEqualTo("chat")
+        assertThat(r.command("chat.nope", emptyMap(), "/nope", ctx)).isNull()
+        assertThat(r.command("ghost.start", emptyMap(), "/x", ctx)).isNull()
+    }
+
     @Test fun fastPathRoutes() = runTest {
         val r = Router(SkillRegistry(skills))
         val t = r.handle("metti un timer di 5 minuti", ctx)

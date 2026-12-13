@@ -45,6 +45,6 @@ fun ServerSettingsScreen(url: String, hasToken: Boolean, status: String, onSave:
             OutlinedButton(onClick = { onSave(u, t.ifEmpty { null }); t = "" }) { Text("Save") }
             OutlinedButton(onClick = onTest) { Text("Test connection") }
         }
-        if (status.isNotEmpty()) Text(status, color = Pawn.Text, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+        if (status.isNotEmpty()) Text(status, color = Pawn.Text, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 12.sp)
     }
 }

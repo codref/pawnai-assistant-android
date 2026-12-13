@@ -132,7 +132,7 @@ fun VoiceSetupScreen(app: PawnApp) {
             OutlinedButton(onClick = { play(null) }, enabled = !busy) { Text("Speak as Pawn would") }
             TextButton(onClick = { output.stop() }) { Text("Stop") }
         }
-        if (chainResult.isNotEmpty()) Text(chainResult, color = Pawn.Text, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+        if (chainResult.isNotEmpty()) Text(chainResult, color = Pawn.Text, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 12.sp)
 
         config.order.forEachIndexed { rank, id ->
             EngineCard(
@@ -190,7 +190,7 @@ private fun EngineCard(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("$rank", color = if (enabled) Pawn.Cyan else Pawn.Muted, fontSize = 22.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.width(28.dp))
+            Text("$rank", color = if (enabled) Pawn.Cyan else Pawn.Muted, fontSize = 22.sp, fontFamily = com.pawnai.assistant.ui.PawnMono, modifier = Modifier.width(28.dp))
             Column(Modifier.weight(1f)) {
                 Text(id.title, color = Pawn.Text, fontWeight = FontWeight.SemiBold)
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -241,6 +241,6 @@ private fun EngineCard(
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedButton(onClick = onPlay, enabled = !busy) { Text("Play this voice") }
         }
-        result?.let { Text(it, color = Pawn.Text, fontFamily = FontFamily.Monospace, fontSize = 11.sp) }
+        result?.let { Text(it, color = Pawn.Text, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 11.sp) }
     }
 }

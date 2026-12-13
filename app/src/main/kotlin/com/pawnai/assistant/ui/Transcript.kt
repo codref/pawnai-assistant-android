@@ -76,7 +76,7 @@ private fun TurnLine(t: TranscriptTurn) {
     Row(verticalAlignment = Alignment.Top) {
         Text(
             "[${hudClock(t.start)}] ${speakerTag(t)}",
-            color = speakerColor(t.label), fontFamily = FontFamily.Monospace, fontSize = 11.sp,
+            color = speakerColor(t.label), fontFamily = PawnMono, fontSize = 11.sp,
             modifier = Modifier.width(96.dp),
         )
         Text(t.text, color = Pawn.Text, fontSize = 13.sp, modifier = Modifier.weight(1f))

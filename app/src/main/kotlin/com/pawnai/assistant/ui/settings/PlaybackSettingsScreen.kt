@@ -46,7 +46,7 @@ fun PlaybackSettingsScreen(app: PawnApp) {
             value = volume, onValueChange = { volume = it }, valueRange = 0f..100f,
             onValueChangeFinished = { app.playback.setVolume(volume.toInt()) },
         )
-        Text("${volume.toInt()} %", color = Pawn.Text, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+        Text("${volume.toInt()} %", color = Pawn.Text, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 12.sp)
 
         SectionHeader("Library")
         Text(
@@ -82,6 +82,6 @@ fun PlaybackSettingsScreen(app: PawnApp) {
             "TuneIn search is not localised: hits whose location or language contain one of these are tried first.",
             color = Pawn.Muted, fontSize = 12.sp,
         )
-        settings.last()?.let { Text("last station → ${it.name}", color = Pawn.Text, fontFamily = FontFamily.Monospace, fontSize = 12.sp) }
+        settings.last()?.let { Text("last station → ${it.name}", color = Pawn.Text, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 12.sp) }
     }
 }

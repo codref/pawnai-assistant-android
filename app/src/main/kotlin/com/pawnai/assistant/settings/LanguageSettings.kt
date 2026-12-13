@@ -38,8 +38,8 @@ class LanguageSettings(context: Context) : LanguageControl {
     fun prior(): Lang = tracker.prior()
 
     /** Record the language a turn was actually spoken in (sticky in auto mode). */
-    fun commit(detected: Lang?, prob: Double = 1.0, short: Boolean = false): Lang =
-        tracker.commit(detected, prob, short).also { _state.value = snapshot() }
+    fun commit(detected: Lang?, prob: Double = 1.0, short: Boolean = false, text: String? = null): Lang =
+        tracker.commit(detected, prob, short, text).also { _state.value = snapshot() }
 
     override fun allowed(): List<Lang> = tracker.allowed
     override fun mode(): String = tracker.mode

@@ -6,8 +6,10 @@ package com.pawnai.assistant.skills.pawn
  * The app implements this with a biometric / screen-lock prompt; tests use a fake.
  */
 interface PawnAccess {
-    /** True while full access is granted (it expires by itself). */
+    /** True while full access is granted (it expires by itself after a stretch without use). */
     val unlocked: Boolean
+    /** The user is using the assistant: push the idle expiry back. No-op while locked. */
+    fun touch() {}
     /** Ask the user to authenticate on the phone. Returns at once; the result arrives asynchronously. */
     fun requestUnlock()
     /** Back to chat-only, now. */

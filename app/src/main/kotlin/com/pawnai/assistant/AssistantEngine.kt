@@ -63,9 +63,7 @@ class AssistantBrain(context: Context) {
             if (BackendId.PAWN in brainSettings.current.chain && pawn.unavailable(ctx) == null) pawn.tryConverse(utterance, ctx) else null
         },
     )
-    val pawn = com.pawnai.assistant.skills.pawn.PawnSkill().apply {
-        relockOnReset = { app.access.lock() } // the end of the conversation closes full access
-    }
+    val pawn = com.pawnai.assistant.skills.pawn.PawnSkill()
     val registry = SkillRegistry(
         listOf(
             CoreSkill(), ClockSkill(), TimerSkill(),
@@ -117,7 +115,7 @@ class AssistantBrain(context: Context) {
 
     val floorHolder: String? get() = router.floorHolder
     val floorListenMs: Long get() = router.floorListenMs
-    /** Nobody spoke in the follow-up window: the floor and full access close; the pawn session rolls on. */
+    /** Nobody spoke in the follow-up window: the floor closes; full access stays until idle; the pawn session rolls on. */
     fun floorTimedOut() {
         if (router.floorHolder == "pawn") pawn.release()
         router.floorTimedOut()
@@ -133,6 +131,16 @@ class AssistantBrain(context: Context) {
         router.hold("pawn", com.pawnai.assistant.skills.pawn.PawnSkill.FOLLOW_UP_MS)
         true
     }
+
+    /**
+     * A `/command`: run [intentId] directly (no matching, no reply chain). Null = no such intent.
+     * Replies of `pawn.*` commands are not reworded (see [phrased]).
+     */
+    suspend fun command(intentId: String, slots: Map<String, Any>, utterance: String, lang: Lang, announce: (String) -> Unit = {}): Turn? =
+        mutex.withLock {
+            app.access.touch()
+            router.command(intentId, slots, utterance, context(lang, announce))?.let { phrased(it, utterance, lang) }
+        }?.also(::pullServerCommands)
 
     /** Close the session's conversation: the next session asks the server again (resume or roll over). */
     suspend fun endConversation() = mutex.withLock {
@@ -154,6 +162,7 @@ class AssistantBrain(context: Context) {
 
     suspend fun handle(utterance: String, lang: Lang, announce: (String) -> Unit = {}): Turn =
         mutex.withLock {
+            app.access.touch() // any use of the assistant pushes full access's idle expiry back
             router.chain = chain()
             val turn = router.handle(utterance, context(lang, announce))
             logTurn(utterance, lang, turn)

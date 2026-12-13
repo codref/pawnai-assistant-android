@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CutCornerShape
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -39,12 +38,11 @@ import com.pawnai.assistant.sdk.Card
 import com.pawnai.assistant.sdk.Lang
 import com.pawnai.assistant.session.SessionState
 
-/** The voice console: presence ring, controls, status cards and the shared turn history. Typing lives on [ChatScreen]. */
+/** The voice console: presence ring, controls, status cards and the shared turn history. Typing lives on the Pawn deck ([com.pawnai.assistant.ui.pawn.PawnDeck]). */
 @Composable
 fun ConsoleScreen(
     turns: List<TurnEntry>,
     session: SessionState,
-    llm: String?,
     isAssistant: Boolean,
     onSetAssistant: () -> Unit,
     onSettings: () -> Unit,
@@ -52,9 +50,15 @@ fun ConsoleScreen(
     onHandsFree: ((Boolean) -> Unit)? = null,
     onMic: (Lang) -> Unit,
     statusRow: @Composable () -> Unit = {},
+    /** Shown under the top-bar buttons while idle: server health and ping. */
+    diagnostics: @Composable () -> Unit = {},
     timers: com.pawnai.assistant.sdk.TimerService? = null,
     onTimerClick: ((String) -> Unit)? = null,
-    /** Enabled languages and the current one; a tap locks a language, a second tap goes back to auto. */
+    /** Top-bar audio route button (headset picker), left of the language and settings buttons. */
+    routeButton: @Composable () -> Unit = {},
+    /** Top-bar full-access lock toggle, next to the route button. */
+    accessButton: @Composable () -> Unit = {},
+    /** Enabled languages and the current one; each tap moves auto → each language locked → auto. */
     languages: List<Lang> = listOf(Lang.IT, Lang.EN),
     lang: Lang = Lang.IT,
     locked: Boolean = false,
@@ -70,56 +74,67 @@ fun ConsoleScreen(
     /** Ambient listening switch on the control row. */
     ambientOn: Boolean = false,
     onAmbient: ((Boolean) -> Unit)? = null,
-    /** Opens the typed Chat page (also reachable by swiping left). */
-    onChat: (() -> Unit)? = null,
+    /** Hands-free stage: the core big and centred, the cards out of the way. */
+    stage: Boolean = false,
+    /** Mic loudness 0..1 (read at draw time) and one-shot cues for the core. */
+    level: () -> Float = { 0f },
+    cues: kotlinx.coroutines.flow.Flow<com.pawnai.assistant.session.CoreCue>? = null,
+    /** Gestures on the core; null = a plain tap toggles the session ([onMic]). */
+    onCoreGesture: ((CoreGesture) -> Unit)? = null,
 ) {
     val listState = rememberLazyListState()
     LaunchedEffect(turns.size) { if (turns.isNotEmpty()) listState.animateScrollToItem(turns.size - 1) }
-
-    Column(
-        Modifier.fillMaxSize().background(Pawn.Void).padding(16.dp),
-    ) {
+    val gesture: (CoreGesture) -> Unit = onCoreGesture ?: { if (it == CoreGesture.TAP) onMic(lang) }
+    val topButtons: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Presence(Modifier.size(72.dp).clickable { onMic(lang) }, session)
-            Spacer(Modifier.width(16.dp))
-            Column(Modifier.weight(1f)) {
-                Text("PAWN", color = Pawn.Cyan, fontFamily = FontFamily.Monospace, fontSize = 22.sp, letterSpacing = 6.sp)
-                Text(
-                    if (session == SessionState.Idle) "tap the ring to talk · ${turns.size} turns" + (llm?.let { " · $it" } ?: "")
-                    else statusLine(session),
-                    color = Pawn.Muted, fontFamily = FontFamily.Monospace, fontSize = 12.sp,
-                )
-                val live = when (session) {
-                    is SessionState.Listening -> session.partial
-                    is SessionState.Thinking -> session.text
-                    else -> ""
-                }
-                if (live.isNotEmpty()) Text("› $live", color = Pawn.Text, fontSize = 14.sp)
+            accessButton()
+            routeButton()
+            LanguageButton(languages, lang, locked, onLang)
+            TextButton(onClick = onSettings, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp)) {
+                Text("⚙", color = Pawn.Cyan, fontSize = 24.sp)
             }
+        }
+    }
+    val topControls: @Composable () -> Unit = {
+        Column(horizontalAlignment = Alignment.End) {
+            topButtons()
+            if (onHandsFree != null) HandsFreeSwitch(handsFree, onHandsFree)
+        }
+    }
+
+    androidx.compose.animation.AnimatedContent(stage, label = "console-stage") { staged ->
+    if (staged) StageLayout(
+        turns, session, level, cues, gesture, topControls, timers, onTimerClick,
+        deck = { if (onRecord != null || onAmbient != null) ControlDeck(onRecord, recording, onHistory, onPlaces, placesOn, ambientOn, onAmbient) },
+    ) else
+    Column(
+        Modifier.fillMaxSize().background(Pawn.Void).scanlines(0.02f).padding(16.dp),
+    ) {
+        // Header: the title over the orb on the left (rings only, no crosshair below 120 dp); the top-bar
+        // buttons on the right with the server ping (or the session status) and the hands-free switch under them.
+        Row(verticalAlignment = Alignment.Top) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                TextButton(onClick = onSettings) {
-                    Text("⚙", color = Pawn.Cyan, fontSize = 24.sp)
-                }
-                if (onHandsFree != null) {
-                    Switch(
-                        checked = handsFree,
-                        onCheckedChange = onHandsFree,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Pawn.Void,
-                            checkedTrackColor = Pawn.Speak,
-                            uncheckedThumbColor = Pawn.Muted,
-                            uncheckedTrackColor = Pawn.Panel,
-                            uncheckedBorderColor = Pawn.CyanDim,
-                        ),
-                    )
-                    Text(
-                        "hands-free",
-                        color = if (handsFree) Pawn.Speak else Pawn.Muted,
-                        fontFamily = FontFamily.Monospace, fontSize = 10.sp,
-                    )
+                NeonTitle("PAWN", 22.sp)
+                PawnCore(Modifier.padding(top = 4.dp).size(108.dp), session, level, cues, gesture, sideSwipes = false)
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                topButtons()
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        if (session == SessionState.Idle) diagnostics()
+                        else Text(statusLine(session), color = Pawn.Muted, fontFamily = PawnMono, fontSize = 12.sp)
+                    }
+                    if (onHandsFree != null) HandsFreeSwitch(handsFree, onHandsFree)
                 }
             }
         }
+        val live = when (session) {
+            is SessionState.Listening -> session.partial
+            is SessionState.Thinking -> session.text
+            else -> ""
+        }
+        if (live.isNotEmpty()) Text("› $live", color = Pawn.Text, fontSize = 14.sp)
         if (onRecord != null || onAmbient != null) ControlDeck(onRecord, recording, onHistory, onPlaces, placesOn, ambientOn, onAmbient)
         // Status, recording and ambient cards scroll on their own. With no conversation yet they take all the
         // free space; once there are turns they are capped so the conversation stays visible.
@@ -140,35 +155,117 @@ fun ConsoleScreen(
         if (turns.isNotEmpty()) {
             Spacer(Modifier.height(16.dp))
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(turns) { TurnCard(it, timers, onTimerClick) }
+                items(turns, key = { it.atMillis }) { TurnCard(it, timers, onTimerClick) }
             }
         }
-        Spacer(Modifier.height(12.dp))
-        ConsoleFooter(languages, lang, locked, onLang, onChat)
+    }
     }
 }
 
-/** Bottom of the Console: the language chips (they set the voice language too) and the way to the Chat page. */
 @Composable
-fun LanguageChips(languages: List<Lang>, lang: Lang, locked: Boolean, onLang: (Lang?) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        languages.forEach { l ->
-            FilterChip(
-                selected = lang == l,
-                onClick = { onLang(if (locked && lang == l) null else l) },
-                label = { Text(l.code.uppercase() + if (locked && lang == l) " ·" else "") },
-            )
-            Spacer(Modifier.width(6.dp))
+private fun HandsFreeSwitch(handsFree: Boolean, onHandsFree: (Boolean) -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Switch(
+            checked = handsFree,
+            onCheckedChange = onHandsFree,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Pawn.Void,
+                checkedTrackColor = Pawn.Speak,
+                uncheckedThumbColor = Pawn.Muted,
+                uncheckedTrackColor = Pawn.Panel,
+                uncheckedBorderColor = Pawn.CyanDim,
+            ),
+        )
+        Text(
+            "hands-free",
+            color = if (handsFree) Pawn.Speak else Pawn.Muted,
+            fontFamily = PawnMono, fontSize = 10.sp,
+        )
+    }
+}
+
+/**
+ * Hands-free stage: the core centred and large, status and the live transcript under it, the last
+ * turn below, the control deck at the bottom. The status cards stay on the compact console
+ * (swipe down on the core to go there).
+ */
+@Composable
+private fun StageLayout(
+    turns: List<TurnEntry>,
+    session: SessionState,
+    level: () -> Float,
+    cues: kotlinx.coroutines.flow.Flow<com.pawnai.assistant.session.CoreCue>?,
+    onGesture: (CoreGesture) -> Unit,
+    topControls: @Composable () -> Unit,
+    timers: com.pawnai.assistant.sdk.TimerService?,
+    onTimerClick: ((String) -> Unit)?,
+    deck: @Composable () -> Unit,
+) {
+    Column(Modifier.fillMaxSize().background(Pawn.Void).scanlines(0.02f).padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            NeonTitle("PAWN", 22.sp, modifier = Modifier.weight(1f))
+            topControls()
         }
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            val side = minOf(maxWidth, maxHeight * 0.7f) * 0.88f
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                PawnCore(Modifier.size(side), session, level, cues, onGesture, sideSwipes = false)
+                Text(
+                    statusLine(session), color = Pawn.Muted, fontFamily = PawnMono, fontSize = 13.sp,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                val live = when (session) {
+                    is SessionState.Listening -> session.partial
+                    is SessionState.Thinking -> session.text
+                    is SessionState.Speaking -> session.text
+                    else -> ""
+                }
+                if (live.isNotEmpty()) Text(
+                    live, color = if (session is SessionState.Speaking) Pawn.Speak else Pawn.Text, fontSize = 18.sp,
+                    maxLines = 4, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+                else if (session == SessionState.Idle) Text(
+                    CORE_HINT, color = Pawn.Muted.copy(alpha = 0.7f), fontFamily = PawnMono, fontSize = 10.sp,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            }
+        }
+        if (timers != null) ActiveTimersBar(timers, onTimerClick = onTimerClick)
+        val last = turns.lastOrNull()
+        if (last != null && session == SessionState.Idle) {
+            Column(Modifier.fillMaxWidth().heightIn(max = 200.dp).verticalScroll(rememberScrollState()).padding(top = 8.dp)) {
+                TurnCard(last, timers, onTimerClick)
+            }
+        }
+        deck()
     }
 }
 
+/** What the core does, shown under it on the stage while idle. */
+const val CORE_HINT = "tap talk · 2× tap repeat · hold hands-free / end\n↑ pawn deck · ↓ compact · ⇆ pages"
+
+/**
+ * Top-bar language switch: the current language's code, muted under auto-detect, outlined when locked.
+ * Each tap moves auto → first language locked → next … → back to auto.
+ */
 @Composable
-private fun ConsoleFooter(languages: List<Lang>, lang: Lang, locked: Boolean, onLang: (Lang?) -> Unit, onChat: (() -> Unit)?) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        LanguageChips(languages, lang, locked, onLang)
-        Spacer(Modifier.weight(1f))
-        if (onChat != null) HudChip("⌨ CHAT ›", Pawn.Cyan, onClick = onChat)
+fun LanguageButton(languages: List<Lang>, lang: Lang, locked: Boolean, onLang: (Lang?) -> Unit) {
+    val next: Lang? = cycleLang(languages, lang, locked)
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.clickable { onLang(next) }.padding(horizontal = 6.dp, vertical = 4.dp),
+    ) {
+        Text(
+            lang.code.uppercase(), color = if (locked) Pawn.Cyan else Pawn.Text,
+            fontFamily = PawnMono, fontSize = 16.sp, letterSpacing = 1.sp,
+        )
+        Text(
+            if (locked) "LOCK" else "AUTO", color = if (locked) Pawn.Cyan else Pawn.Muted,
+            fontFamily = PawnMono, fontSize = 9.sp, letterSpacing = 1.sp,
+        )
     }
 }
 
@@ -198,7 +295,7 @@ private fun ControlDeck(onRecord: (() -> Unit)?, recording: Boolean, onHistory: 
         if (onAmbient != null) {
             Text(
                 "AMBIENT", color = if (ambientOn) Pawn.Cyan else Pawn.Muted,
-                fontFamily = FontFamily.Monospace, fontSize = 11.sp, letterSpacing = 2.sp,
+                fontFamily = PawnMono, fontSize = 11.sp, letterSpacing = 2.sp,
             )
             Spacer(Modifier.width(6.dp))
             HudToggle(ambientOn, onAmbient, on = Pawn.Cyan)
@@ -214,22 +311,26 @@ fun TurnCard(
 ) {
     Column(
         Modifier.fillMaxWidth()
-            .background(Pawn.Panel, CutCornerShape(topEnd = 12.dp))
-            .border(1.dp, Pawn.CyanDim, CutCornerShape(topEnd = 12.dp))
-            .padding(12.dp),
+            .background(Pawn.Panel, HudSmallShape)
+            .hudFrame(Pawn.CyanDim, arm = 8.dp)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
-        Text("› ${t.utterance}", color = Pawn.Text)
+        Row {
+            Text("›", color = Pawn.Cyan, fontFamily = PawnMono, fontSize = 14.sp)
+            Spacer(Modifier.width(6.dp))
+            Text(t.utterance, color = Pawn.Text, fontFamily = PawnMono, fontSize = 14.sp)
+        }
         Text(
             (if (t.voice) "🎙 " else "") + "${t.route.name.lowercase()} · ${t.intentId ?: t.skillId ?: "—"} · ${t.millis} ms",
-            color = Pawn.Muted, fontFamily = FontFamily.Monospace, fontSize = 11.sp,
+            color = Pawn.Muted, fontFamily = PawnMono, fontSize = 10.sp, modifier = Modifier.padding(start = 14.dp),
         )
-        if (t.reply.isNotEmpty()) Text(t.reply, color = Pawn.Speak, modifier = Modifier.padding(top = 4.dp))
+        if (t.reply.isNotEmpty()) MarkdownLite(t.reply, Modifier.padding(top = 4.dp), color = Pawn.Speak)
         when (val c = t.card) {
             is Card.Countdown -> CountdownHud(c, timers, Modifier.padding(top = 6.dp), onTimerClick)
             is Card.Message -> MarkdownLite(
                 c.body,
                 Modifier.padding(top = 6.dp).fillMaxWidth()
-                    .border(1.dp, Pawn.CyanDim.copy(alpha = 0.5f), CutCornerShape(topEnd = 8.dp))
+                    .background(Pawn.Well, HudTinyShape)
                     .padding(8.dp),
             )
             null -> {}

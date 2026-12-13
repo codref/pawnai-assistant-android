@@ -37,7 +37,7 @@ fun SpikeScreen(running: Boolean, onRun: (String) -> Unit, header: @Composable (
             }
             item { androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 12.dp)) }
             items(lines) {
-                Text(it, color = if (it.startsWith("==")) Pawn.Cyan else Pawn.Text, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                Text(it, color = if (it.startsWith("==")) Pawn.Cyan else Pawn.Text, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 11.sp)
             }
         }
     }

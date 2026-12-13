@@ -108,7 +108,7 @@ class SkillBackend(
 }
 
 /** How a turn was resolved: useful for the HUD, logs and latency metrics. */
-enum class Route { FLOOR_INTENT, FLOOR_LOCAL, FLOOR_CONVERSE, FAST_PATH, FUZZY, TOOL_CALL, LLM_REPLY, FALLBACK, ASK, ANSWER, UNKNOWN, EMPTY }
+enum class Route { FLOOR_INTENT, FLOOR_LOCAL, FLOOR_CONVERSE, FAST_PATH, FUZZY, TOOL_CALL, LLM_REPLY, FALLBACK, ASK, ANSWER, UNKNOWN, EMPTY, COMMAND }
 
 data class Turn(
     val route: Route,
@@ -317,6 +317,20 @@ class Router(
      * enabled and available, so turning "Pawn" off in Brain keeps everything on the phone.
      */
     var remoteSkills: Set<String> = emptySet()
+
+    /**
+     * Run [intentId] directly, as the user picked it (a `/command`): no matching, no chain. Floors and the
+     * last-active skill follow the result like any other turn. Null = no such skill or intent.
+     */
+    suspend fun command(intentId: String, slots: Map<String, Any>, utterance: String, ctx: SkillContext): Turn? {
+        val skillId = intentId.substringBefore('.')
+        val skill = registry.skill(skillId) ?: return null
+        if (skill.intents.none { it.id == intentId }) return null
+        pending = null
+        val call = Invocation(skillId, intentId, slots, ctx.lang, utterance, Invocation.Source.COMMAND)
+        lastCommand = intentId to ctx.clock.millis()
+        return run(Route.COMMAND, call, ctx)
+    }
 
     /** Hand the floor to [skillId] without a spoken trigger (e.g. a Headphones session opens a conversation). */
     fun hold(skillId: String, listenMs: Long) {

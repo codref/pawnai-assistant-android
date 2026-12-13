@@ -145,8 +145,8 @@ fun PlayerScreen(app: PawnApp, onBack: () -> Unit) {
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            HudLabel("Player", color = Pawn.Cyan, size = 16.sp, modifier = Modifier.weight(1f))
-            TextButton(onClick = onBack) { Text("console ›", color = Pawn.Cyan, fontFamily = FontFamily.Monospace, fontSize = 13.sp) }
+            NeonTitle("PLAYER", 18.sp, modifier = Modifier.weight(1f))
+            TextButton(onClick = onBack) { Text("console ›", color = Pawn.Cyan, fontFamily = PawnMono, fontSize = 13.sp) }
         }
         NowPlaying(app, st)
         if (notice.isNotEmpty()) HudLabel(notice, color = Pawn.Amber, size = 11.sp, modifier = Modifier.padding(top = 6.dp))
@@ -314,7 +314,7 @@ private fun Transport(label: String, color: Color = Pawn.Cyan, big: Boolean = fa
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, color = color, fontSize = if (big) 22.sp else 15.sp, fontFamily = FontFamily.Monospace)
+        Text(label, color = color, fontSize = if (big) 22.sp else 15.sp, fontFamily = PawnMono)
     }
 }
 
@@ -331,7 +331,7 @@ private fun QueueRow(
             .padding(start = 10.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(if (current) "▶" else "·", color = Pawn.Cyan, fontFamily = FontFamily.Monospace, modifier = Modifier.width(18.dp))
+        Text(if (current) "▶" else "·", color = Pawn.Cyan, fontFamily = PawnMono, modifier = Modifier.width(18.dp))
         Column(Modifier.weight(1f)) {
             Text(title.ifEmpty { "…" }, color = if (current) Pawn.Cyan else Pawn.Text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val line = listOfNotNull(sub.takeIf { it.isNotBlank() }, seconds?.takeIf { it > 0 }?.let(::hudClock)).joinToString(" · ")
@@ -401,7 +401,7 @@ private fun Artwork(url: String, title: String, accent: Color, small: Boolean = 
             Image(b.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(side).padding(2.dp))
         } else {
             val initials = title.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }.ifEmpty { "♪" }
-            Text(initials, color = accent, fontFamily = FontFamily.Monospace, fontSize = if (small) 13.sp else 22.sp)
+            Text(initials, color = accent, fontFamily = PawnMono, fontSize = if (small) 13.sp else 22.sp)
         }
     }
 }

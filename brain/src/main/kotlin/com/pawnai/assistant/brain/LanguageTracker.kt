@@ -7,7 +7,9 @@ import com.pawnai.assistant.sdk.LanguageControl
  * Picks each turn's language and holds the user's lock. Port of the Linux assistant's
  * `LanguageTracker`: in auto mode the language of the last turn sticks for [stickyMs], and the ASR
  * (or a text guess) must be confident to switch away from it: [detectMinProb] normally,
- * [floorMinProb] for short clips and while a conversation holds the floor.
+ * [floorMinProb] for short clips and while a conversation holds the floor. When the transcript is
+ * given, its own words can veto a switch: an ASR label of "en" on "sei in grado di organizzarmi la
+ * giornata" (seen from Parakeet at 0.60) keeps Italian.
  */
 class LanguageTracker(
     allowed: List<Lang>,
@@ -80,18 +82,30 @@ class LanguageTracker(
      * Make [detected] (from the ASR or a text guess, with its confidence) the turn's language and
      * return the one used: switching away from the prior needs [threshold].
      */
-    fun commit(detected: Lang?, prob: Double = 1.0, short: Boolean = false): Lang {
+    fun commit(detected: Lang?, prob: Double = 1.0, short: Boolean = false, text: String? = null): Lang {
         val prior = prior()
         lastDetected = detected; lastProb = prob
         val turn = when {
             mode != LanguageControl.AUTO -> Lang.of(mode)
             detected == null || detected !in allowed -> prior
             detected != prior && prob < threshold(short) -> prior
+            detected != prior && text != null && wordsSay(text) == prior -> prior
             else -> detected
         }
         lastKept = detected != null && turn != detected
         current = turn
         at = now()
         return turn
+    }
+
+    /** The language [text]'s function words clearly belong to, or null when they don't say. */
+    private fun wordsSay(text: String): Lang? {
+        val (code, share) = com.pawnai.assistant.sdk.Languages.guessFromText(text, allowed.map { it.code })
+        return if (code != null && share >= TEXT_VETO_SHARE) Lang.ofOrNull(code) else null
+    }
+
+    private companion object {
+        /** Share of the function-word hits the text guess needs to overrule the ASR's label. */
+        const val TEXT_VETO_SHARE = 0.75
     }
 }

@@ -9,6 +9,19 @@ import kotlinx.coroutines.flow.StateFlow
 object HandsFree {
     private const val PREFS = "pawn"
     private const val KEY = "hands_free"
+    private const val KEY_STAGE = "hands_free_stage"
+
+    private val _stage = MutableStateFlow(true)
+    /** Centre the presence core on the console while hands-free is on (or a session runs). */
+    val stage: StateFlow<Boolean> = _stage
+
+    fun loadStage(context: Context) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_STAGE, true).also { _stage.value = it }
+
+    fun setStage(context: Context, on: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_STAGE, on).apply()
+        _stage.value = on
+    }
 
     private val _on = MutableStateFlow(false)
     /** The preference as a flow, so the console switch follows voice commands ("hands-free off"). */

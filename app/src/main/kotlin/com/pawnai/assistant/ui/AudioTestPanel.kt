@@ -73,10 +73,10 @@ fun AudioTestPanel(app: PawnApp) {
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("AUDIO TEST", color = Pawn.Cyan, fontFamily = FontFamily.Monospace, letterSpacing = 3.sp)
+        Text("AUDIO TEST", color = Pawn.Cyan, fontFamily = PawnMono, letterSpacing = 3.sp)
         Text(
             "Headset: " + (headset?.label ?: "none connected"),
-            color = Pawn.Muted, fontFamily = FontFamily.Monospace, fontSize = 11.sp,
+            color = Pawn.Muted, fontFamily = PawnMono, fontSize = 11.sp,
         )
 
         Label("Route")
@@ -118,7 +118,7 @@ fun AudioTestPanel(app: PawnApp) {
         }
         if (!micGranted) Text("Microphone permission not granted.", color = Pawn.Fault, fontSize = 12.sp)
         s.error?.let { Text(it, color = Pawn.Fault, fontSize = 12.sp) }
-        Text(phaseText(s), color = Pawn.Muted, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+        Text(phaseText(s), color = Pawn.Muted, fontFamily = PawnMono, fontSize = 11.sp)
 
         // Where the sound comes from and goes to: the active side is lit.
         SourceBadge("MIC", s.input.ifEmpty { "—" }, s.inputIsHeadset, lit = s.phase == Phase.RECORDING)
@@ -168,7 +168,7 @@ private fun HeadsetGain(app: PawnApp, s: AudioTestState) {
             Label("Headset mic gain")
             Text(
                 "  +%.0f dB".format(gain) + if (s.phase == Phase.RECORDING && !s.headsetMic) " · not applied (phone mic)" else "",
-                color = if (gain > 0f) Pawn.Cyan else Pawn.Text, fontFamily = FontFamily.Monospace, fontSize = 11.sp,
+                color = if (gain > 0f) Pawn.Cyan else Pawn.Text, fontFamily = PawnMono, fontSize = 11.sp,
             )
         }
         Slider(
@@ -192,10 +192,10 @@ private fun phaseText(s: AudioTestState) = when (s.phase) {
 
 @Composable
 private fun Label(t: String) =
-    Text(t.uppercase(), color = Pawn.Muted, fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 2.sp)
+    Text(t.uppercase(), color = Pawn.Muted, fontFamily = PawnMono, fontSize = 10.sp, letterSpacing = 2.sp)
 
 @Composable
-private fun Mono(t: String) = Text(t, color = Pawn.Text, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+private fun Mono(t: String) = Text(t, color = Pawn.Text, fontFamily = PawnMono, fontSize = 11.sp)
 
 @Composable
 private fun SourceBadge(tag: String, device: String, headset: Boolean, lit: Boolean) {
@@ -209,10 +209,10 @@ private fun SourceBadge(tag: String, device: String, headset: Boolean, lit: Bool
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
-            tag, color = Pawn.Void, fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+            tag, color = Pawn.Void, fontFamily = PawnMono, fontSize = 11.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.background(if (lit) accent else Pawn.Muted, RoundedCornerShape(3.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
         )
-        Text(if (headset) "HEADSET" else "PHONE", color = accent, fontFamily = FontFamily.Monospace, fontSize = 11.sp, modifier = Modifier.width(62.dp))
+        Text(if (headset) "HEADSET" else "PHONE", color = accent, fontFamily = PawnMono, fontSize = 11.sp, modifier = Modifier.width(62.dp))
         Text(device, color = Pawn.Text, fontSize = 12.sp, modifier = Modifier.weight(1f))
     }
 }
@@ -228,7 +228,7 @@ private fun VuMeter(s: AudioTestState) {
             Label("Level")
             Text(
                 if (s.phase == Phase.RECORDING) "  rms %.0f · peak %.0f dBFS".format(s.rmsDb, s.peakDb) else "",
-                color = Pawn.Text, fontFamily = FontFamily.Monospace, fontSize = 10.sp,
+                color = Pawn.Text, fontFamily = PawnMono, fontSize = 10.sp,
             )
         }
         Canvas(Modifier.fillMaxWidth().height(22.dp).background(Pawn.Void, RoundedCornerShape(3.dp))) {
@@ -258,7 +258,7 @@ private fun VuMeter(s: AudioTestState) {
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             listOf("-60", "-48", "-36", "-24", "-12", "0").forEach {
-                Text(it, color = Pawn.Muted, fontFamily = FontFamily.Monospace, fontSize = 9.sp)
+                Text(it, color = Pawn.Muted, fontFamily = PawnMono, fontSize = 9.sp)
             }
         }
     }
@@ -304,6 +304,6 @@ private fun Stats(s: AudioTestState) {
 
 @Composable
 private fun StatLine(k: String, v: String, bad: Boolean) = Row {
-    Text(k, color = Pawn.Muted, fontFamily = FontFamily.Monospace, fontSize = 11.sp, modifier = Modifier.width(120.dp))
-    Text(v, color = if (bad) Pawn.Amber else Pawn.Text, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+    Text(k, color = Pawn.Muted, fontFamily = PawnMono, fontSize = 11.sp, modifier = Modifier.width(120.dp))
+    Text(v, color = if (bad) Pawn.Amber else Pawn.Text, fontFamily = PawnMono, fontSize = 11.sp)
 }

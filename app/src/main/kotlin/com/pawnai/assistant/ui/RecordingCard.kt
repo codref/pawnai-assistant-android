@@ -74,7 +74,7 @@ fun RecordingCard(app: PawnApp, onTranscript: (String) -> Unit, modifier: Modifi
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                s.label, color = Pawn.Text, fontFamily = FontFamily.Monospace, fontSize = 13.sp, maxLines = 1,
+                s.label, color = Pawn.Text, fontFamily = PawnMono, fontSize = 13.sp, maxLines = 1,
                 modifier = Modifier.weight(1f),
             )
             if (s.live) Badge("live ${s.chunkSeconds}s", Pawn.Think)
@@ -180,7 +180,7 @@ private fun chunkColor(s: ChunkStatus): Color = when (s) {
 @Composable
 fun Badge(text: String, color: Color) {
     Box(Modifier.border(1.dp, color, HudTinyShape).padding(horizontal = 5.dp, vertical = 1.dp)) {
-        Text(text.uppercase(), color = color, fontFamily = FontFamily.Monospace, fontSize = 9.sp, letterSpacing = 1.sp)
+        Text(text.uppercase(), color = color, fontFamily = PawnMono, fontSize = 9.sp, letterSpacing = 1.sp)
     }
 }
 
@@ -197,7 +197,7 @@ fun HudField(
         value = value,
         onValueChange = onChange,
         singleLine = true,
-        textStyle = TextStyle(color = Pawn.Text, fontFamily = FontFamily.Monospace, fontSize = 13.sp),
+        textStyle = TextStyle(color = Pawn.Text, fontFamily = PawnMono, fontSize = 13.sp),
         cursorBrush = SolidColor(Pawn.Cyan),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { onDone() }),
@@ -207,7 +207,7 @@ fun HudField(
                 Modifier.fillMaxWidth().background(Pawn.Well, HudSmallShape).border(1.dp, Pawn.CyanDim, HudSmallShape)
                     .padding(horizontal = 8.dp, vertical = 7.dp),
             ) {
-                if (value.isEmpty()) Text(placeholder, color = Pawn.Muted, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
+                if (value.isEmpty()) Text(placeholder, color = Pawn.Muted, fontFamily = PawnMono, fontSize = 13.sp)
                 inner()
             }
         },

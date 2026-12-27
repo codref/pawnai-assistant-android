@@ -4,14 +4,14 @@ import com.pawnai.assistant.sdk.HttpFailure
 import com.pawnai.assistant.sdk.PawnHttp
 import com.pawnai.assistant.sdk.Sse
 import com.pawnai.assistant.sdk.str
+import java.io.BufferedReader
+import java.io.IOException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
-import java.io.BufferedReader
-import java.io.IOException
 
 /** Where pawn-server lives. Provided by the app (settings, Keystore-encrypted token). */
 interface PawnServerSettings {

@@ -3,6 +3,7 @@ package com.pawnai.assistant.edge
 import com.pawnai.assistant.sdk.Skill
 import com.pawnai.assistant.sdk.SkillRegistry
 import com.pawnai.assistant.sdk.SlotType
+import com.pawnai.assistant.sdk.Text
 import com.pawnai.assistant.skills.clock.ClockSkill
 import com.pawnai.assistant.skills.core.CoreSkill
 import com.pawnai.assistant.skills.handsfree.HandsFreeSkill
@@ -16,7 +17,9 @@ import com.pawnai.assistant.skills.radio.RadioSkill
 import com.pawnai.assistant.skills.recording.RecordingSkill
 import com.pawnai.assistant.skills.timer.TimerSkill
 import com.pawnai.assistant.testkit.Fixtures
+import java.io.File
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
@@ -26,7 +29,6 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.Test
-import java.io.File
 
 /**
  * Exports what the phone sends to `/v1/pawn/edge/intent` to `edge/build/intent-catalog.json`, so
@@ -64,7 +66,7 @@ class IntentCatalogTest {
             }
         }
         File("build").mkdirs()
-        File("build/intent-catalog.json").writeText(Json { prettyPrint = true }.encodeToString(kotlinx.serialization.json.JsonObject.serializer(), catalog) + "\n")
+        File("build/intent-catalog.json").writeText(Json { prettyPrint = true }.encodeToString(JsonObject.serializer(), catalog) + "\n")
     }
 
     @Test fun everyMisheardLabelIsAnIntentTheModelCanPick() {
@@ -75,8 +77,8 @@ class IntentCatalogTest {
 
     /** The prompt's examples must not be test lines: the score would mean nothing. */
     @Test fun noTestLineIsInThePrompt() {
-        val examples = RemoteToolSelector.exposed(skills).flatMap { it.examples }.map { com.pawnai.assistant.sdk.Text.normalize(it) }.toSet()
-        assertThat(misheard.map { com.pawnai.assistant.sdk.Text.normalize(it.utterance) }.filter { it in examples }).isEmpty()
+        val examples = RemoteToolSelector.exposed(skills).flatMap { it.examples }.map { Text.normalize(it) }.toSet()
+        assertThat(misheard.map { Text.normalize(it.utterance) }.filter { it in examples }).isEmpty()
     }
 
     /** The fast path may miss these, but must not run something else. Prints today's baseline. */

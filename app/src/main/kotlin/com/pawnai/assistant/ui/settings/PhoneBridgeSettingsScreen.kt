@@ -2,6 +2,10 @@ package com.pawnai.assistant.ui.settings
 
 import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.PowerManager
+import android.provider.Settings
 import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,19 +36,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.AppContainer
 import com.pawnai.assistant.bridge.BridgePermissions
 import com.pawnai.assistant.bridge.BridgeWork
 import com.pawnai.assistant.bridge.FlavorBridge
+import com.pawnai.assistant.bridge.PawnNotificationListener
+import com.pawnai.assistant.pawn
 import com.pawnai.assistant.phonebridge.EventKind
 import com.pawnai.assistant.phonebridge.LiveTools
 import com.pawnai.assistant.ui.Pawn
+import com.pawnai.assistant.ui.PawnMono
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -101,7 +107,7 @@ private fun toolDescribe(tool: String) = when (tool) {
  * server, which then deletes what it stored for that category.
  */
 @Composable
-fun PhoneBridgeSettingsScreen(app: PawnApp) {
+fun PhoneBridgeSettingsScreen(app: AppContainer) {
     val context = LocalContext.current
     val bridge = app.bridge
     val state by app.bridgeSettings.state.collectAsState()
@@ -142,7 +148,7 @@ fun PhoneBridgeSettingsScreen(app: PawnApp) {
     }
 
     fun turnOnTool(tool: String) {
-        val missing = bridge.tools.permissionsFor(tool).filter { context.checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED }
+        val missing = bridge.tools.permissionsFor(tool).filter { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isNotEmpty()) { askingTool = tool; toolPerms.launch(missing.toTypedArray()); return }
         bridge.setLiveTool(tool, true)
     }
@@ -151,7 +157,7 @@ fun PhoneBridgeSettingsScreen(app: PawnApp) {
         val missing = BridgePermissions.missingRuntime(context, kind)
         if (missing.isNotEmpty()) { asking = kind; runtime.launch(missing.toTypedArray()); return }
         bridge.setCategory(kind, true)
-        if (BridgePermissions.needsListener(kind) && !com.pawnai.assistant.bridge.PawnNotificationListener.hasAccess(context))
+        if (BridgePermissions.needsListener(kind) && !PawnNotificationListener.hasAccess(context))
             runCatching { context.startActivity(BridgePermissions.listenerSettingsIntent(context)) }
         if (kind == EventKind.LOCATION && !BridgePermissions.hasBackgroundLocation(context))
             background.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
@@ -183,7 +189,7 @@ fun PhoneBridgeSettingsScreen(app: PawnApp) {
                 !bridge.canRegister -> "Set the pawn-server token first (Pawn server page)"
                 else -> "not registered"
             },
-            color = if (state.registered) Pawn.Speak else Pawn.Amber, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 12.sp,
+            color = if (state.registered) Pawn.Speak else Pawn.Amber, fontFamily = PawnMono, fontSize = 12.sp,
         )
         if (!state.registered) {
             OutlinedButton(enabled = bridge.canRegister && !busy, onClick = { run("Register") { bridge.register() } }) { Text("Register phone") }
@@ -225,7 +231,7 @@ fun PhoneBridgeSettingsScreen(app: PawnApp) {
                 state.pushError.isNotEmpty() -> state.pushError
                 else -> "push not connected"
             },
-            color = if (state.pushEndpoint.isNotEmpty()) Pawn.Speak else Pawn.Amber, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 12.sp,
+            color = if (state.pushEndpoint.isNotEmpty()) Pawn.Speak else Pawn.Amber, fontFamily = PawnMono, fontSize = 12.sp,
         )
         if (state.pushEndpoint.isEmpty() && state.liveTools.isNotEmpty()) {
             OutlinedButton(enabled = installed, onClick = { if (bridge.connectPush()) status = "Connecting push…" }) { Text("Connect push") }
@@ -236,7 +242,7 @@ fun PhoneBridgeSettingsScreen(app: PawnApp) {
         val throttled = remember(resumed, distributor) {
             distributor?.let { pkg ->
                 runCatching {
-                    !ctx.getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(pkg)
+                    !ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(pkg)
                 }.getOrDefault(false)
             } ?: false
         }
@@ -248,7 +254,7 @@ fun PhoneBridgeSettingsScreen(app: PawnApp) {
             )
             OutlinedButton(onClick = {
                 ctx.startActivity(
-                    Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$distributor"))
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$distributor"))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
             }) { Text("Open $distributor settings") }
@@ -281,16 +287,16 @@ fun PhoneBridgeSettingsScreen(app: PawnApp) {
         Text(
             "Last sync: " + if (state.lastSyncMs == 0L) "never" else DateUtils.getRelativeTimeSpanString(state.lastSyncMs).toString() +
                 " · $pending queued",
-            color = Pawn.Text, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 12.sp,
+            color = Pawn.Text, fontFamily = PawnMono, fontSize = 12.sp,
         )
-        if (state.lastError.isNotEmpty()) Text("Last error: ${state.lastError}", color = Pawn.Amber, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 12.sp)
+        if (state.lastError.isNotEmpty()) Text("Last error: ${state.lastError}", color = Pawn.Amber, fontFamily = PawnMono, fontSize = 12.sp)
         OutlinedButton(enabled = state.enabled && state.registered, onClick = { BridgeWork.now(context); status = "Upload queued" }) { Text("Send now") }
 
         SectionHeader("Server data")
         Text("Deletes this phone and everything it sent from pawn-server, and switches sharing off.", color = Pawn.Muted, fontSize = 13.sp)
         OutlinedButton(enabled = state.registered && !busy, onClick = { confirmForget = true }) { Text("Forget server data") }
 
-        if (status.isNotEmpty()) Text(status, color = Pawn.Text, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 12.sp)
+        if (status.isNotEmpty()) Text(status, color = Pawn.Text, fontFamily = PawnMono, fontSize = 12.sp)
     }
 
     if (confirmForget) {
@@ -310,7 +316,7 @@ private fun ToggleRow(title: String, summary: String, checked: Boolean, enabled:
         Column(Modifier.weight(1f)) {
             Text(title, color = if (enabled) Pawn.Text else Pawn.Muted)
             Text(summary, color = Pawn.Muted, fontSize = 13.sp)
-            if (warning.isNotEmpty()) Text(warning, color = Pawn.Amber, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 12.sp)
+            if (warning.isNotEmpty()) Text(warning, color = Pawn.Amber, fontFamily = PawnMono, fontSize = 12.sp)
         }
         Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
     }
@@ -340,7 +346,7 @@ private fun AppPicker(selected: Set<String>, onChange: (Set<String>) -> Unit) {
                 Checkbox(checked = pkg in selected, onCheckedChange = { onChange(if (it) selected + pkg else selected - pkg) })
                 Column(Modifier.weight(1f)) {
                     Text(label, color = Pawn.Text, fontSize = 14.sp)
-                    Text(pkg, color = Pawn.Muted, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 11.sp)
+                    Text(pkg, color = Pawn.Muted, fontFamily = PawnMono, fontSize = 11.sp)
                 }
             }
         }

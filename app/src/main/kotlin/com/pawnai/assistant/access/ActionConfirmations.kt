@@ -1,5 +1,6 @@
 package com.pawnai.assistant.access
 
+import android.R
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,10 +8,10 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.util.Log
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Per-action confirmation for things pawn-agent asks the phone to DO (send an SMS…). Unlike
@@ -51,7 +52,7 @@ object ActionConfirmations {
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Action confirmations", NotificationManager.IMPORTANCE_HIGH))
         val pi = PendingIntent.getActivity(app, 8, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = Notification.Builder(app, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setSmallIcon(R.drawable.ic_lock_lock)
             .setContentTitle("Pawn: $title")
             .setContentText("$subject · tap to review")
             .setContentIntent(pi)

@@ -2,6 +2,7 @@ package com.pawnai.assistant.voice
 
 import android.content.Context
 import android.os.Bundle
+import android.os.Process
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
@@ -9,6 +10,19 @@ import android.util.Log
 import com.pawnai.assistant.sdk.Lang
 import com.pawnai.assistant.settings.ServerSettings
 import com.pawnai.assistant.speech.tts.KokoroTts
+import java.io.File
+import java.net.ConnectException
+import java.net.HttpURLConnection
+import java.net.NoRouteToHostException
+import java.net.SocketTimeoutException
+import java.net.URL
+import java.net.UnknownHostException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.Locale
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -18,14 +32,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
-import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import java.util.Locale
-import java.util.UUID
-import java.util.concurrent.Executors
 
 /** Mono float PCM, ready for an AudioTrack. */
 class Audio(val rate: Int, val pcm: FloatArray) {
@@ -93,8 +99,8 @@ class ServerEngine(private val server: ServerSettings) : Engine {
         } catch (e: ServerError) {
             throw e // the caller retries once; only mark the server down if that fails too
         } catch (e: Exception) {
-            val connect = e is java.net.ConnectException || e is java.net.NoRouteToHostException ||
-                e is java.net.UnknownHostException || (e is java.net.SocketTimeoutException && "connect" in (e.message ?: ""))
+            val connect = e is ConnectException || e is NoRouteToHostException ||
+                e is UnknownHostException || (e is SocketTimeoutException && "connect" in (e.message ?: ""))
             markDown(if (connect) "server unreachable" else "server too slow or failing (${e.javaClass.simpleName})", if (connect) 60_000 else 20_000)
             throw e
         }
@@ -117,7 +123,7 @@ class GoogleEngine(context: Context) : Engine {
     override val id = EngineId.GOOGLE
     private val ready = CompletableDeferred<Boolean>()
     private val tts = TextToSpeech(context.applicationContext) { ready.complete(it == TextToSpeech.SUCCESS) }
-    private val pending = java.util.concurrent.ConcurrentHashMap<String, CompletableDeferred<Unit>>()
+    private val pending = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
     private val lock = Mutex()
     private val dir = File(context.cacheDir, "tts").apply { mkdirs() }
 
@@ -167,7 +173,7 @@ class GoogleEngine(context: Context) : Engine {
 class KokoroEngine(private val context: Context) : Engine {
     override val id = EngineId.KOKORO
     private val thread = Executors.newSingleThreadExecutor { r ->
-        Thread({ android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY); r.run() }, "kokoro")
+        Thread({ Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY); r.run() }, "kokoro")
     }.asCoroutineDispatcher()
     @Volatile private var model: KokoroTts? = null
 

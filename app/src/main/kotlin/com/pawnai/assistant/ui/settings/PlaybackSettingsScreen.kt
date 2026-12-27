@@ -17,16 +17,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.AppContainer
+import com.pawnai.assistant.pawn
 import com.pawnai.assistant.playback.PlaybackSettings
 import com.pawnai.assistant.ui.Pawn
+import com.pawnai.assistant.ui.PawnMono
 
 /** Volume for the library and the radio, and the radio's presets, default station and preferred country. */
 @Composable
-fun PlaybackSettingsScreen(app: PawnApp) {
+fun PlaybackSettingsScreen(app: AppContainer) {
     val settings = app.playbackSettings
     val c by settings.config.collectAsState()
     var presets by remember { mutableStateOf(PlaybackSettings.formatPresets(c.presets)) }
@@ -46,7 +47,7 @@ fun PlaybackSettingsScreen(app: PawnApp) {
             value = volume, onValueChange = { volume = it }, valueRange = 0f..100f,
             onValueChangeFinished = { app.playback.setVolume(volume.toInt()) },
         )
-        Text("${volume.toInt()} %", color = Pawn.Text, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 12.sp)
+        Text("${volume.toInt()} %", color = Pawn.Text, fontFamily = PawnMono, fontSize = 12.sp)
 
         SectionHeader("Library")
         Text(
@@ -82,6 +83,6 @@ fun PlaybackSettingsScreen(app: PawnApp) {
             "TuneIn search is not localised: hits whose location or language contain one of these are tried first.",
             color = Pawn.Muted, fontSize = 12.sp,
         )
-        settings.last()?.let { Text("last station → ${it.name}", color = Pawn.Text, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 12.sp) }
+        settings.last()?.let { Text("last station → ${it.name}", color = Pawn.Text, fontFamily = PawnMono, fontSize = 12.sp) }
     }
 }

@@ -4,8 +4,10 @@ import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import android.content.Context
+import com.pawnai.assistant.bridge.WakeModels
 import java.io.Closeable
 import java.nio.FloatBuffer
+import java.util.EnumSet
 import kotlin.random.Random
 
 /**
@@ -33,14 +35,14 @@ class WakeWordDetector(
         setIntraOpNumThreads(1)
         setInterOpNumThreads(1)
         setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-        addNnapi(java.util.EnumSet.of(ai.onnxruntime.providers.NNAPIFlags.USE_FP16))
+        addNnapi(EnumSet.of(ai.onnxruntime.providers.NNAPIFlags.USE_FP16))
     }
     private fun load(asset: String, o: OrtSession.SessionOptions = opts) =
         env.createSession(context.assets.open(asset).use { it.readBytes() }, o)
     private val mel = load("wake/melspectrogram.onnx")
     private val emb = load("wake/embedding_model.onnx", embOpts)
     /** The model pawn-server serves (Settings → Phone bridge → wake model) wins over the bundled one. */
-    private val wake = com.pawnai.assistant.bridge.WakeModels.current(context)
+    private val wake = WakeModels.current(context)
         ?.takeIf { wakeAsset == DEFAULT_WAKE }
         ?.let { f -> runCatching { env.createSession(f.readBytes(), opts) }.getOrNull() }
         ?: load(wakeAsset)

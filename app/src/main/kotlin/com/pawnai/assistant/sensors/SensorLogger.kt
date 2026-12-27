@@ -1,5 +1,6 @@
 package com.pawnai.assistant.sensors
 
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -15,6 +16,8 @@ import android.location.LocationManager
 import android.location.LocationRequest
 import android.os.BatteryManager
 import android.util.Log
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -94,7 +97,7 @@ class SensorLogger(private val context: Context, private val store: SensorStore,
     private val locationListener = LocationListener { loc -> onFix(loc) }
 
     /** Location switched on / off in the system: request updates again for the current plan. */
-    private val providers = object : android.content.BroadcastReceiver() {
+    private val providers = object : BroadcastReceiver() {
         override fun onReceive(c: Context?, i: Intent?) {
             Log.i(TAG, "location providers changed")
             plan = null
@@ -225,6 +228,6 @@ class SensorLogger(private val context: Context, private val store: SensorStore,
         private const val WINDOW_NS = 10_000_000_000L
 
         fun startOfDay(now: Long = System.currentTimeMillis()): Long =
-            java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli().coerceAtMost(now)
+            LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli().coerceAtMost(now)
     }
 }

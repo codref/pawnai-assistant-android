@@ -1,12 +1,15 @@
 package com.pawnai.assistant.recorder
 
+import java.io.File
+import java.io.IOException
+import java.time.ZoneOffset
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.io.File
-import java.time.ZoneOffset
 
 class RecordingSessionTest {
     @get:Rule val tmp = TemporaryFolder()
@@ -99,7 +102,7 @@ class RecordingSessionTest {
         assertThat(base.forTake(live = false, chunkSeconds = 5).chunkSeconds).isEqualTo(10)
         assertThat(base.forTake(live = true).chunkSeconds).isEqualTo(30)
         assertThat(base.forTake(live = true, chunkSeconds = 900).chunkSeconds).isEqualTo(300)
-        assertThat(RecordingSession(base, "x", tmp.root, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined), WavEncoder).snapshot.value.live).isFalse()
+        assertThat(RecordingSession(base, "x", tmp.root, CoroutineScope(Dispatchers.Unconfined), WavEncoder).snapshot.value.live).isFalse()
     }
 
     @Test fun aForcedFlushPublishesItsChunkNow() = runBlocking<Unit> {
@@ -146,7 +149,7 @@ class RecordingSessionTest {
         var opened = 0
         val factory: suspend () -> JobSink? = {
             opened++
-            if (failures-- > 0) throw java.io.IOException("queue down") else sink
+            if (failures-- > 0) throw IOException("queue down") else sink
         }
     }
 

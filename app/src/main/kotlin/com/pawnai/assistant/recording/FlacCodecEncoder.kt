@@ -1,5 +1,6 @@
 package com.pawnai.assistant.recording
 
+import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaCodecList
 import android.media.MediaFormat
@@ -31,7 +32,7 @@ object FlacCodecEncoder : ChunkEncoder {
         file.parentFile?.mkdirs()
         val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_FLAC, sampleRate, 1).apply {
             setInteger(MediaFormat.KEY_FLAC_COMPRESSION_LEVEL, COMPRESSION)
-            setInteger(MediaFormat.KEY_PCM_ENCODING, android.media.AudioFormat.ENCODING_PCM_16BIT)
+            setInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
             setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 64 * 1024)
         }
         val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_FLAC)

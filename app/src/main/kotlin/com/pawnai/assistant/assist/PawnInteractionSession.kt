@@ -22,15 +22,19 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.pawnai.assistant.MainActivity
-import com.pawnai.assistant.PawnApp
-import com.pawnai.assistant.runCommonCoreAction
 import com.pawnai.assistant.access.AccessState
+import com.pawnai.assistant.handsfree.HandsFree
+import com.pawnai.assistant.pawn
 import com.pawnai.assistant.platform.AndroidTimerService
-import com.pawnai.assistant.sdk.Lang
+import com.pawnai.assistant.runCommonCoreAction
+import com.pawnai.assistant.sdk.Card
 import com.pawnai.assistant.session.AssistantService
 import com.pawnai.assistant.session.SessionState
+import com.pawnai.assistant.ui.CoreAction
 import com.pawnai.assistant.ui.OverlayScreen
 import com.pawnai.assistant.ui.PawnTheme
+import com.pawnai.assistant.ui.coreAction
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -44,7 +48,7 @@ class PawnInteractionSession(context: Context) : VoiceInteractionSession(context
     private val savedState = SavedStateRegistryController.create(this)
     override val lifecycle: Lifecycle get() = lifecycleRegistry
     override val savedStateRegistry: SavedStateRegistry get() = savedState.savedStateRegistry
-    private val app get() = context.applicationContext as PawnApp
+    private val app get() = context.pawn
     private var startedAt = 0L
     @Volatile private var touchedAt = 0L
 
@@ -86,13 +90,13 @@ class PawnInteractionSession(context: Context) : VoiceInteractionSession(context
                         cues = app.session.cues,
                         onCoreGesture = { g ->
                             touchedAt = System.currentTimeMillis()
-                            val a = com.pawnai.assistant.ui.coreAction(g, state, stage = false)
+                            val a = coreAction(g, state, stage = false)
                             // No console TTS here: "repeat" while idle starts a session instead of speaking alone.
                             if (!app.runCommonCoreAction(context, a) { _, _ -> startVoice() }) when (a) {
-                                com.pawnai.assistant.ui.CoreAction.START -> startVoice()
-                                com.pawnai.assistant.ui.CoreAction.TOGGLE_HANDS_FREE ->
-                                    com.pawnai.assistant.handsfree.HandsFree.set(context, !com.pawnai.assistant.handsfree.HandsFree.enabled(context))
-                                com.pawnai.assistant.ui.CoreAction.OPEN_CHAT -> openApp()
+                                CoreAction.START -> startVoice()
+                                CoreAction.TOGGLE_HANDS_FREE ->
+                                    HandsFree.set(context, !HandsFree.enabled(context))
+                                CoreAction.OPEN_CHAT -> openApp()
                                 else -> {}
                             }
                         },
@@ -128,14 +132,14 @@ class PawnInteractionSession(context: Context) : VoiceInteractionSession(context
 
     private fun startVoice() {
         if (app.session.running) return
-        AssistantService.start(context, (context.applicationContext as com.pawnai.assistant.PawnApp).language.prior())
+        AssistantService.start(context, context.pawn.language.prior())
         // Close the overlay a moment after the voice session ends (silence, "stop", follow-up timeout).
         lifecycleScope.launch {
             app.session.state.drop(1).first { it == SessionState.Idle }
             // Details / live countdown: leave time to read; tap outside to close sooner.
             val lastCard = app.brain.turns.value.lastOrNull()?.card
-            val hasDetails = lastCard is com.pawnai.assistant.sdk.Card.Message ||
-                lastCard is com.pawnai.assistant.sdk.Card.Countdown ||
+            val hasDetails = lastCard is Card.Message ||
+                lastCard is Card.Countdown ||
                 app.timers.list().isNotEmpty()
             val hold = if (hasDetails) 30_000L else 1500L
             val idleAt = System.currentTimeMillis()
@@ -143,7 +147,7 @@ class PawnInteractionSession(context: Context) : VoiceInteractionSession(context
             while (true) {
                 val left = maxOf(idleAt, touchedAt) + hold - System.currentTimeMillis()
                 if (left <= 0) break
-                kotlinx.coroutines.delay(left)
+                delay(left)
             }
             if (!app.session.running) hide()
         }

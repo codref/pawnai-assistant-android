@@ -5,11 +5,12 @@ import android.media.AudioAttributes
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.withTimeout
 import java.io.File
 import java.util.Locale
 import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.withTimeout
 
 /** A TextToSpeech wrapper whose calls suspend until the utterance is done. */
 class SuspendingTts private constructor(private val tts: TextToSpeech) {
@@ -52,7 +53,7 @@ class SuspendingTts private constructor(private val tts: TextToSpeech) {
     }
 
     /** Start speaking and return immediately; the Deferred completes when done or stopped. */
-    fun speakAsync(text: String): kotlinx.coroutines.Deferred<Unit> {
+    fun speakAsync(text: String): Deferred<Unit> {
         val (id, d) = track()
         tts.speak(text, TextToSpeech.QUEUE_FLUSH, Bundle(), id)
         return d

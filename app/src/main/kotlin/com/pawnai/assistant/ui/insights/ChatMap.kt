@@ -1,5 +1,6 @@
 package com.pawnai.assistant.ui.insights
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.border
@@ -24,15 +25,15 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.pawn
 import com.pawnai.assistant.phonebridge.MapBlock
 import com.pawnai.assistant.phonebridge.MapPoint
 import com.pawnai.assistant.phonebridge.PlacesData
 import com.pawnai.assistant.ui.Pawn
+import com.pawnai.assistant.ui.PawnMono
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
@@ -52,7 +53,7 @@ import org.osmdroid.views.overlay.Polyline
 @Composable
 fun ChatMap(block: MapBlock, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val app = context.applicationContext as PawnApp
+    val app = context.pawn
     val density = LocalDensity.current.density
     var data by remember(block) { mutableStateOf<PlacesData?>(null) }
     var failed by remember(block) { mutableStateOf(false) }
@@ -112,7 +113,7 @@ fun ChatMap(block: MapBlock, modifier: Modifier = Modifier) {
     }
 
     Column(modifier) {
-        block.title?.let { Text(it.uppercase(), color = Pawn.Muted, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 11.sp) }
+        block.title?.let { Text(it.uppercase(), color = Pawn.Muted, fontFamily = PawnMono, fontSize = 11.sp) }
         Box(
             Modifier.fillMaxWidth().height(180.dp).padding(top = 4.dp)
                 .border(1.dp, Pawn.CyanDim, CutCornerShape(topEnd = 8.dp)).clipToBounds(),
@@ -130,7 +131,7 @@ fun ChatMap(block: MapBlock, modifier: Modifier = Modifier) {
                 ).joinToString(" · ")
             else -> null
         }
-        foot?.let { Text(it, color = Pawn.Muted, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 11.sp) }
+        foot?.let { Text(it, color = Pawn.Muted, fontFamily = PawnMono, fontSize = 11.sp) }
     }
 }
 
@@ -153,7 +154,7 @@ private fun frame(view: MapView, pts: List<Pair<Double, Double>>) {
     if (view.width > 0 && view.height > 0) apply() else view.addOnFirstLayoutListener { _, _, _, _, _ -> apply() }
 }
 
-private fun openInMaps(context: android.content.Context, point: MapPoint?, data: PlacesData?) {
+private fun openInMaps(context: Context, point: MapPoint?, data: PlacesData?) {
     val (lat, lon) = point?.let { it.lat to it.lon } ?: data?.path?.lastOrNull()?.lastOrNull() ?: return
     val label = Uri.encode(point?.label ?: "Pawn")
     val intent = Intent(Intent.ACTION_VIEW, Uri.parse("geo:$lat,$lon?q=$lat,$lon($label)")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

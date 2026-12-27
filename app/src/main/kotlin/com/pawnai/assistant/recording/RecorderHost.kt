@@ -1,24 +1,27 @@
 package com.pawnai.assistant.recording
 
 import android.content.Intent
+import android.media.MediaRecorder
+import android.os.SystemClock
 import android.util.Log
-import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.AppContainer
 import com.pawnai.assistant.audio.MicCapture
 import com.pawnai.assistant.audio.PeakMeter
+import com.pawnai.assistant.recorder.ChunkStatus
 import com.pawnai.assistant.recorder.InputGain
 import com.pawnai.assistant.recorder.RecorderConfig
-import com.pawnai.assistant.recorder.TakeHistory
-import com.pawnai.assistant.recorder.TakeRecord
-import com.pawnai.assistant.recorder.ChunkStatus
 import com.pawnai.assistant.recorder.RecordingSession
 import com.pawnai.assistant.recorder.RecordingSnapshot
 import com.pawnai.assistant.recorder.SessionNameGenerator
+import com.pawnai.assistant.recorder.TakeHistory
+import com.pawnai.assistant.recorder.TakeRecord
 import com.pawnai.assistant.recorder.WavEncoder
 import com.pawnai.assistant.sdk.RecorderControl
 import com.pawnai.assistant.sdk.RecorderException
 import com.pawnai.assistant.sdk.RecorderException.Reason
 import com.pawnai.assistant.sdk.RecorderStatus
 import com.pawnai.assistant.sdk.TakeOptions
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,14 +32,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
-import java.io.File
 
 /**
  * The app's recorder: a [RecordingSession] fed from a [MicHub][com.pawnai.assistant.audio.MicHub] tap,
  * kept alive by [RecorderService] (a microphone foreground service with Stop / Flush in its
  * notification). Chunks go to `files/recordings/<label>/` and, when S3 is set up, to the bucket.
  */
-class RecorderHost(private val app: PawnApp) : RecorderControl {
+class RecorderHost(private val app: AppContainer) : RecorderControl {
     private val _status = MutableStateFlow(RecorderStatus())
     override val status: StateFlow<RecorderStatus> = _status.asStateFlow()
     /** The full snapshot (chunk list, level) for the Console card and the settings page. */
@@ -65,7 +67,7 @@ class RecorderHost(private val app: PawnApp) : RecorderControl {
         if (!startService()) throw RecorderException(Reason.NO_MIC, "the microphone service could not start")
         val dir = File(app.filesDir, "recordings/$label")
         val s = RecordingSession(config, label, dir, app.scope, if (config.format == "wav") WavEncoder else FlacCodecEncoder)
-        val tap = MicCapture(MicCapture.RECORDER, android.media.MediaRecorder.AudioSource.MIC, capacity = 250).apply { effects = false }
+        val tap = MicCapture(MicCapture.RECORDER, MediaRecorder.AudioSource.MIC, capacity = 250).apply { effects = false }
         meter.reset()
         gain.reset(app.recorderSettings.gain.value)
         val startedAt = System.currentTimeMillis()
@@ -91,7 +93,7 @@ class RecorderHost(private val app: PawnApp) : RecorderControl {
             var last = 0L
             s.snapshot.collect { snap ->
                 val prev = _snapshot.value
-                val now = android.os.SystemClock.elapsedRealtime()
+                val now = SystemClock.elapsedRealtime()
                 val structural = prev == null || snap.chunks != prev.chunks || snap.notes != prev.notes ||
                     snap.lastError != prev.lastError || snap.recording != prev.recording || snap.published != prev.published
                 if (structural && prev != null) record(snap)

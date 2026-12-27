@@ -5,11 +5,23 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.media.MediaRecorder
+import android.os.Build
 import android.util.Log
-import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.AppContainer
 import com.pawnai.assistant.sdk.Lang
 import com.pawnai.assistant.session.SessionState
 import com.pawnai.assistant.speech.stt.StreamingStt
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.log10
+import kotlin.math.max
+import kotlin.math.sin
+import kotlin.math.sqrt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -22,16 +34,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import kotlin.math.PI
-import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.log10
-import kotlin.math.max
-import kotlin.math.sin
-import kotlin.math.sqrt
 
 /** Which route the audio test captures on. */
 enum class TestRoute(val label: String) {
@@ -96,7 +98,7 @@ data class AudioTestState(
  * Pawn actually hears — devices, levels, noise floor, audio bandwidth (narrowband SCO call audio is
  * a common cause of bad Bluetooth transcription), and the transcript — then play it back.
  */
-class AudioTester(private val app: PawnApp, private val scope: CoroutineScope) {
+class AudioTester(private val app: AppContainer, private val scope: CoroutineScope) {
     private val am = app.getSystemService(AudioManager::class.java)
     private val routes get() = app.audioRoutes
     private val _state = MutableStateFlow(AudioTestState())
@@ -260,7 +262,7 @@ class AudioTester(private val app: PawnApp, private val scope: CoroutineScope) {
             }
             Log.i(TAG, "audio test: ${_state.value}")
         } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
+            if (e is CancellationException) throw e
             Log.w(TAG, "audio test failed", e)
             _state.update { it.copy(phase = AudioTestState.Phase.IDLE, error = e.message ?: e.toString()) }
         } finally {
@@ -384,7 +386,7 @@ class AudioTester(private val app: PawnApp, private val scope: CoroutineScope) {
                 AudioDeviceInfo.TYPE_TELEPHONY -> "telephony"
                 else -> "device type ${d.type}"
             }
-            val name = d.productName?.toString()?.takeIf { it.isNotBlank() && it != android.os.Build.MODEL }
+            val name = d.productName?.toString()?.takeIf { it.isNotBlank() && it != Build.MODEL }
             return listOfNotNull(kind, name).joinToString(" · ")
         }
 

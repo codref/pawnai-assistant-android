@@ -1,5 +1,6 @@
 package com.pawnai.assistant.sensors
 
+import android.R
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -9,8 +10,9 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
 import android.util.Log
+import android.widget.Toast
 import com.pawnai.assistant.MainActivity
-import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.pawn
 import com.pawnai.assistant.sdk.PlaceKind
 import com.pawnai.assistant.sdk.SensorException
 import kotlinx.coroutines.CoroutineScope
@@ -25,7 +27,7 @@ import kotlinx.coroutines.launch
  */
 class SensorService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val app get() = application as PawnApp
+    private val app get() = pawn
     private var watching = false
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -72,7 +74,7 @@ class SensorService : Service() {
             } catch (e: SensorException) {
                 if (e.reason == SensorException.Reason.NO_FIX) "No location fix: parking not saved" else "Parking not saved: ${e.reason}"
             }
-            android.widget.Toast.makeText(app, text, android.widget.Toast.LENGTH_SHORT).show()
+            Toast.makeText(app, text, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -89,7 +91,7 @@ class SensorService : Service() {
             null, label, PendingIntent.getService(this, code, Intent(this, SensorService::class.java).setAction(act), PendingIntent.FLAG_IMMUTABLE),
         ).build()
         return Notification.Builder(this, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_menu_mylocation)
+            .setSmallIcon(R.drawable.ic_menu_mylocation)
             .setContentTitle("Pawn sensor recording")
             .setContentText(text)
             .setOngoing(true)

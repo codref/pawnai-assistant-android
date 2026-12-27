@@ -13,12 +13,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,11 +31,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pawnai.assistant.TurnEntry
+import com.pawnai.assistant.sdk.TimerService
+import com.pawnai.assistant.session.CoreCue
 import com.pawnai.assistant.session.SessionState
+import kotlinx.coroutines.flow.Flow
 
 /**
  * Assistant overlay: a HUD panel at the bottom of the screen over whatever app is open. The turns
@@ -48,11 +50,11 @@ fun OverlayScreen(
     turns: List<TurnEntry>,
     onDismiss: () -> Unit,
     onRing: () -> Unit,
-    timers: com.pawnai.assistant.sdk.TimerService? = null,
+    timers: TimerService? = null,
     onTimerClick: ((String) -> Unit)? = null,
     onActivity: () -> Unit = {},
     level: () -> Float = { 0f },
-    cues: kotlinx.coroutines.flow.Flow<com.pawnai.assistant.session.CoreCue>? = null,
+    cues: Flow<CoreCue>? = null,
     /** Gestures on the core; null = a tap calls [onRing]. */
     onCoreGesture: ((CoreGesture) -> Unit)? = null,
 ) {

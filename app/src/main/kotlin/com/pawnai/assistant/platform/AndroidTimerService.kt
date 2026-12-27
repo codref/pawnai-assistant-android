@@ -1,5 +1,6 @@
 package com.pawnai.assistant.platform
 
+import android.R
 import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
@@ -11,11 +12,14 @@ import android.content.Intent
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.util.Log
+import com.pawnai.assistant.AppContainer
 import com.pawnai.assistant.MainActivity
-import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.pawn
 import com.pawnai.assistant.sdk.TimerEvent
 import com.pawnai.assistant.sdk.TimerInfo
 import com.pawnai.assistant.sdk.TimerService
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -26,8 +30,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * App-owned countdown timers: persisted, exact-alarm scheduled, HUD-driven via [timers], and
@@ -348,7 +350,7 @@ class AndroidTimerService(context: Context) : TimerService {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val n = Notification.Builder(app, CHANNEL_ONGOING)
-            .setSmallIcon(android.R.drawable.ic_menu_recent_history)
+            .setSmallIcon(R.drawable.ic_menu_recent_history)
             .setContentTitle(if (active.size == 1) active.first().label else "${active.size} timers")
             .setContentText(lines.first())
             .setStyle(Notification.InboxStyle().also { lines.forEach(it::addLine) })
@@ -373,7 +375,7 @@ class AndroidTimerService(context: Context) : TimerService {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val n = Notification.Builder(app, CHANNEL_RING)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setSmallIcon(R.drawable.ic_lock_idle_alarm)
             .setContentTitle(t.label)
             .setContentText("Timer finished")
             .setContentIntent(open)
@@ -469,7 +471,7 @@ class AndroidTimerService(context: Context) : TimerService {
 /** Exact-alarm fire + notification dismiss → [AndroidTimerService]. */
 class TimerAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val app = context.applicationContext as? PawnApp ?: return
+        val app = context.applicationContext as? AppContainer ?: return
         val id = intent.getStringExtra(AndroidTimerService.EXTRA_ID) ?: return
         when (intent.action) {
             AndroidTimerService.ACTION_FIRE -> app.timers.onAlarm(id)
@@ -494,7 +496,7 @@ class TimerBootReceiver : BroadcastReceiver() {
             intent.action != Intent.ACTION_LOCKED_BOOT_COMPLETED &&
             intent.action != Intent.ACTION_MY_PACKAGE_REPLACED
         ) return
-        val app = context.applicationContext as? PawnApp ?: return
+        val app = context.applicationContext as? AppContainer ?: return
         app.timers.rescheduleAll()
         Log.i("AndroidTimer", "rescheduled after ${intent.action}")
     }

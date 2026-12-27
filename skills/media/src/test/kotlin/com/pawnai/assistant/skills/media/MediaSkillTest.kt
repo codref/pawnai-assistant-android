@@ -17,6 +17,7 @@ import com.pawnai.assistant.skills.timer.TimerSkill
 import com.pawnai.assistant.testkit.FakePlayback
 import com.pawnai.assistant.testkit.FakeSkillContext
 import com.pawnai.assistant.testkit.Fixtures
+import java.io.IOException
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -24,7 +25,6 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.Test
-import java.io.IOException
 
 class MediaSkillTest {
     private val player = FakePlayback()

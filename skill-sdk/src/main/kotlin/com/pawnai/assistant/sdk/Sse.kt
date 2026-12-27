@@ -1,10 +1,10 @@
 package com.pawnai.assistant.sdk
 
+import java.io.BufferedReader
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import java.io.BufferedReader
 
 /** Server-sent events as (event, JSON data) pairs; non-JSON data comes as `{"raw": …}`. Comments are skipped. */
 object Sse {

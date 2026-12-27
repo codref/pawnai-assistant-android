@@ -22,7 +22,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pawnai.assistant.sdk.TimerService
@@ -151,7 +151,7 @@ private fun SectionLabel(text: String) {
 @Composable
 private fun ActionPanel(
     label: String,
-    color: androidx.compose.ui.graphics.Color,
+    color: Color,
     shape: CutCornerShape,
     onClick: () -> Unit,
 ) {

@@ -18,23 +18,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.AppContainer
 import com.pawnai.assistant.recorder.TakeRecord
-import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 /**
  * Every take recorded on this phone, newest first: when, how long, where its chunks went, and the way to
  * its transcript. Delete forgets a take and removes its audio from the phone (not from S3).
  */
 @Composable
-fun TakeHistoryScreen(app: PawnApp, onTranscript: (String) -> Unit) {
+fun TakeHistoryScreen(app: AppContainer, onTranscript: (String) -> Unit) {
     val takes by app.recorder.history.takes.collectAsStateWithLifecycle()
     val canTranscript = app.recorderSettings.config().hasS3() && app.brain.server.configured
     val total = takes.sumOf { it.durationSec }
@@ -57,7 +56,7 @@ fun TakeHistoryScreen(app: PawnApp, onTranscript: (String) -> Unit) {
 private val WHEN = SimpleDateFormat("EEE d MMM · HH:mm", Locale.getDefault())
 
 @Composable
-private fun TakeRow(app: PawnApp, t: TakeRecord, canTranscript: Boolean, onTranscript: (String) -> Unit) {
+private fun TakeRow(app: AppContainer, t: TakeRecord, canTranscript: Boolean, onTranscript: (String) -> Unit) {
     val files = remember(t.sessionId, t.chunks, t.recording) { app.recorder.history.audioFiles(t) }
     val accent = when {
         t.recording -> Pawn.Rec

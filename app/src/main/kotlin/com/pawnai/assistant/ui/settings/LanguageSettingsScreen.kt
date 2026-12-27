@@ -14,18 +14,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.AppContainer
 import com.pawnai.assistant.sdk.Lang
 import com.pawnai.assistant.sdk.LanguageControl
 import com.pawnai.assistant.ui.Pawn
+import com.pawnai.assistant.ui.PawnMono
 
 /** Enabled languages, the default, and the lock ("parla in inglese" / "lingua automatica" by voice). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun LanguageSettingsScreen(app: PawnApp) {
+fun LanguageSettingsScreen(app: AppContainer) {
     val language = app.language
     val s by language.state.collectAsState()
     Column(
@@ -67,6 +67,6 @@ fun LanguageSettingsScreen(app: PawnApp) {
                 FilterChip(selected = s.mode == l.code, onClick = { language.setMode(l.code) }, label = { Text("only ${l.nativeName}") })
             }
         }
-        Text("now → ${s.current.nativeName}", color = Pawn.Text, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 12.sp)
+        Text("now → ${s.current.nativeName}", color = Pawn.Text, fontFamily = PawnMono, fontSize = 12.sp)
     }
 }

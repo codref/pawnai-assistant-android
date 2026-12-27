@@ -1,12 +1,12 @@
 package com.pawnai.assistant.skills.pawn
 
 import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.After
 import org.junit.Test
-import java.net.InetSocketAddress
 
 /** `GET /v1/sessions/{id}/transcript` as pawn-server's sessions_api returns it. */
 class TranscriptTest {

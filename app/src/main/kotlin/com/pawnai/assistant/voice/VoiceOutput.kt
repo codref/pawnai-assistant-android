@@ -1,10 +1,13 @@
 package com.pawnai.assistant.voice
 
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.util.Log
 import com.pawnai.assistant.sdk.Lang
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -45,7 +48,7 @@ class VoiceOutput(
     @Volatile var attributes: AudioAttributes = attributes
         set(value) { if (value != field) { field = value; resetTrack = true } }
     /** Output to play to (the user's chosen headset); null = wherever the system routes [attributes]. */
-    @Volatile var preferredDevice: android.media.AudioDeviceInfo? = null
+    @Volatile var preferredDevice: AudioDeviceInfo? = null
         set(value) { if (value?.id != field?.id) { field = value; resetTrack = true } }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private class Item(val done: CompletableDeferred<Unit>, val audio: Deferred<Pair<Audio, Spoke>?>) {
@@ -120,7 +123,7 @@ class VoiceOutput(
             try {
                 val a = e.synthesize(text, lang, c.of(id))
                 return a to Spoke(id, (System.nanoTime() - t0) / 1_000_000, a.millis, skipped)
-            } catch (ex: kotlinx.coroutines.CancellationException) {
+            } catch (ex: CancellationException) {
                 throw ex
             } catch (ex: Exception) {
                 Log.w(TAG, "${id.title} failed: $ex")
@@ -228,7 +231,7 @@ class VoiceOutput(
         private const val TAG = "PawnVoice"
         /** Room echo after the last sample. */
         private const val AUDIBLE_TAIL_NS = 500_000_000L
-        private val audibleUntil = java.util.concurrent.atomic.AtomicLong(System.nanoTime())
+        private val audibleUntil = AtomicLong(System.nanoTime())
 
         /** True while any [VoiceOutput] in the app is (or is about to be) heard, plus a short tail. */
         fun audible(): Boolean = System.nanoTime() - audibleUntil.get() < 0

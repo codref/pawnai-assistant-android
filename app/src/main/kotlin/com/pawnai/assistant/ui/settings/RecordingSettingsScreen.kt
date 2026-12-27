@@ -28,7 +28,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.AppContainer
 import com.pawnai.assistant.recorder.GainSetting
 import com.pawnai.assistant.recorder.RecorderConfig
 import com.pawnai.assistant.recorder.S3ChunkUploader
@@ -39,7 +39,7 @@ import kotlinx.coroutines.withContext
 
 /** Where recordings go: the S3 bucket (pawnai-recorder's) and the PawnQueue topic that starts transcription. */
 @Composable
-fun RecordingSettingsScreen(app: PawnApp) {
+fun RecordingSettingsScreen(app: AppContainer) {
     val settings = app.recorderSettings
     val c by settings.state.collectAsState()
     var access by remember { mutableStateOf("") }

@@ -8,7 +8,7 @@ import android.hardware.biometrics.BiometricManager.Authenticators
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Bundle
 import android.os.CancellationSignal
-import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.pawn
 
 /**
  * Invisible screen that verifies the user before full access is granted:
@@ -21,7 +21,7 @@ import com.pawnai.assistant.PawnApp
  * Shown over the lock screen, so it works from a pocket session too.
  */
 class UnlockActivity : Activity() {
-    private val access get() = (application as PawnApp).access
+    private val access get() = pawn.access
     private val cancel = CancellationSignal()
     private var done = false
     private var pinShown = false

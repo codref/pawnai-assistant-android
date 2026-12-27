@@ -1,14 +1,18 @@
 package com.pawnai.assistant.bridge
 
+import android.Manifest
+import android.content.ContentResolver
 import android.content.Context
 import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.database.Cursor
 import android.net.Uri
+import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.provider.CallLog
 import android.provider.Telephony
+import android.util.Log
 import com.pawnai.assistant.phonebridge.EventKind
 import com.pawnai.assistant.phonebridge.PhoneEvent
 import kotlinx.serialization.json.buildJsonObject
@@ -66,7 +70,7 @@ abstract class ProviderCollector(private val kind: EventKind, private val uri: U
             }
         } catch (e: Exception) {
             // Never take the app down from a collector: permission revoked, provider quirks, etc.
-            android.util.Log.w("PhoneBridge", "${kind.wire} scan failed", e)
+            Log.w("PhoneBridge", "${kind.wire} scan failed", e)
             0
         }
     }
@@ -84,11 +88,11 @@ abstract class ProviderCollector(private val kind: EventKind, private val uri: U
      * Query args as a Bundle: the call-log provider (Android 11+) rejects "LIMIT" inside the sort
      * order, so the limit goes in QUERY_ARG_LIMIT (providers that ignore it are capped by the reader).
      */
-    private fun query(selection: String?, args: Array<String>?, sort: String, limit: Int) = android.os.Bundle().apply {
-        if (selection != null) putString(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION, selection)
-        if (args != null) putStringArray(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, args)
-        putString(android.content.ContentResolver.QUERY_ARG_SQL_SORT_ORDER, sort)
-        putInt(android.content.ContentResolver.QUERY_ARG_LIMIT, limit)
+    private fun query(selection: String?, args: Array<String>?, sort: String, limit: Int) = Bundle().apply {
+        if (selection != null) putString(ContentResolver.QUERY_ARG_SQL_SELECTION, selection)
+        if (args != null) putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, args)
+        putString(ContentResolver.QUERY_ARG_SQL_SORT_ORDER, sort)
+        putInt(ContentResolver.QUERY_ARG_LIMIT, limit)
     }
 
     protected abstract val columns: Array<String>
@@ -104,7 +108,7 @@ abstract class ProviderCollector(private val kind: EventKind, private val uri: U
     }
 }
 
-class CallLogCollector : ProviderCollector(EventKind.CALL, CallLog.Calls.CONTENT_URI, android.Manifest.permission.READ_CALL_LOG) {
+class CallLogCollector : ProviderCollector(EventKind.CALL, CallLog.Calls.CONTENT_URI, Manifest.permission.READ_CALL_LOG) {
     override val columns = arrayOf(CallLog.Calls._ID, CallLog.Calls.NUMBER, CallLog.Calls.CACHED_NAME, CallLog.Calls.TYPE, CallLog.Calls.DATE, CallLog.Calls.DURATION)
 
     override fun toEvent(c: Cursor, id: Long): PhoneEvent {
@@ -129,7 +133,7 @@ class CallLogCollector : ProviderCollector(EventKind.CALL, CallLog.Calls.CONTENT
     }
 }
 
-class SmsCollector : ProviderCollector(EventKind.SMS, Telephony.Sms.CONTENT_URI, android.Manifest.permission.READ_SMS) {
+class SmsCollector : ProviderCollector(EventKind.SMS, Telephony.Sms.CONTENT_URI, Manifest.permission.READ_SMS) {
     override val columns = arrayOf(Telephony.Sms._ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE, Telephony.Sms.TYPE)
 
     override fun toEvent(c: Cursor, id: Long): PhoneEvent? {

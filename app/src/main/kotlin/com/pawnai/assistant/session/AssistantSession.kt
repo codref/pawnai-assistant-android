@@ -1,30 +1,49 @@
 package com.pawnai.assistant.session
 
 import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.os.Process
 import android.util.Log
 import com.pawnai.assistant.AssistantBrain
 import com.pawnai.assistant.TurnEntry
+import com.pawnai.assistant.access.AccessEvent
+import com.pawnai.assistant.access.PhoneAccess
 import com.pawnai.assistant.audio.AudioRoutes
 import com.pawnai.assistant.audio.Earcons
 import com.pawnai.assistant.audio.MicCapture
+import com.pawnai.assistant.audio.RoutePlan
 import com.pawnai.assistant.audio.SpeakerRoute
 import com.pawnai.assistant.brain.Turn
+import com.pawnai.assistant.pawn
 import com.pawnai.assistant.sdk.BuiltinIntents
 import com.pawnai.assistant.sdk.Lang
+import com.pawnai.assistant.sdk.Languages
 import com.pawnai.assistant.sdk.Speech
+import com.pawnai.assistant.sdk.Text
 import com.pawnai.assistant.speech.stt.StreamingStt
 import com.pawnai.assistant.speech.vad.Endpointer
 import com.pawnai.assistant.speech.vad.SileroVad
+import com.pawnai.assistant.voice.VoiceOutput
+import java.util.concurrent.Executors
+import kotlin.math.log10
+import kotlin.math.round
+import kotlin.math.sqrt
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -69,17 +88,17 @@ enum class SessionButton { TAP, END }
  */
 class AssistantSession(context: Context, private val brain: AssistantBrain, private val scope: CoroutineScope) {
     private val app = context.applicationContext
-    private val pawnApp = app as com.pawnai.assistant.PawnApp
+    private val pawnApp = app.pawn
     private val routes get() = pawnApp.audioRoutes
     private val capture = MicCapture()
     private val stt = StreamingStt(app)
-    private val tts = com.pawnai.assistant.voice.VoiceOutput(pawnApp.voices, pawnApp.voiceSettings, SpeakerRoute.attributes)
+    private val tts = VoiceOutput(pawnApp.voices, pawnApp.voiceSettings, SpeakerRoute.attributes)
     private val vad by lazy { SileroVad(app) }
     private val endpointer = Endpointer()
     private var job: Job? = null
     /** The listen/speak loop runs VAD every 40 ms: give it its own urgent-audio thread. */
-    private val audioDispatcher = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
-        Thread({ android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO); r.run() }, "pawn-session")
+    private val audioDispatcher = Executors.newSingleThreadExecutor { r ->
+        Thread({ Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO); r.run() }, "pawn-session")
     }.asCoroutineDispatcher()
 
     private val _state = MutableStateFlow<SessionState>(SessionState.Idle)
@@ -91,8 +110,8 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
     /** Mic loudness 0..1 ((dBFS + 60) / 50, quantized to 1/50) for the presence core; 0 when idle. */
     private val _level = MutableStateFlow(0f)
     val level: StateFlow<Float> = _level
-    private val _cues = kotlinx.coroutines.flow.MutableSharedFlow<CoreCue>(extraBufferCapacity = 4)
-    val cues: kotlinx.coroutines.flow.SharedFlow<CoreCue> = _cues
+    private val _cues = MutableSharedFlow<CoreCue>(extraBufferCapacity = 4)
+    val cues: SharedFlow<CoreCue> = _cues
 
     private fun meter(frame: ShortArray) {
         _level.value = coreLevel(dbfs(frame))
@@ -133,18 +152,18 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
     }
 
     /** Wave a hand over the top of the phone (proximity sensor) to stop the session at once. */
-    private val sensors = app.getSystemService(android.hardware.SensorManager::class.java)
-    private val proximity = sensors.getDefaultSensor(android.hardware.Sensor.TYPE_PROXIMITY)
+    private val sensors = app.getSystemService(SensorManager::class.java)
+    private val proximity = sensors.getDefaultSensor(Sensor.TYPE_PROXIMITY)
     private var proximityArmedAt = 0L
-    private val wave = object : android.hardware.SensorEventListener {
-        override fun onSensorChanged(e: android.hardware.SensorEvent) {
+    private val wave = object : SensorEventListener {
+        override fun onSensorChanged(e: SensorEvent) {
             val near = e.values[0] < (proximity?.maximumRange ?: 5f)
             // Ignore the first reading (phone may already be face down / in a pocket at start).
             if (near && System.currentTimeMillis() - proximityArmedAt > 800) {
                 stop("proximity wave")
             }
         }
-        override fun onAccuracyChanged(s: android.hardware.Sensor?, a: Int) {}
+        override fun onAccuracyChanged(s: Sensor?, a: Int) {}
     }
 
     private suspend fun run(lang: Lang) {
@@ -155,7 +174,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
         val headset = plan.headset != null
         pawnApp.link.reportPresence(inSession = true, headset = headset) // pawn-server speaks here now
         // The proximity wave would fire in a pocket: Speaker style only.
-        if (!conversation) proximity?.let { proximityArmedAt = System.currentTimeMillis(); sensors.registerListener(wave, it, android.hardware.SensorManager.SENSOR_DELAY_NORMAL) }
+        if (!conversation) proximity?.let { proximityArmedAt = System.currentTimeMillis(); sensors.registerListener(wave, it, SensorManager.SENSOR_DELAY_NORMAL) }
         // A call takes audio focus for a while: a conversation pauses and resumes after it; a
         // Speaker-style session (one quick command) just ends. Losing focus for good always ends it.
         val callHolds = MutableStateFlow(false)
@@ -170,7 +189,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
         tts.preferredDevice = routes.output(plan)
         tts.prewarm(lang)
         brain.edge.warm() // load the server models this session will use, while the user starts talking
-        debugPcm = java.io.ByteArrayOutputStream()
+        dump.start()
         capture.gainDb = pawnApp.sessionPrefs.gainFor(plan); capture.start(plan.captureSource, routes.mic(plan))
         val unplugged = plan.headset?.let { h -> scope.launch { routes.connected.first { list -> list.none { it.id == h.id } }; stop("headset disconnected") } }
         val buttons = if (conversation) HeadsetButtons(app, ::button).also { it.open() } else null
@@ -180,9 +199,9 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
             pawnApp.access.events.collect { e ->
                 val it = lang == Lang.IT
                 val say = when (e) {
-                    com.pawnai.assistant.access.AccessEvent.Granted ->
-                        if (it) "Sbloccato. Si richiude dopo ${com.pawnai.assistant.access.PhoneAccess.UNLOCK_MINUTES} minuti di inattività." else "Unlocked. It locks again after ${com.pawnai.assistant.access.PhoneAccess.UNLOCK_MINUTES} idle minutes."
-                    is com.pawnai.assistant.access.AccessEvent.Denied -> if (it) "Sblocco annullato." else "Unlock cancelled."
+                    AccessEvent.Granted ->
+                        if (it) "Sbloccato. Si richiude dopo ${PhoneAccess.UNLOCK_MINUTES} minuti di inattività." else "Unlocked. It locks again after ${PhoneAccess.UNLOCK_MINUTES} idle minutes."
+                    is AccessEvent.Denied -> if (it) "Sblocco annullato." else "Unlock cancelled."
                 }
                 tts.enqueue(say, lang)
             }
@@ -228,7 +247,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
             }
             brain.floorTimedOut()
         } finally {
-            withContext(kotlinx.coroutines.NonCancellable) {
+            withContext(NonCancellable) {
                 sensors.unregisterListener(wave)
                 unplugged?.cancel()
                 accessNews.cancel()
@@ -237,7 +256,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
                 stt.cancel()
                 tts.stop()
                 capture.stop()
-                saveDebugWav()
+                dump.save()
                 runCatching { withContext(Dispatchers.IO) { Earcons.close() } }
                 routes.exit()
                 pawnApp.link.resolveClip("false_wake") // no-op when a request already confirmed the wake
@@ -250,7 +269,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
     }
 
     /** The turn loop. Returns when the session should end; cancelled when a call pauses it. */
-    private suspend fun turns(startLang: Lang, conversation: Boolean, plan: com.pawnai.assistant.audio.RoutePlan, resumed: Boolean) {
+    private suspend fun turns(startLang: Lang, conversation: Boolean, plan: RoutePlan, resumed: Boolean) {
         // The language can change mid-session ("parla in inglese"): listen and answer in the new one.
         var lang = startLang
         pawnApp.language.tracker.inConversation = { brain.floorHolder != null }
@@ -332,7 +351,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
         while (System.currentTimeMillis() < deadline) {
             if (tapped) { tapped = false; withContext(Dispatchers.IO) { Earcons.listen() }; drain(); return listOf(ShortArray(MicCapture.FRAME)) }
             val frame = withTimeoutOrNull(200) { capture.frames.receive() } ?: continue
-            debugPcm?.write(frame)
+            dump.push(frame)
             meter(frame)
             ring.addLast(frame); if (ring.size > PREROLL_FRAMES) ring.removeFirst()
             if (endpointer.push(vad.prob(frame)) == Endpointer.Event.SPEECH_START) {
@@ -345,7 +364,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
     }
 
     private fun isHush(text: String): Boolean =
-        com.pawnai.assistant.sdk.Text.normalize(text) in HUSH
+        Text.normalize(text) in HUSH
 
     /** [lang]/[langProb]: the language the recognizer reported (remote ASR), null when it was the one asked for. */
     private class Heard(val text: String, val endToTextMs: Long, val lang: Lang? = null, val langProb: Double = 1.0, val short: Boolean = false)
@@ -409,7 +428,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
                     val frame = withTimeoutOrNull(200) { capture.frames.receive() } ?: continue
                     stt.write(frame)
                     heardPcm?.add(frame)
-                    debugPcm?.write(frame)
+                    dump.push(frame)
                     meter(frame)
                     val p = vad.prob(frame)
                     if (p >= 0.5f) lastVoiceAt = System.currentTimeMillis()
@@ -459,7 +478,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
         val (lang, prob) = when {
             forced != null -> forced to 1.0
             heardLang != null -> heardLang to (r.languageProb ?: 1.0)
-            else -> com.pawnai.assistant.sdk.Languages.guessFromText(r.text, candidates.map { it.code })
+            else -> Languages.guessFromText(r.text, candidates.map { it.code })
                 .let { (c, p) -> Lang.ofOrNull(c) to p }
         }
         Log.i(TAG, "remote asr (${r.model}, ${r.ms?.toInt()} ms): \"${r.text}\" [${lang?.code} %.2f${if (guessed) " from words" else ""}] local was \"$local\"".format(prob))
@@ -469,7 +488,7 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
     private class Spoken(val text: String, val bargeIn: List<ShortArray>?)
 
     /** Speak the reply; returns the frames that interrupted it if the user barged in. */
-    private suspend fun speak(turn: Turn, lang: Lang, plan: com.pawnai.assistant.audio.RoutePlan): Spoken {
+    private suspend fun speak(turn: Turn, lang: Lang, plan: RoutePlan): Spoken {
         val echoFree = plan.echoFree
         val speech = turn.result.speech ?: return Spoken("", null)
         val text = StringBuilder()
@@ -541,27 +560,12 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
         drain()
     }
 
-    /** Debug: raw session audio → files/session_last.wav (overwritten each session). */
-    private var debugPcm: java.io.ByteArrayOutputStream? = null
-    private fun java.io.ByteArrayOutputStream.write(frame: ShortArray) {
-        val b = ByteArray(frame.size * 2)
-        for (i in frame.indices) { b[2 * i] = frame[i].toByte(); b[2 * i + 1] = (frame[i].toInt() shr 8).toByte() }
-        write(b, 0, b.size)
-    }
-    private fun saveDebugWav() {
-        val data = debugPcm?.toByteArray() ?: return
-        val h = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN).apply {
-            put("RIFF".toByteArray()); putInt(36 + data.size); put("WAVE".toByteArray()); put("fmt ".toByteArray())
-            putInt(16); putShort(1); putShort(1); putInt(16000); putInt(32000); putShort(2); putShort(16)
-            put("data".toByteArray()); putInt(data.size)
-        }.array()
-        runCatching { java.io.File(app.getExternalFilesDir(null), "session_last.wav").writeBytes(h + data) }
-    }
+    private val dump = SessionDump(app) { pawnApp.sessionPrefs.dump.value }
     private fun dbfs(f: ShortArray): Double {
         var sum = 0.0
         for (v in f) { val x = v / 32768.0; sum += x * x }
-        val rms = kotlin.math.sqrt(sum / f.size)
-        return if (rms < 1e-6) -120.0 else 20 * kotlin.math.log10(rms)
+        val rms = sqrt(sum / f.size)
+        return if (rms < 1e-6) -120.0 else 20 * log10(rms)
     }
 
     private fun drain() { while (capture.frames.tryReceive().isSuccess) { /* discard */ } }
@@ -597,5 +601,5 @@ class AssistantSession(context: Context, private val brain: AssistantBrain, priv
 /** dBFS → 0..1 for the presence core: −60 dBFS is silence, −10 is loud; quantized so jitter doesn't redraw. */
 internal fun coreLevel(db: Double): Float {
     val v = ((db + 60) / 50).coerceIn(0.0, 1.0)
-    return (kotlin.math.round(v * 50) / 50).toFloat()
+    return (round(v * 50) / 50).toFloat()
 }

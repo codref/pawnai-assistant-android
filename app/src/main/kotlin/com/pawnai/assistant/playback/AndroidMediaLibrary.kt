@@ -1,7 +1,8 @@
 package com.pawnai.assistant.playback
 
 import android.util.Log
-import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.AppContainer
+import com.pawnai.assistant.pawn
 import com.pawnai.assistant.sdk.Lang
 import com.pawnai.assistant.sdk.LibraryEntry
 import com.pawnai.assistant.sdk.LibraryOverview
@@ -20,7 +21,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /** pawn-server's library through the phone-bridge registration (the device token). */
-class AndroidMediaLibrary(private val app: PawnApp) : MediaLibrary {
+class AndroidMediaLibrary(private val app: AppContainer) : MediaLibrary {
     override fun linked() = app.bridgeSettings.current.registered && app.bridgeClient.configured
 
     override suspend fun resolve(target: Map<String, Any>, lang: Lang): MediaResolved = withContext(Dispatchers.IO) {

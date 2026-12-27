@@ -6,7 +6,7 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.pawnai.assistant.MainActivity
-import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.pawn
 
 /**
  * Hosts the media session for [PlaybackHub]'s player: Media3 shows the playback notification (play,
@@ -25,7 +25,7 @@ class PlaybackService : MediaSessionService() {
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        session = MediaSession.Builder(this, (application as PawnApp).playback.player())
+        session = MediaSession.Builder(this, pawn.playback.player())
             .setId("pawn-playback")
             .setSessionActivity(open)
             .build()

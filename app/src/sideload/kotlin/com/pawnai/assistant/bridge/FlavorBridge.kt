@@ -2,6 +2,7 @@ package com.pawnai.assistant.bridge
 
 import android.Manifest
 import android.content.Context
+import android.telephony.SmsManager
 import com.pawnai.assistant.phonebridge.EventKind
 
 /** Sideload flavor: call log and SMS are read straight from their content providers. */
@@ -21,7 +22,7 @@ object FlavorBridge {
 
     /** Sends [body] to [to] (split into parts when long). Only called after the user confirmed it. */
     fun sendSms(context: Context, to: String, body: String) {
-        val sms = context.getSystemService(android.telephony.SmsManager::class.java) ?: error("no SMS on this phone")
+        val sms = context.getSystemService(SmsManager::class.java) ?: error("no SMS on this phone")
         val parts = sms.divideMessage(body)
         if (parts.size > 1) sms.sendMultipartTextMessage(to, null, parts, null, null) else sms.sendTextMessage(to, null, body, null, null)
     }

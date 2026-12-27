@@ -16,11 +16,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pawnai.assistant.ui.Pawn
+import com.pawnai.assistant.ui.PawnMono
 
 /** pawn-server connection: URL + token (token is write-only: shown as set / not set). */
 @Composable
@@ -45,6 +45,6 @@ fun ServerSettingsScreen(url: String, hasToken: Boolean, status: String, onSave:
             OutlinedButton(onClick = { onSave(u, t.ifEmpty { null }); t = "" }) { Text("Save") }
             OutlinedButton(onClick = onTest) { Text("Test connection") }
         }
-        if (status.isNotEmpty()) Text(status, color = Pawn.Text, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 12.sp)
+        if (status.isNotEmpty()) Text(status, color = Pawn.Text, fontFamily = PawnMono, fontSize = 12.sp)
     }
 }

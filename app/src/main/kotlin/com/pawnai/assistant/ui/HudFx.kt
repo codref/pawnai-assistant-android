@@ -24,6 +24,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawOutline
@@ -32,6 +33,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -162,7 +164,7 @@ fun HudTabStrip(labels: List<String>, position: () -> Float, onSelect: (Int) -> 
 
 /** A title in the display face with a soft neon bloom (text shadow in its own colour). */
 @Composable
-fun NeonTitle(text: String, size: androidx.compose.ui.unit.TextUnit = 22.sp, modifier: Modifier = Modifier, color: Color = Pawn.Cyan) {
+fun NeonTitle(text: String, size: TextUnit = 22.sp, modifier: Modifier = Modifier, color: Color = Pawn.Cyan) {
     Text(
         text,
         modifier = modifier,
@@ -170,7 +172,7 @@ fun NeonTitle(text: String, size: androidx.compose.ui.unit.TextUnit = 22.sp, mod
         softWrap = false,
         style = TextStyle(
             color = color, fontFamily = PawnDisplay, fontSize = size, letterSpacing = size * 0.3f,
-            shadow = androidx.compose.ui.graphics.Shadow(color.copy(alpha = 0.8f), blurRadius = 14f),
+            shadow = Shadow(color.copy(alpha = 0.8f), blurRadius = 14f),
         ),
     )
 }

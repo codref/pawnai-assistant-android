@@ -1,12 +1,14 @@
 package com.pawnai.assistant.bridge
 
 import android.app.Notification
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.provider.Telephony
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
-import com.pawnai.assistant.PawnApp
+import android.util.Log
+import com.pawnai.assistant.pawn
 import com.pawnai.assistant.phonebridge.EventKind
 import com.pawnai.assistant.phonebridge.PhoneEvent
 import kotlinx.serialization.json.buildJsonObject
@@ -19,11 +21,11 @@ import kotlinx.serialization.json.put
  */
 class PawnNotificationListener : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        runCatching { handle(sbn) }.onFailure { android.util.Log.w("PhoneBridge", "notification capture failed", it) }
+        runCatching { handle(sbn) }.onFailure { Log.w("PhoneBridge", "notification capture failed", it) }
     }
 
     private fun handle(sbn: StatusBarNotification) {
-        val bridge = (applicationContext as PawnApp).bridge
+        val bridge = pawn.bridge
         val state = bridge.settings.current
         if (!state.enabled || !state.registered) return
         val n = sbn.notification ?: return
@@ -59,7 +61,7 @@ class PawnNotificationListener : NotificationListenerService() {
         fun component(context: Context) = ComponentName(context, PawnNotificationListener::class.java)
 
         fun hasAccess(context: Context): Boolean =
-            context.getSystemService(android.app.NotificationManager::class.java)
+            context.getSystemService(NotificationManager::class.java)
                 ?.isNotificationListenerAccessGranted(component(context)) == true
     }
 }

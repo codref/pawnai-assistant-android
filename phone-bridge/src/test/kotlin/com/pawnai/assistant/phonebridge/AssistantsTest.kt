@@ -1,6 +1,7 @@
 package com.pawnai.assistant.phonebridge
 
 import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -10,7 +11,6 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
-import java.net.InetSocketAddress
 
 /** Presence, wake clips/models and the new live tools (pawnai docs/ASSISTANTS.md). */
 class AssistantsTest {

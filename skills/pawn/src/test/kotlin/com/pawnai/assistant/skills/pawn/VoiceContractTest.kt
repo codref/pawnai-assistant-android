@@ -3,8 +3,8 @@ package com.pawnai.assistant.skills.pawn
 import com.pawnai.assistant.sdk.Sse
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -65,7 +65,7 @@ class VoiceContractTest {
         assertThat(cmds.map { it["args"] }).isEqualTo(want.map { it["args"] })
     }
 
-    private fun kotlinx.serialization.json.JsonElement?.nullableString(): String? =
+    private fun JsonElement?.nullableString(): String? =
         if (this == null || this is JsonNull) null else jsonPrimitive.content
 
 }

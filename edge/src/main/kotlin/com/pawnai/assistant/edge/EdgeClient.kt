@@ -6,6 +6,9 @@ import com.pawnai.assistant.sdk.Sse
 import com.pawnai.assistant.sdk.bool
 import com.pawnai.assistant.sdk.num
 import com.pawnai.assistant.sdk.str
+import java.io.BufferedReader
+import java.io.IOException
+import java.net.SocketTimeoutException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -18,9 +21,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
-import java.io.BufferedReader
-import java.io.IOException
-import java.net.SocketTimeoutException
 
 /**
  * A failed edge call. [unreachable]: the server (or this endpoint, on an older server: 404/405/501)

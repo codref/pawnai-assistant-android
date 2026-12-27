@@ -2,10 +2,10 @@ package com.pawnai.assistant.skills.clock
 
 import com.pawnai.assistant.sdk.Lang
 import com.pawnai.assistant.testkit.Fixtures
-import org.assertj.core.api.Assertions.assertThat
-import org.junit.Test
 import java.time.LocalDate
 import java.time.LocalTime
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.Test
 
 class ClockSkillTest {
     @Test fun fixtures() = Fixtures.assertFastPath(listOf(ClockSkill()), Fixtures.resource("fixtures/clock.fixtures"))

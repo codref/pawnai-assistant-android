@@ -27,10 +27,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.AppContainer
 import com.pawnai.assistant.access.AccessState
+import com.pawnai.assistant.pawn
 import com.pawnai.assistant.skills.pawn.PawnServerClient
 import com.pawnai.assistant.skills.pawn.PawnSessionInfo
 import com.pawnai.assistant.skills.pawn.PawnSkill
@@ -54,7 +56,7 @@ import kotlinx.coroutines.withContext
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SessionSheet(
-    app: PawnApp,
+    app: AppContainer,
     info: PawnSessionInfo,
     access: AccessState,
     onDismiss: () -> Unit,
@@ -131,7 +133,7 @@ fun SessionSheet(
 }
 
 @Composable
-private fun Field(label: String, value: String, color: androidx.compose.ui.graphics.Color = Pawn.Text) {
+private fun Field(label: String, value: String, color: Color = Pawn.Text) {
     Row(verticalAlignment = Alignment.Top) {
         HudLabel(label, size = 9.sp, modifier = Modifier.width(96.dp).padding(top = 2.dp))
         Text(value, color = color, fontFamily = PawnMono, fontSize = 12.sp)

@@ -12,14 +12,17 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import android.os.CancellationSignal
+import android.util.Log
+import com.pawnai.assistant.pawn
 import com.pawnai.assistant.phonebridge.EventKind
 import com.pawnai.assistant.phonebridge.PhoneEvent
+import com.pawnai.assistant.sensors.SensorBridge
+import kotlin.coroutines.resume
+import kotlin.math.roundToInt
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import kotlin.coroutines.resume
-import kotlin.math.roundToInt
 
 /** Periodic samples taken on each upload pass (≈ every 15 min): coarse location and device status. */
 internal object Samplers {
@@ -35,14 +38,14 @@ internal object Samplers {
             bridge.record(DeviceStatusSampler.sample(context, now)); s.setLastSample("status", now)
         }
         if (s.current.isOn(EventKind.TRACE)) {
-            val sensors = (context.applicationContext as com.pawnai.assistant.PawnApp).sensors
-            runCatching { com.pawnai.assistant.sensors.SensorBridge.queueTraces(bridge, sensors.store, now) }
-                .onFailure { android.util.Log.w("Samplers", "traces: ${it.message}") }
+            val sensors = context.pawn.sensors
+            runCatching { SensorBridge.queueTraces(bridge, sensors.store, now) }
+                .onFailure { Log.w("Samplers", "traces: ${it.message}") }
         }
         if (s.current.isOn(EventKind.PLACE)) {
-            val sensors = (context.applicationContext as com.pawnai.assistant.PawnApp).sensors
-            runCatching { com.pawnai.assistant.sensors.SensorBridge.queueMarks(bridge, sensors.store) }
-                .onFailure { android.util.Log.w("Samplers", "marks: ${it.message}") }
+            val sensors = context.pawn.sensors
+            runCatching { SensorBridge.queueMarks(bridge, sensors.store) }
+                .onFailure { Log.w("Samplers", "marks: ${it.message}") }
         }
     }
 }

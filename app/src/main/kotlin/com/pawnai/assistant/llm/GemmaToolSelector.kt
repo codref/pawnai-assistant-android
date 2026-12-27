@@ -1,6 +1,7 @@
 package com.pawnai.assistant.llm
 
 import android.content.Context
+import android.os.Process
 import android.util.Log
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Content
@@ -18,19 +19,20 @@ import com.pawnai.assistant.brain.ToolSelector
 import com.pawnai.assistant.sdk.Lang
 import com.pawnai.assistant.sdk.SkillRegistry
 import com.pawnai.assistant.sdk.ToolSchemas
+import java.io.Closeable
+import java.io.File
+import java.util.concurrent.Executors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import java.io.Closeable
-import java.io.File
-import java.util.concurrent.Executors
 
 /**
  * Gemma 4 E2B (LiteRT-LM, CPU) as the fallback for fast-path misses (SPIKE-RESULTS: 7/7, ~2.6 s).
@@ -46,11 +48,11 @@ class GemmaToolSelector(
     // Background priority: model load and conversation warm-up (several seconds of CPU on a cold
     // start) must never starve the audio loop that is listening at the same time.
     private val thread = Executors.newSingleThreadExecutor { r ->
-        Thread({ android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); r.run() }, "pawn-llm")
+        Thread({ Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND); r.run() }, "pawn-llm")
     }.asCoroutineDispatcher()
 
     /** True once a warm conversation is ready, i.e. an LLM turn costs ~2.6 s and not ~8 s. */
-    val ready = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val ready = MutableStateFlow(false)
     private val scope = CoroutineScope(SupervisorJob() + thread)
     private var engine: Engine? = null
     private var warm: Deferred<Conversation>? = null

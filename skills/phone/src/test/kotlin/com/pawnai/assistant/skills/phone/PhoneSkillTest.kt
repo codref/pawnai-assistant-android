@@ -2,6 +2,7 @@ package com.pawnai.assistant.skills.phone
 
 import com.pawnai.assistant.sdk.Invocation
 import com.pawnai.assistant.sdk.Lang
+import com.pawnai.assistant.sdk.SkillResult
 import com.pawnai.assistant.sdk.Speech
 import com.pawnai.assistant.testkit.FakePhoneBridge
 import com.pawnai.assistant.testkit.FakeSkillContext
@@ -14,7 +15,7 @@ class PhoneSkillTest {
     private fun call(id: String, category: String? = null) = Invocation(
         "phone", id, listOfNotNull(category?.let { "category" to it }).toMap(), Lang.IT, "", Invocation.Source.FAST_PATH,
     )
-    private fun text(r: com.pawnai.assistant.sdk.SkillResult) = (r.speech as Speech.Text).text
+    private fun text(r: SkillResult) = (r.speech as Speech.Text).text
 
     // core.cancel lines are checked in the brain's all-skills test; here only this skill's own lines.
     @Test fun fixtures() = Fixtures.assertFastPath(

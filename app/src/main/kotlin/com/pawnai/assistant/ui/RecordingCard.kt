@@ -29,12 +29,11 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.AppContainer
 import com.pawnai.assistant.recorder.ChunkInfo
 import com.pawnai.assistant.recorder.ChunkStatus
 import kotlinx.coroutines.launch
@@ -45,7 +44,7 @@ import kotlinx.coroutines.launch
  * comes back. Stays after the take ends until dismissed.
  */
 @Composable
-fun RecordingCard(app: PawnApp, onTranscript: (String) -> Unit, modifier: Modifier = Modifier) {
+fun RecordingCard(app: AppContainer, onTranscript: (String) -> Unit, modifier: Modifier = Modifier) {
     val snap by app.recorder.snapshot.collectAsStateWithLifecycle()
     val s = snap ?: return
     val scope = rememberCoroutineScope()

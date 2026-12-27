@@ -3,15 +3,17 @@ package com.pawnai.assistant.edge
 import com.pawnai.assistant.sdk.Lang
 import com.pawnai.assistant.sdk.Speech
 import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
+import java.time.LocalTime
+import kotlin.random.Random
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.toList
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
-import java.net.InetSocketAddress
-import java.time.LocalTime
-import kotlin.random.Random
 
 class PhraserTest {
     @Test fun guardKeepsNumbersCalendarUnitsAndNegation() {
@@ -60,8 +62,8 @@ class PhraserTest {
     private fun deltas(vararg p: String) = p.joinToString("") { "event: delta\ndata: {\"text\": \"$it\"}\n\n" } + "event: done\ndata: {}\n\n"
 
     // Real time: the first-sentence deadline must not be skipped by a virtual clock.
-    @Test fun streamsGuardedSentencesOrFallsBack(): Unit = kotlinx.coroutines.runBlocking {
-        val backgroundScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO)
+    @Test fun streamsGuardedSentencesOrFallsBack(): Unit = runBlocking {
+        val backgroundScope = CoroutineScope(Dispatchers.IO)
         sse = deltas("Pronti, ", "5 minuti e via. ", "Buona pasta! ", "Terza frase.")
         val ok = phraser().phrase("timer.set", "timer 5 minuti", "Timer di 5 minuti avviato.", Lang.IT, backgroundScope)
         assertThat((ok as Speech.Stream).sentences.toList()).containsExactly("Pronti, 5 minuti e via.", "Buona pasta!")

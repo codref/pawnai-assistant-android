@@ -1,5 +1,10 @@
 package com.pawnai.assistant.phonebridge
 
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -7,10 +12,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.put
-import java.time.Instant
-import java.time.LocalDateTime
-import java.time.OffsetDateTime
-import java.time.ZoneOffset
 
 /** A live tool pawn-agent wants the phone to run (`GET …/commands/pending`). */
 data class DeviceCommand(
@@ -113,7 +114,7 @@ class CommandRunner(private val tools: PhoneTools, private val now: () -> Long =
         }
         return try {
             CommandResult.ok(tools.run(command))
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             CommandResult.error(e.message ?: e.javaClass.simpleName)

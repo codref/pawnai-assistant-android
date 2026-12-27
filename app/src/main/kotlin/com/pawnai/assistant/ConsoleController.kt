@@ -1,17 +1,20 @@
 package com.pawnai.assistant
 
 import android.content.Context
+import android.media.AudioAttributes
+import com.pawnai.assistant.brain.Turn
 import com.pawnai.assistant.sdk.Lang
 import com.pawnai.assistant.sdk.Speech
+import com.pawnai.assistant.voice.VoiceOutput
 
 /** Typed input over the shared brain; replies are spoken through the voice chain (assistant path) only when asked. */
 class ConsoleController(context: Context, private val brain: AssistantBrain) {
-    private val app = context.applicationContext as PawnApp
-    private val voice = com.pawnai.assistant.voice.VoiceOutput(
+    private val app = context.pawn
+    private val voice = VoiceOutput(
         app.voices, app.voiceSettings,
-        android.media.AudioAttributes.Builder()
-            .setUsage(android.media.AudioAttributes.USAGE_ASSISTANT)
-            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+        AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ASSISTANT)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
             .build(),
     )
     private val speaker = object {
@@ -39,7 +42,7 @@ class ConsoleController(context: Context, private val brain: AssistantBrain) {
         return true
     }
 
-    private suspend fun finish(utterance: String, turn: com.pawnai.assistant.brain.Turn, lang: Lang, speak: Boolean, start: Long) {
+    private suspend fun finish(utterance: String, turn: Turn, lang: Lang, speak: Boolean, start: Long) {
         val reply = StringBuilder()
         val say = brain.replyLang(turn, lang)
         when (val s = turn.result.speech) {

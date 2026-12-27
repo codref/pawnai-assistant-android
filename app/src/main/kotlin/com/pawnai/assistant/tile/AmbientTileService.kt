@@ -7,7 +7,7 @@ import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.pawnai.assistant.MainActivity
-import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.pawn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -18,7 +18,7 @@ import kotlinx.coroutines.launch
  * from the tile, the app opens and turns it on from the foreground.
  */
 class AmbientTileService : TileService() {
-    private val app get() = application as PawnApp
+    private val app get() = pawn
     private var watch: Job? = null
 
     override fun onStartListening() {

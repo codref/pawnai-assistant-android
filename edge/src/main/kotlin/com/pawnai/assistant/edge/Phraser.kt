@@ -2,14 +2,14 @@ package com.pawnai.assistant.edge
 
 import com.pawnai.assistant.sdk.Lang
 import com.pawnai.assistant.sdk.Speech
+import java.time.LocalTime
+import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import java.time.LocalTime
-import kotlin.random.Random
 
 /**
  * Rewords a skill's canonical reply ("Timer di 5 minuti avviato.") with the server's small LLM, in a

@@ -2,7 +2,7 @@ package com.pawnai.assistant.platform
 
 import android.media.AudioAttributes
 import android.util.Log
-import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.AppContainer
 import com.pawnai.assistant.sdk.Lang
 import com.pawnai.assistant.sdk.TimerEvent
 import com.pawnai.assistant.session.AssistantService
@@ -18,7 +18,7 @@ object TimerAlerts {
     private const val TAG = "TimerAlerts"
     private const val SPEAK_MAX_MS = 15_000L
 
-    fun start(app: PawnApp) {
+    fun start(app: AppContainer) {
         app.scope.launch {
             app.timers.events.collect { e ->
                 when (e) {
@@ -29,7 +29,7 @@ object TimerAlerts {
         }
     }
 
-    private suspend fun onFired(app: PawnApp, e: TimerEvent.Fired) {
+    private suspend fun onFired(app: AppContainer, e: TimerEvent.Fired) {
         val lang = app.language.prior()
         val say = if (lang.canonical == Lang.IT) {
             "Timer ${e.timer.label} terminato."
@@ -47,7 +47,7 @@ object TimerAlerts {
             .onFailure { Log.w(TAG, "could not start listen session after timer fire", it) }
     }
 
-    private suspend fun speakIdle(app: PawnApp, text: String, lang: Lang) {
+    private suspend fun speakIdle(app: AppContainer, text: String, lang: Lang) {
         val out = VoiceOutput(
             app.voices, app.voiceSettings,
             AudioAttributes.Builder()

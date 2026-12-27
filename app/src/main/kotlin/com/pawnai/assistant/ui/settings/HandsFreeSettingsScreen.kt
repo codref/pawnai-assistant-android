@@ -14,10 +14,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pawnai.assistant.ui.Pawn
+import com.pawnai.assistant.ui.PawnMono
 
 /** The "hey pawn" wake word and the phone's assistant role (long-press home / power). */
 @Composable
@@ -61,7 +61,7 @@ fun HandsFreeSettingsScreen(
         SectionHeader("Phone assistant")
         Text(
             if (isAssistant) "✓ Pawn is the phone's assistant" else "Pawn is not the phone's assistant",
-            color = if (isAssistant) Pawn.Speak else Pawn.Amber, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 12.sp,
+            color = if (isAssistant) Pawn.Speak else Pawn.Amber, fontFamily = PawnMono, fontSize = 12.sp,
         )
         Text(
             "As the assistant, Pawn opens on long-press of home or power. Android only lets you change this " +

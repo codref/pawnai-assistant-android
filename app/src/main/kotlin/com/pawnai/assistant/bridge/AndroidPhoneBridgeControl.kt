@@ -1,7 +1,7 @@
 package com.pawnai.assistant.bridge
 
 import android.content.Context
-import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.pawn
 import com.pawnai.assistant.phonebridge.EventKind
 import com.pawnai.assistant.sdk.PhoneBridgeControl
 import com.pawnai.assistant.sdk.PhoneShareStatus
@@ -13,7 +13,7 @@ import com.pawnai.assistant.sdk.PhoneShareStatus
  */
 class AndroidPhoneBridgeControl(context: Context) : PhoneBridgeControl {
     private val app = context.applicationContext
-    private val bridge get() = (app as PawnApp).bridge
+    private val bridge get() = app.pawn.bridge
 
     override fun status(): PhoneShareStatus {
         val s = bridge.settings.current

@@ -6,16 +6,17 @@ import com.pawnai.assistant.sdk.Invocation
 import com.pawnai.assistant.sdk.Lang
 import com.pawnai.assistant.sdk.PlaceKind
 import com.pawnai.assistant.sdk.PlaceMark
+import com.pawnai.assistant.sdk.PlaceStat
 import com.pawnai.assistant.sdk.SensorControl
 import com.pawnai.assistant.sdk.SensorException
 import com.pawnai.assistant.sdk.SensorException.Reason
 import com.pawnai.assistant.sdk.SensorSummary
-import com.pawnai.assistant.sdk.StatsRange
 import com.pawnai.assistant.sdk.Skill
 import com.pawnai.assistant.sdk.SkillContext
 import com.pawnai.assistant.sdk.SkillManifest
 import com.pawnai.assistant.sdk.SkillResult
 import com.pawnai.assistant.sdk.SlotType
+import com.pawnai.assistant.sdk.StatsRange
 import com.pawnai.assistant.sdk.intent
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -253,13 +254,13 @@ class PlacesSkill(private val sensors: SensorControl? = null) : Skill {
         if (places.isEmpty()) return SkillResult.say(
             ctx.t("${rangeWord(sum.range, true)} non ti sei fermato a lungo in nessun posto.", "${rangeWord(sum.range, false)} you didn't stay long anywhere."),
         )
-        fun name(p: com.pawnai.assistant.sdk.PlaceStat) = when {
+        fun name(p: PlaceStat) = when {
             p.home -> if (it) "casa" else "home"
             p.name != null -> p.name
             p.address != null -> p.address
             else -> if (it) "un posto senza nome" else "an unnamed place"
         }
-        fun detail(p: com.pawnai.assistant.sdk.PlaceStat) = duration(p.dwellMs, it) +
+        fun detail(p: PlaceStat) = duration(p.dwellMs, it) +
             if (p.visits > 1) (if (it) " in ${p.visits} visite" else " over ${p.visits} visits") else ""
         val first = places.first()
         val head = if (it) "Il posto dove hai passato più tempo ${rangeWord(sum.range, true).lowercase()} è ${name(first)}: ${detail(first)}."

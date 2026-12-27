@@ -20,36 +20,20 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.AppContainer
 import com.pawnai.assistant.audio.Headset
+import com.pawnai.assistant.handsfree.HandsFree
+import com.pawnai.assistant.sdk.LanguageControl
+import com.pawnai.assistant.ui.NeonTitle
 import com.pawnai.assistant.ui.Pawn
-
-/** Where the app is. A fixed two-level tree: Console → Settings → one page. */
-enum class Route(val title: String, val parent: Route?) {
-    CONSOLE("Console", null),
-    TIMER_DETAIL("Timer", CONSOLE),
-    TRANSCRIPT("Transcript", CONSOLE),
-    HISTORY("Recordings", CONSOLE),
-    INSIGHTS("Places", CONSOLE),
-    SETTINGS("Settings", CONSOLE),
-    SERVER("Pawn server", SETTINGS),
-    PHONE_BRIDGE("Phone bridge", SETTINGS),
-    VOICE("Voice", SETTINGS),
-    LANGUAGE("Language", SETTINGS),
-    BRAIN("Brain", SETTINGS),
-    AUDIO("Audio & session", SETTINGS),
-    PLAYBACK("Playback", SETTINGS),
-    RECORDING("Recording", SETTINGS),
-    AMBIENT("Ambient recording", SETTINGS),
-    SENSORS("Sensors & places", SETTINGS),
-    HANDS_FREE("Hands-free & assistant", SETTINGS),
-    DIAGNOSTICS("Diagnostics", SETTINGS),
-}
+import com.pawnai.assistant.ui.PawnMono
+import com.pawnai.assistant.ui.nav.SettingsPage
 
 /** A settings page: HUD-style header with a back arrow, then the page body filling the rest. */
 @Composable
@@ -57,7 +41,7 @@ fun SettingsScaffold(title: String, onBack: () -> Unit, content: @Composable () 
     Column(Modifier.fillMaxSize().background(Pawn.Void)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text("‹", color = Pawn.Cyan, fontSize = 26.sp) }
-            com.pawnai.assistant.ui.NeonTitle(title.uppercase(), 16.sp)
+            NeonTitle(title.uppercase(), 16.sp)
         }
         Box(Modifier.weight(1f).fillMaxWidth()) { content() }
     }
@@ -66,7 +50,7 @@ fun SettingsScaffold(title: String, onBack: () -> Unit, content: @Composable () 
 @Composable
 fun SectionHeader(text: String) {
     Text(
-        text.uppercase(), color = Pawn.Muted, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 11.sp, letterSpacing = 3.sp,
+        text.uppercase(), color = Pawn.Muted, fontFamily = PawnMono, fontSize = 11.sp, letterSpacing = 3.sp,
         modifier = Modifier.padding(top = 12.dp, bottom = 2.dp),
     )
 }
@@ -84,7 +68,7 @@ fun SettingsRow(title: String, summary: String, warn: Boolean = false, onClick: 
     ) {
         Column(Modifier.weight(1f)) {
             Text(title, color = Pawn.Text)
-            Text(summary, color = if (warn) Pawn.Amber else Pawn.Muted, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 12.sp)
+            Text(summary, color = if (warn) Pawn.Amber else Pawn.Muted, fontFamily = PawnMono, fontSize = 12.sp)
         }
         Spacer(Modifier.width(8.dp))
         Text("›", color = Pawn.CyanDim, fontSize = 22.sp)
@@ -93,12 +77,15 @@ fun SettingsRow(title: String, summary: String, warn: Boolean = false, onClick: 
 
 /** The gear's page: every configurable thing, grouped, with diagnostics tucked under Advanced. */
 @Composable
-fun SettingsHome(app: PawnApp, handsFree: Boolean, isAssistant: Boolean, version: String, onOpen: (Route) -> Unit) {
+fun SettingsHome(app: AppContainer, isAssistant: Boolean, onOpen: (SettingsPage) -> Unit) {
+    val handsFree by HandsFree.on.collectAsState()
+    val context = LocalContext.current
+    val version = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty() }
     val voice by app.voiceSettings.config.collectAsState()
     val mode by app.sessionPrefs.mode.collectAsState()
     val phoneMic by app.sessionPrefs.btPhoneMic.collectAsState()
     val headset by app.audioRoutes.headset.collectAsState()
-    val server = app.brain.server
+    val server = app.server
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
@@ -106,77 +93,77 @@ fun SettingsHome(app: PawnApp, handsFree: Boolean, isAssistant: Boolean, version
     ) {
         SectionHeader("Connection")
         SettingsRow(
-            Route.SERVER.title,
+            SettingsPage.SERVER.title,
             if (!server.configured) "not set" else server.url.removePrefix("http://").removePrefix("https://") +
                 if (server.hasToken) " · token set" else " · no token",
             warn = !server.configured,
-        ) { onOpen(Route.SERVER) }
+        ) { onOpen(SettingsPage.SERVER) }
         val bridge by app.bridgeSettings.state.collectAsState()
         SettingsRow(
-            Route.PHONE_BRIDGE.title,
+            SettingsPage.PHONE_BRIDGE.title,
             when {
                 !bridge.registered -> "off · not registered"
                 !bridge.enabled -> "off"
                 bridge.categories.isEmpty() -> "on · nothing selected"
                 else -> "sharing " + bridge.categories.joinToString(", ") { it.wire }
             },
-        ) { onOpen(Route.PHONE_BRIDGE) }
+        ) { onOpen(SettingsPage.PHONE_BRIDGE) }
 
         SectionHeader("Talking")
         SettingsRow(
-            Route.VOICE.title,
+            SettingsPage.VOICE.title,
             voice.chain.joinToString(" → ") { it.title }.ifEmpty { "no voice enabled" },
             warn = voice.chain.isEmpty(),
-        ) { onOpen(Route.VOICE) }
+        ) { onOpen(SettingsPage.VOICE) }
         val lang by app.language.state.collectAsState()
         SettingsRow(
-            Route.LANGUAGE.title,
+            SettingsPage.LANGUAGE.title,
             lang.allowed.joinToString(", ") { it.code } + " · " +
-                if (lang.mode == com.pawnai.assistant.sdk.LanguageControl.AUTO) "automatic" else "only ${lang.mode}",
-        ) { onOpen(Route.LANGUAGE) }
+                if (lang.mode == LanguageControl.AUTO) "automatic" else "only ${lang.mode}",
+        ) { onOpen(SettingsPage.LANGUAGE) }
         val brain by app.brainSettings.config.collectAsState()
         SettingsRow(
-            Route.BRAIN.title,
+            SettingsPage.BRAIN.title,
             brain.chain.joinToString(" → ") { it.title }.ifEmpty { "local skills only" } +
                 if (brain.pawnModel.isNotBlank()) " · ${brain.pawnModel}" else "",
             warn = brain.chain.isEmpty(),
-        ) { onOpen(Route.BRAIN) }
+        ) { onOpen(SettingsPage.BRAIN) }
         val btMic = headset?.kind == Headset.Kind.BLUETOOTH && headset?.hasMic == true
         SettingsRow(
-            Route.AUDIO.title,
+            SettingsPage.AUDIO.title,
             mode.label + if (btMic) (if (phoneMic) " · phone mic" else " · headset mic") else "",
-        ) { onOpen(Route.AUDIO) }
+        ) { onOpen(SettingsPage.AUDIO) }
         val playback by app.playbackSettings.config.collectAsState()
         SettingsRow(
-            Route.PLAYBACK.title,
+            SettingsPage.PLAYBACK.title,
             "volume ${playback.volume} %" + if (playback.presets.isNotEmpty()) " · ${playback.presets.size} radio presets" else "",
-        ) { onOpen(Route.PLAYBACK) }
+        ) { onOpen(SettingsPage.PLAYBACK) }
         val rec by app.recorderSettings.state.collectAsState()
         SettingsRow(
-            Route.RECORDING.title,
+            SettingsPage.RECORDING.title,
             if (rec.hasS3()) "${rec.bucket} · ${rec.topic} · ${rec.chunkSeconds} s chunks" else "on the phone only (no S3)",
-        ) { onOpen(Route.RECORDING) }
+        ) { onOpen(SettingsPage.RECORDING) }
         val ambientOn by app.ambient.on.collectAsState()
         SettingsRow(
-            Route.AMBIENT.title,
+            SettingsPage.AMBIENT.title,
             if (ambientOn) "on · keeps only real conversations" else "off",
-        ) { onOpen(Route.AMBIENT) }
+        ) { onOpen(SettingsPage.AMBIENT) }
         val sensorsOn by app.sensors.settings.collectAsState()
         SettingsRow(
-            Route.SENSORS.title,
+            SettingsPage.SENSORS.title,
             if (sensorsOn.enabled) "on · location, motion, steps" else "off · parking marks still work",
-        ) { onOpen(Route.SENSORS) }
+        ) { onOpen(SettingsPage.SENSORS) }
         SettingsRow(
-            Route.HANDS_FREE.title,
+            SettingsPage.HANDS_FREE.title,
             (if (handsFree) "wake word on" else "wake word off") + " · " + if (isAssistant) "assistant ✓" else "not the phone's assistant",
             warn = !isAssistant,
-        ) { onOpen(Route.HANDS_FREE) }
+        ) { onOpen(SettingsPage.HANDS_FREE) }
 
         SectionHeader("Advanced")
-        SettingsRow(Route.DIAGNOSTICS.title, "audio test, probes & log") { onOpen(Route.DIAGNOSTICS) }
+        SettingsRow(SettingsPage.DIAGNOSTICS.title, "audio test, probes & log") { onOpen(SettingsPage.DIAGNOSTICS) }
 
         Text(
-            "Pawn $version", color = Pawn.Muted, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 11.sp,
+            "Pawn $version", color = Pawn.Muted, fontFamily = PawnMono, fontSize = 11.sp,
             modifier = Modifier.padding(top = 16.dp).align(Alignment.CenterHorizontally),
         )
     }

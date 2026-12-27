@@ -1,22 +1,23 @@
 package com.pawnai.assistant.recorder
 
+import java.io.File
+import java.util.Date
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.util.Date
 
 enum class ChunkStatus { SAVING, UPLOADING, UPLOADED, QUEUED, FAILED, LOCAL }
 
@@ -96,7 +97,7 @@ class RecordingSession(
 
     private class Pending(val index: Int, val pcm: ShortArray, val forced: Boolean)
     private val pending = Channel<Pending>(Channel.UNLIMITED)
-    private var worker: kotlinx.coroutines.Job? = null
+    private var worker: Job? = null
     private var uploaderSetup: Deferred<ChunkUploader?>? = null
     private var sinkSetup: Deferred<JobSink?>? = null
     private val sinkLock = Mutex()

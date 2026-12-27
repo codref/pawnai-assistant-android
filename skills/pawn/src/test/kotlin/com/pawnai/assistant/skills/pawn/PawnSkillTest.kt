@@ -1,5 +1,6 @@
 package com.pawnai.assistant.skills.pawn
 
+import com.pawnai.assistant.sdk.Card
 import com.pawnai.assistant.sdk.Floor
 import com.pawnai.assistant.sdk.Invocation
 import com.pawnai.assistant.sdk.Lang
@@ -8,12 +9,12 @@ import com.pawnai.assistant.sdk.Speech
 import com.pawnai.assistant.testkit.FakeSkillContext
 import com.pawnai.assistant.testkit.Fixtures
 import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
 import kotlinx.coroutines.test.runTest
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
-import java.net.InetSocketAddress
 
 class PawnSkillTest {
     private lateinit var server: HttpServer
@@ -123,12 +124,12 @@ class PawnSkillTest {
         reply = sse("answer" to """{"content":"Hai tre sessioni.","display":"- demo: 1h 02m","controls":[]}""", "done" to "{}")
         val r = skill.converse("che sessioni ho?", ctx())
         assertThat((r.speech as Speech.Text).text).isEqualTo("Hai tre sessioni.")
-        assertThat(r.card).isEqualTo(com.pawnai.assistant.sdk.Card.Message("Pawn", "- demo: 1h 02m"))
+        assertThat(r.card).isEqualTo(Card.Message("Pawn", "- demo: 1h 02m"))
 
         reply = sse("answer" to """{"content":"[tool] sessions_list → Found 3 session(s): demo segments: 540","controls":[]}""", "done" to "{}")
         val trail = skill.converse("analizza l'ultima sessione", ctx())
         assertThat((trail.speech as Speech.Text).text).doesNotContain("[tool]").contains("schermo")
-        assertThat((trail.card as com.pawnai.assistant.sdk.Card.Message).body).contains("sessions_list")
+        assertThat((trail.card as Card.Message).body).contains("sessions_list")
     }
 
     @Test fun readSpeaksTheLastDisplayAndKeepsTheConversation() = runTest {

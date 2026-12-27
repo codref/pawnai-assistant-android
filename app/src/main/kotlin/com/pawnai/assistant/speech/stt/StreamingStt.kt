@@ -9,13 +9,13 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import com.pawnai.assistant.sdk.Lang
+import java.io.FileOutputStream
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.io.FileOutputStream
 
 /**
  * On-device SpeechRecognizer fed with OUR audio (RecognizerIntent.EXTRA_AUDIO_SOURCE). Our VAD

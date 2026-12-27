@@ -1,6 +1,7 @@
 package com.pawnai.assistant.bridge
 
 import android.content.Context
+import android.content.SharedPreferences
 import com.pawnai.assistant.phonebridge.EventKind
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -94,7 +95,7 @@ class BridgeSettings(context: Context) {
         putString(KEY_ERROR, error)
     }
 
-    private inline fun update(block: android.content.SharedPreferences.Editor.() -> Unit) {
+    private inline fun update(block: SharedPreferences.Editor.() -> Unit) {
         prefs.edit().apply(block).commit()
         _state.value = read()
     }

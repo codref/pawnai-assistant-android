@@ -1,6 +1,7 @@
 package com.pawnai.assistant.bridge
 
 import android.Manifest
+import android.R
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -8,18 +9,23 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
 import com.pawnai.assistant.MainActivity
-import com.pawnai.assistant.PawnApp
-import com.pawnai.assistant.sdk.Lang
 import com.pawnai.assistant.access.ActionConfirmations
+import com.pawnai.assistant.pawn
 import com.pawnai.assistant.phonebridge.DeviceCommand
 import com.pawnai.assistant.phonebridge.LiveTools
 import com.pawnai.assistant.phonebridge.PhoneTools
+import com.pawnai.assistant.sdk.Lang
+import com.pawnai.assistant.sdk.Languages
+import com.pawnai.assistant.skills.media.MediaWire
+import com.pawnai.assistant.voice.VoiceOutput
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import kotlinx.coroutines.launch
 
 /**
  * Runs the live tools on this phone. Reads answer at once; `sms_send` only runs after the user
@@ -84,7 +90,7 @@ class DeviceToolRunner(private val context: Context, private val settings: Bridg
         LiveTools.TIMER_SET -> {
             val seconds = command.arg("seconds")?.toDoubleOrNull()?.toInt()?.takeIf { it > 0 } ?: error("seconds must be a positive number")
             val label = command.arg("label")?.takeIf { it.isNotBlank() }
-            val app = context.applicationContext as PawnApp
+            val app = context.pawn
             val t = app.timers.start(seconds, label) ?: error("could not start timer")
             buildJsonObject { put("seconds", seconds); put("id", t.id); put("label", t.label) }
         }
@@ -102,8 +108,8 @@ class DeviceToolRunner(private val context: Context, private val settings: Bridg
 
     /** Library items pushed by pawn-server (pawnai docs/LIBRARY.md): play now, then say what it is. */
     private suspend fun mediaPlay(command: DeviceCommand): JsonObject {
-        val app = context.applicationContext as PawnApp
-        val queue = com.pawnai.assistant.skills.media.MediaWire.queue(command.args["queue"], app.bridgeClient::mediaUrl)
+        val app = context.pawn
+        val queue = MediaWire.queue(command.args["queue"], app.bridgeClient::mediaUrl)
         if (queue.isEmpty()) error("empty queue")
         val mode = command.arg("mode")?.takeIf { it == "append" } ?: "replace"
         app.playback.playQueue(queue, append = mode == "append")
@@ -114,13 +120,13 @@ class DeviceToolRunner(private val context: Context, private val settings: Bridg
     }
 
     private suspend fun mediaControl(command: DeviceCommand): JsonObject {
-        val player = (context.applicationContext as PawnApp).playback
+        val player = context.pawn.playback
         val op = command.arg("op").orEmpty()
         if (op == "resume" && !player.state.value.playing) {
             // Nothing loaded here (app restarted, player stopped elsewhere): resume where the server
             // says the user was, as the local "riprendi" does.
-            val app = context.applicationContext as PawnApp
-            val got = com.pawnai.assistant.playback.AndroidMediaLibrary(app).resolve(emptyMap(), guessLang(""))
+            val app = context.pawn
+            val got = app.library.resolve(emptyMap(), guessLang(""))
             if (got.queue.isEmpty()) error("nothing to resume")
             player.playQueue(got.queue)
             return buildJsonObject { put("op", op); put("queued", got.queue.size) }
@@ -132,7 +138,7 @@ class DeviceToolRunner(private val context: Context, private val settings: Bridg
             "next" -> player.next()
             "prev" -> player.prev()
             "seek" -> {
-                val (value, relative) = com.pawnai.assistant.skills.media.MediaWire.seek(command.arg("seconds").orEmpty()) ?: error("bad seconds")
+                val (value, relative) = MediaWire.seek(command.arg("seconds").orEmpty()) ?: error("bad seconds")
                 if (relative) player.seekBy(value.toInt()) else player.seekTo(value)
             }
             "stop" -> player.stop()
@@ -143,24 +149,24 @@ class DeviceToolRunner(private val context: Context, private val settings: Bridg
 
     /** Through the user's voice chain, on the assistant audio path; returns once it was heard. */
     private suspend fun speak(text: String) {
-        val app = context.applicationContext as PawnApp
-        val out = com.pawnai.assistant.voice.VoiceOutput(
+        val app = context.pawn
+        val out = VoiceOutput(
             app.voices, app.voiceSettings,
-            android.media.AudioAttributes.Builder()
-                .setUsage(android.media.AudioAttributes.USAGE_ASSISTANT)
-                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                 .build(),
         )
         try {
-            kotlinx.coroutines.withTimeoutOrNull(SPEAK_MAX_MS) { out.enqueue(text, guessLang(text)).await() }
+            withTimeoutOrNull(SPEAK_MAX_MS) { out.enqueue(text, guessLang(text)).await() }
         } finally {
             out.shutdown()
         }
     }
 
     private fun guessLang(text: String): Lang {
-        val allowed = (context.applicationContext as com.pawnai.assistant.PawnApp).language.allowed()
-        com.pawnai.assistant.sdk.Languages.guessFromText(text, allowed.map { it.code }).first?.let { return Lang.of(it) }
+        val allowed = context.pawn.language.allowed()
+        Languages.guessFromText(text, allowed.map { it.code }).first?.let { return Lang.of(it) }
         val words = text.lowercase().split(Regex("[^a-zàèéìòù']+")).toSet()
         val en = words.count { it in EN_HINTS }
         return if (en > words.count { it in IT_HINTS }) Lang.EN else Lang.IT
@@ -174,7 +180,7 @@ class DeviceToolRunner(private val context: Context, private val settings: Bridg
             PendingIntent.FLAG_IMMUTABLE,
         )
         val n = Notification.Builder(context, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_dialog_info)
             .setContentTitle(title?.takeIf { it.isNotBlank() } ?: "Pawn")
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))

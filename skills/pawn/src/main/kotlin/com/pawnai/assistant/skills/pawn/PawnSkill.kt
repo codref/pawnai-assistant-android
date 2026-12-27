@@ -13,12 +13,12 @@ import com.pawnai.assistant.sdk.SlotType
 import com.pawnai.assistant.sdk.Speech
 import com.pawnai.assistant.sdk.Text
 import com.pawnai.assistant.sdk.intent
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
-import java.util.UUID
 
 /**
  * Spoken conversation with the pawn agent (pawn-server). "Parliamo" opens a conversation: the skill

@@ -6,14 +6,14 @@ import com.pawnai.assistant.sdk.Lang
 import com.pawnai.assistant.sdk.PlaceKind
 import com.pawnai.assistant.sdk.PlaceMark
 import com.pawnai.assistant.sdk.PlaceRelative
+import com.pawnai.assistant.sdk.PlaceStat
 import com.pawnai.assistant.sdk.SensorControl
 import com.pawnai.assistant.sdk.SensorException
 import com.pawnai.assistant.sdk.SensorSummary
-import com.pawnai.assistant.sdk.PlaceStat
-import com.pawnai.assistant.sdk.StatsRange
 import com.pawnai.assistant.sdk.Services
 import com.pawnai.assistant.sdk.SkillResult
 import com.pawnai.assistant.sdk.Speech
+import com.pawnai.assistant.sdk.StatsRange
 import com.pawnai.assistant.skills.pawn.NoteSkill
 import com.pawnai.assistant.testkit.FakeSkillContext
 import com.pawnai.assistant.testkit.Fixtures

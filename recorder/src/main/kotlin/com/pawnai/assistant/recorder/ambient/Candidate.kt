@@ -1,5 +1,8 @@
 package com.pawnai.assistant.recorder.ambient
 
+import java.text.Normalizer
+import java.time.OffsetDateTime
+import java.time.format.DateTimeFormatter
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -9,13 +12,9 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
-import java.text.Normalizer
-import java.time.OffsetDateTime
-import java.time.format.DateTimeFormatter
 
 /** Candidate states (pawnai-recorder's names: they are in the JSON sidecars). */
 object AmbientState {

@@ -9,6 +9,7 @@ import com.pawnai.assistant.sdk.Speech
 import com.pawnai.assistant.testkit.FakeSkillContext
 import com.pawnai.assistant.testkit.Fixtures
 import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -16,7 +17,6 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
-import java.net.InetSocketAddress
 
 class NoteSkillTest {
     private lateinit var server: HttpServer

@@ -1,6 +1,7 @@
 package com.pawnai.assistant.ui
 
 import android.media.AudioDeviceInfo
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -52,7 +53,7 @@ fun GainKnob(gain: InputGain, accent: Color, modifier: Modifier = Modifier) {
 
 @Composable
 private fun Column2(top: String, bottom: String, color: Color) {
-    androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.End) {
+    Column(horizontalAlignment = Alignment.End) {
         HudLabel(top, color = color, size = 11.sp)
         HudLabel(bottom, size = 9.sp)
     }

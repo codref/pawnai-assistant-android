@@ -40,14 +40,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.AppContainer
 import com.pawnai.assistant.audio.SpeakerRoute
 import com.pawnai.assistant.sdk.Lang
 import com.pawnai.assistant.ui.Pawn
+import com.pawnai.assistant.ui.PawnMono
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -67,7 +67,7 @@ private enum class TestPath(val label: String, val attrs: AudioAttributes) {
  * Pawn speaks with the first engine in the list that can; the others are fallbacks.
  */
 @Composable
-fun VoiceSetupScreen(app: PawnApp) {
+fun VoiceSetupScreen(app: AppContainer) {
     val settings = app.voiceSettings
     val config by settings.config.collectAsState()
     val scope = rememberCoroutineScope()
@@ -132,7 +132,7 @@ fun VoiceSetupScreen(app: PawnApp) {
             OutlinedButton(onClick = { play(null) }, enabled = !busy) { Text("Speak as Pawn would") }
             TextButton(onClick = { output.stop() }) { Text("Stop") }
         }
-        if (chainResult.isNotEmpty()) Text(chainResult, color = Pawn.Text, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 12.sp)
+        if (chainResult.isNotEmpty()) Text(chainResult, color = Pawn.Text, fontFamily = PawnMono, fontSize = 12.sp)
 
         config.order.forEachIndexed { rank, id ->
             EngineCard(
@@ -190,7 +190,7 @@ private fun EngineCard(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("$rank", color = if (enabled) Pawn.Cyan else Pawn.Muted, fontSize = 22.sp, fontFamily = com.pawnai.assistant.ui.PawnMono, modifier = Modifier.width(28.dp))
+            Text("$rank", color = if (enabled) Pawn.Cyan else Pawn.Muted, fontSize = 22.sp, fontFamily = PawnMono, modifier = Modifier.width(28.dp))
             Column(Modifier.weight(1f)) {
                 Text(id.title, color = Pawn.Text, fontWeight = FontWeight.SemiBold)
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -241,6 +241,6 @@ private fun EngineCard(
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedButton(onClick = onPlay, enabled = !busy) { Text("Play this voice") }
         }
-        result?.let { Text(it, color = Pawn.Text, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 11.sp) }
+        result?.let { Text(it, color = Pawn.Text, fontFamily = PawnMono, fontSize = 11.sp) }
     }
 }

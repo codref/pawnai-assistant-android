@@ -13,7 +13,7 @@ import com.pawnai.assistant.ui.cycleLang
  * ones the caller handles itself (start, hands-free, chat, stage). [say] reads a line out when no
  * session is running (a running session speaks it into its own queue).
  */
-fun PawnApp.runCommonCoreAction(context: Context, a: CoreAction, say: (String, Lang) -> Unit): Boolean {
+fun AppContainer.runCommonCoreAction(context: Context, a: CoreAction, say: (String, Lang) -> Unit): Boolean {
     when (a) {
         CoreAction.NONE -> {}
         CoreAction.INTERRUPT -> session.button(SessionButton.TAP)

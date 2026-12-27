@@ -26,7 +26,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.AppContainer
+import com.pawnai.assistant.pawn
 import com.pawnai.assistant.recorder.ambient.AmbientMonitor
 import com.pawnai.assistant.recorder.ambient.AmbientState
 import com.pawnai.assistant.recorder.ambient.Candidate
@@ -35,7 +36,7 @@ import kotlinx.coroutines.launch
 
 /** Ambient recording: the switch, the check model and the candidates (promote, discard, rename). */
 @Composable
-fun AmbientSettingsScreen(app: PawnApp) {
+fun AmbientSettingsScreen(app: AppContainer) {
     val host = app.ambient
     val on by host.on.collectAsState()
     val error by host.error.collectAsState()

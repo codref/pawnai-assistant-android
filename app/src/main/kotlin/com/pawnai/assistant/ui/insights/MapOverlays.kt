@@ -10,11 +10,11 @@ import android.graphics.Rect
 import android.graphics.Shader
 import android.graphics.Typeface
 import com.pawnai.assistant.sensors.HeatCell
+import kotlin.math.ln
+import kotlin.math.max
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Overlay
-import kotlin.math.ln
-import kotlin.math.max
 
 /**
  * Time-spent heatmap: each [HeatCell] is a radial blob whose strength grows with the log of the dwell.

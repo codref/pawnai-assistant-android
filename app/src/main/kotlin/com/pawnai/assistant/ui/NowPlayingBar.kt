@@ -17,17 +17,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.AppContainer
 import com.pawnai.assistant.sdk.PlaybackSource
 import kotlinx.coroutines.launch
 
 /** The Console's now-playing card: library track or radio station, with transport controls. Hidden when idle. */
 @Composable
-fun NowPlayingBar(app: PawnApp, modifier: Modifier = Modifier, onOpen: () -> Unit = {}) {
+fun NowPlayingBar(app: AppContainer, modifier: Modifier = Modifier, onOpen: () -> Unit = {}) {
     val st by app.playback.state.collectAsState()
     if (!st.playing) return
     val scope = rememberCoroutineScope()

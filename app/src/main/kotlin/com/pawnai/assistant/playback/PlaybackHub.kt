@@ -3,6 +3,7 @@ package com.pawnai.assistant.playback
 import android.content.ComponentName
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.net.Uri
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -17,12 +18,15 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
-import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.AppContainer
+import com.pawnai.assistant.pawn
 import com.pawnai.assistant.sdk.PlaybackControl
 import com.pawnai.assistant.sdk.PlaybackSource
 import com.pawnai.assistant.sdk.PlaybackState
 import com.pawnai.assistant.sdk.Track
 import com.pawnai.assistant.session.SessionState
+import com.pawnai.assistant.skills.radio.Station
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -47,7 +51,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * The player lives on the main thread; every [PlaybackControl] call hops there.
  */
 @OptIn(UnstableApi::class)
-class PlaybackHub(private val app: PawnApp) : PlaybackControl {
+class PlaybackHub(private val app: AppContainer) : PlaybackControl {
     private val _state = MutableStateFlow(PlaybackState())
     override val state: StateFlow<PlaybackState> = _state.asStateFlow()
 
@@ -197,18 +201,18 @@ class PlaybackHub(private val app: PawnApp) : PlaybackControl {
             val urls = withContext(Dispatchers.IO) { com.pawnai.assistant.skills.radio.TuneIn().tune(entry.id) }
             if (urls.isEmpty()) "station unavailable" else {
                 playRadio(entry.id, entry.title, urls, "", entry.logo, entry.artist)
-                app.playbackSettings.saveLast(com.pawnai.assistant.skills.radio.Station(entry.id, entry.title, subtext = entry.artist, logo = entry.logo))
+                app.playbackSettings.saveLast(Station(entry.id, entry.title, subtext = entry.artist, logo = entry.logo))
                 null
             }
         } else {
-            val got = AndroidMediaLibrary(app).resolve(mapOf("item_id" to entry.id), app.language.state.value.current)
+            val got = app.library.resolve(mapOf("item_id" to entry.id), app.language.state.value.current)
             when {
                 got.queue.isNotEmpty() -> { playQueue(got.queue); null }
                 got.pending -> "being narrated: it starts when ready"
                 else -> got.say.ifBlank { "not in the library any more" }
             }
         }
-    } catch (e: kotlinx.coroutines.CancellationException) {
+    } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         Log.w(TAG, "replay ${entry.key}: ${e.message}")
@@ -220,7 +224,7 @@ class PlaybackHub(private val app: PawnApp) : PlaybackControl {
         val ids = history.lastQueue.take(MAX_REPLAY)
         if (ids.isEmpty()) return "no queue to replay"
         val lang = app.language.state.value.current
-        val lib = AndroidMediaLibrary(app)
+        val lib = app.library
         val tracks = ids.mapNotNull { id ->
             runCatching { lib.resolve(mapOf("item_id" to id), lang).queue.firstOrNull() }.getOrNull()
         }
@@ -299,7 +303,7 @@ class PlaybackHub(private val app: PawnApp) : PlaybackControl {
                 .setArtist(radioSubtext.ifEmpty { "Radio" })
                 .apply {
                     // A station logo when there is one (the session loads it), else our own tile.
-                    if (radioLogo.startsWith("http")) setArtworkUri(android.net.Uri.parse(radioLogo))
+                    if (radioLogo.startsWith("http")) setArtworkUri(Uri.parse(radioLogo))
                     else setArtworkData(NotificationArt.png(name, "radio", NotificationArt.AMBER), MediaMetadata.PICTURE_TYPE_FRONT_COVER)
                 }
                 .setIsPlayable(true)

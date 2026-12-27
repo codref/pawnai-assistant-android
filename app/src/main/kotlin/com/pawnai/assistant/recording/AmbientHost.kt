@@ -4,12 +4,13 @@ import android.content.Context
 import android.content.Intent
 import android.media.MediaRecorder
 import android.util.Log
-import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.AppContainer
 import com.pawnai.assistant.audio.MicCapture
 import com.pawnai.assistant.audio.PeakMeter
 import com.pawnai.assistant.edge.ChatMessage
 import com.pawnai.assistant.edge.EdgeException
 import com.pawnai.assistant.edge.EdgeRole
+import com.pawnai.assistant.pawn
 import com.pawnai.assistant.recorder.ChunkEncoder
 import com.pawnai.assistant.recorder.InputGain
 import com.pawnai.assistant.recorder.WavEncoder
@@ -24,6 +25,7 @@ import com.pawnai.assistant.sdk.RecorderException
 import com.pawnai.assistant.session.SessionState
 import com.pawnai.assistant.speech.vad.SileroVad
 import com.pawnai.assistant.voice.VoiceOutput
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,7 +38,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.io.File
 
 /**
  * Ambient recording on the phone: a low-priority [MicCapture] tap and Silero VAD feed an
@@ -46,7 +47,7 @@ import java.io.File
  * Pauses: a manual take closes the open candidate; a voice session (anything but Idle) or Pawn's own
  * voice playing anywhere ([VoiceOutput.audible]) only drops frames.
  */
-class AmbientHost(private val app: PawnApp) : AmbientControl {
+class AmbientHost(private val app: AppContainer) : AmbientControl {
     private val prefs = app.getSharedPreferences("ambient", Context.MODE_PRIVATE)
     private val _on = MutableStateFlow(prefs.getBoolean(KEY_ENABLED, false))
     /** The user's switch (persisted); the capture runs while it is on and the service could start. */

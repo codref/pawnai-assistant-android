@@ -2,6 +2,7 @@ package com.pawnai.assistant.sdk
 
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -24,7 +25,7 @@ object ToolSchemas {
             putJsonObject("properties") {
                 intent.slots.forEach { put(it.name, it.type.schema(it.description)) }
             }
-            putJsonArray("required") { intent.slots.filter { it.required }.forEach { add(kotlinx.serialization.json.JsonPrimitive(it.name)) } }
+            putJsonArray("required") { intent.slots.filter { it.required }.forEach { add(JsonPrimitive(it.name)) } }
         }
     }
 

@@ -7,12 +7,12 @@ import com.pawnai.assistant.sdk.Services
 import com.pawnai.assistant.sdk.Speech
 import com.pawnai.assistant.testkit.FakeSkillContext
 import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
 import kotlinx.coroutines.test.runTest
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
-import java.net.InetSocketAddress
 
 /** "Continua qui" and device ids on voice turns (pawnai docs/VOICE_PROTOCOL.md). */
 class HandoffTest {

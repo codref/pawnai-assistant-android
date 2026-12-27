@@ -7,6 +7,7 @@ import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaRecorder
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -36,6 +37,11 @@ class SessionPrefs(context: Context) {
         val v = db.coerceIn(0f, MAX_GAIN_DB)
         _headsetMicGainDb.value = v; prefs.edit().putFloat("headsetMicGainDb", v).apply()
     }
+
+    private val _dump = MutableStateFlow(prefs.getBoolean("dump", false))
+    /** Keep the last minute of each session's microphone audio on the phone (Settings → Diagnostics). */
+    val dump: StateFlow<Boolean> = _dump.asStateFlow()
+    fun setDump(on: Boolean) { _dump.value = on; prefs.edit().putBoolean("dump", on).apply() }
 
     /** Input gain for a capture on [plan]. */
     fun gainFor(plan: RoutePlan): Float = if (plan.headsetMic) _headsetMicGainDb.value else 0f
@@ -158,7 +164,7 @@ class AudioRoutes(context: Context) {
         refresh()
     }
 
-    private fun name(d: AudioDeviceInfo) = d.productName?.toString()?.takeIf { it.isNotBlank() && it != android.os.Build.MODEL } ?: "Headset"
+    private fun name(d: AudioDeviceInfo) = d.productName?.toString()?.takeIf { it.isNotBlank() && it != Build.MODEL } ?: "Headset"
 
     private fun kindOf(type: Int): Headset.Kind? = when (type) {
         AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> Headset.Kind.WIRED

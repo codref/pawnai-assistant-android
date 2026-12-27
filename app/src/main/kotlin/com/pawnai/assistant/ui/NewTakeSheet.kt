@@ -25,7 +25,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.AppContainer
+import com.pawnai.assistant.pawn
 import com.pawnai.assistant.recorder.RecorderConfig
 import com.pawnai.assistant.recorder.SessionNameGenerator
 import com.pawnai.assistant.sdk.RecorderException
@@ -45,7 +46,7 @@ private val LIVE_CHUNKS = listOf(15, 30, 60)
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NewTakeSheet(app: PawnApp, onDismiss: () -> Unit, onStarted: () -> Unit) {
+fun NewTakeSheet(app: AppContainer, onDismiss: () -> Unit, onStarted: () -> Unit) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val liveSettings by app.recorderSettings.live.collectAsStateWithLifecycle()

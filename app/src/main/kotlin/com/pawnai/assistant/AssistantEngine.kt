@@ -1,30 +1,59 @@
 package com.pawnai.assistant
 
 import android.content.Context
+import android.util.Log
 import com.pawnai.assistant.brain.ReplyBackend
 import com.pawnai.assistant.brain.Route
 import com.pawnai.assistant.brain.Router
 import com.pawnai.assistant.brain.SelectorBackend
 import com.pawnai.assistant.brain.SkillBackend
-import com.pawnai.assistant.llm.BackendId
 import com.pawnai.assistant.brain.Turn
+import com.pawnai.assistant.brain.TurnLog
+import com.pawnai.assistant.bridge.AndroidPhoneBridgeControl
+import com.pawnai.assistant.edge.EdgeRole
+import com.pawnai.assistant.handsfree.AndroidHandsFreeControl
+import com.pawnai.assistant.llm.BackendId
+import com.pawnai.assistant.llm.EdgeHub
 import com.pawnai.assistant.llm.GemmaToolSelector
+import com.pawnai.assistant.sdk.AmbientControl
 import com.pawnai.assistant.sdk.Card
+import com.pawnai.assistant.sdk.ConversationHandOff
+import com.pawnai.assistant.sdk.HandsFreeControl
 import com.pawnai.assistant.sdk.Lang
+import com.pawnai.assistant.sdk.LanguageControl
+import com.pawnai.assistant.sdk.MediaLibrary
+import com.pawnai.assistant.sdk.PhoneBridgeControl
+import com.pawnai.assistant.sdk.PlaybackControl
+import com.pawnai.assistant.sdk.RecorderControl
+import com.pawnai.assistant.sdk.SensorControl
 import com.pawnai.assistant.sdk.Services
 import com.pawnai.assistant.sdk.SkillContext
 import com.pawnai.assistant.sdk.SkillRegistry
+import com.pawnai.assistant.sdk.Speech
 import com.pawnai.assistant.sdk.TimerService
 import com.pawnai.assistant.skills.clock.ClockSkill
 import com.pawnai.assistant.skills.core.CoreSkill
+import com.pawnai.assistant.skills.handsfree.HandsFreeSkill
+import com.pawnai.assistant.skills.language.LanguageSkill
+import com.pawnai.assistant.skills.media.MediaSkill
+import com.pawnai.assistant.skills.pawn.NoteSkill
+import com.pawnai.assistant.skills.pawn.PawnAccess
+import com.pawnai.assistant.skills.pawn.PawnServerSettings
+import com.pawnai.assistant.skills.pawn.PawnSkill
+import com.pawnai.assistant.skills.phone.PhoneSkill
+import com.pawnai.assistant.skills.places.PlacesSkill
+import com.pawnai.assistant.skills.radio.RadioSkill
+import com.pawnai.assistant.skills.recording.RecordingSkill
 import com.pawnai.assistant.skills.timer.TimerSkill
-import kotlinx.coroutines.launch
+import java.io.File
+import java.time.Clock
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.time.Clock
 
 data class TurnEntry(
     val utterance: String,
@@ -44,48 +73,48 @@ data class TurnEntry(
  * Shared by the text console and the voice session; speech output is the caller's job.
  */
 class AssistantBrain(context: Context) {
-    private val app = context.applicationContext as PawnApp
-    val server = com.pawnai.assistant.settings.ServerSettings(app)
+    private val app = context.pawn
+    val server = app.server
     private val services = Services.of(
-        com.pawnai.assistant.skills.pawn.PawnServerSettings::class to server,
+        PawnServerSettings::class to server,
         TimerService::class to app.timers,
-        com.pawnai.assistant.sdk.HandsFreeControl::class to com.pawnai.assistant.handsfree.AndroidHandsFreeControl(app),
-        com.pawnai.assistant.sdk.PhoneBridgeControl::class to com.pawnai.assistant.bridge.AndroidPhoneBridgeControl(app),
-        com.pawnai.assistant.skills.pawn.PawnAccess::class to app.access,
-        com.pawnai.assistant.sdk.LanguageControl::class to app.language,
-        com.pawnai.assistant.sdk.PlaybackControl::class to app.playback,
-        com.pawnai.assistant.sdk.RecorderControl::class to app.recorder,
-        com.pawnai.assistant.sdk.AmbientControl::class to app.ambient,
-        com.pawnai.assistant.sdk.SensorControl::class to app.sensors,
-        com.pawnai.assistant.sdk.MediaLibrary::class to com.pawnai.assistant.playback.AndroidMediaLibrary(app),
+        HandsFreeControl::class to AndroidHandsFreeControl(app),
+        PhoneBridgeControl::class to AndroidPhoneBridgeControl(app),
+        PawnAccess::class to app.access,
+        LanguageControl::class to app.language,
+        PlaybackControl::class to app.playback,
+        RecorderControl::class to app.recorder,
+        AmbientControl::class to app.ambient,
+        SensorControl::class to app.sensors,
+        MediaLibrary::class to app.library,
         // "metti l'articolo sulle zebre" with nothing in the library: pawn-server's conversation searches.
-        com.pawnai.assistant.sdk.ConversationHandOff::class to com.pawnai.assistant.sdk.ConversationHandOff { utterance, ctx ->
+        ConversationHandOff::class to ConversationHandOff { utterance, ctx ->
             if (BackendId.PAWN in brainSettings.current.chain && pawn.unavailable(ctx) == null) pawn.tryConverse(utterance, ctx) else null
         },
     )
-    val pawn = com.pawnai.assistant.skills.pawn.PawnSkill()
+    val pawn = PawnSkill()
     val registry = SkillRegistry(
         listOf(
             CoreSkill(), ClockSkill(), TimerSkill(),
-            com.pawnai.assistant.skills.handsfree.HandsFreeSkill(),
-            com.pawnai.assistant.skills.phone.PhoneSkill(),
+            HandsFreeSkill(),
+            PhoneSkill(),
             pawn,
-            com.pawnai.assistant.skills.pawn.NoteSkill(),
-            com.pawnai.assistant.skills.language.LanguageSkill(),
+            NoteSkill(),
+            LanguageSkill(),
             // Library before radio: "my music" / "collection …" are the library's, stations the radio's.
-            com.pawnai.assistant.skills.media.MediaSkill(app.playback),
-            com.pawnai.assistant.skills.radio.RadioSkill(app.playbackSettings, playback = app.playback),
-            com.pawnai.assistant.skills.recording.RecordingSkill(app.recorder, app.ambient),
-            com.pawnai.assistant.skills.places.PlacesSkill(app.sensors),
+            MediaSkill(app.playback),
+            RadioSkill(app.playbackSettings, playback = app.playback),
+            RecordingSkill(app.recorder, app.ambient),
+            PlacesSkill(app.sensors),
         ),
     )
     val llm: GemmaToolSelector? = GemmaToolSelector.modelFile(app).takeIf { it.exists() }
         ?.let { GemmaToolSelector(app, it, registry) }
-    private val brainSettings = (app as PawnApp).brainSettings
+    private val brainSettings = app.pawn.brainSettings
     /** pawn-server's edge models: intent parsing, phrasing, speech recognition. */
-    val edge = com.pawnai.assistant.llm.EdgeHub(server, brainSettings)
+    val edge = EdgeHub(server, brainSettings)
     private val remoteBackend: ReplyBackend = SelectorBackend(BackendId.REMOTE.name.lowercase(), edge.selector, quick = true) {
-        edge.gate.unavailable(com.pawnai.assistant.edge.EdgeRole.LLM)
+        edge.gate.unavailable(EdgeRole.LLM)
     }
     private val localBackend: ReplyBackend? = llm?.let { SelectorBackend(BackendId.LOCAL.name.lowercase(), it) }
     private val pawnBackend: ReplyBackend = SkillBackend(BackendId.PAWN.name.lowercase(), "pawn") { ctx -> pawn.unavailable(ctx) }
@@ -104,11 +133,11 @@ class AssistantBrain(context: Context) {
     fun unavailable(id: BackendId): String? = when (id) {
         BackendId.PAWN -> pawn.unavailable(context(Lang.IT) {})
         BackendId.LOCAL -> if (llm == null) "model not installed (${GemmaToolSelector.MODEL_FILE})" else null
-        BackendId.REMOTE -> edge.gate.unavailable(com.pawnai.assistant.edge.EdgeRole.LLM)
+        BackendId.REMOTE -> edge.gate.unavailable(EdgeRole.LLM)
     }
     private val mutex = Mutex()
     /** What the fast path missed, and why, for the intent test set. Stays on the phone. */
-    private val turnLog = com.pawnai.assistant.brain.TurnLog(java.io.File(app.getExternalFilesDir("logs"), "intent.jsonl"))
+    private val turnLog = TurnLog(File(app.getExternalFilesDir("logs"), "intent.jsonl"))
 
     private val _turns = MutableStateFlow<List<TurnEntry>>(emptyList())
     val turns: StateFlow<List<TurnEntry>> = _turns
@@ -128,7 +157,7 @@ class AssistantBrain(context: Context) {
     suspend fun beginConversation(): Boolean = mutex.withLock {
         if (!server.configured) return@withLock false
         pawn.release()
-        router.hold("pawn", com.pawnai.assistant.skills.pawn.PawnSkill.FOLLOW_UP_MS)
+        router.hold("pawn", PawnSkill.FOLLOW_UP_MS)
         true
     }
 
@@ -171,9 +200,9 @@ class AssistantBrain(context: Context) {
 
     private fun logTurn(utterance: String, lang: Lang, turn: Turn) {
         val at = System.currentTimeMillis()
-        app.scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        app.scope.launch(Dispatchers.IO) {
             runCatching { turnLog.add(utterance, lang, turn, at) }
-                .onFailure { android.util.Log.w("PawnBrain", "intent log: ${it.message}") }
+                .onFailure { Log.w("PawnBrain", "intent log: ${it.message}") }
         }
     }
 
@@ -185,10 +214,10 @@ class AssistantBrain(context: Context) {
     private fun pullServerCommands(turn: Turn) {
         val server = turn.route == Route.FLOOR_CONVERSE || turn.skillId in SERVER_SKILLS
         if (!server) return
-        app.scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        app.scope.launch(Dispatchers.IO) {
             runCatching { app.bridge.drainCommands() }
-                .onSuccess { if (it > 0) android.util.Log.i("PawnLink", "after turn: ran $it command(s) the server queued") }
-                .onFailure { android.util.Log.d("PawnLink", "after turn: ${it.message}") }
+                .onSuccess { if (it > 0) Log.i("PawnLink", "after turn: ran $it command(s) the server queued") }
+                .onFailure { Log.d("PawnLink", "after turn: ${it.message}") }
         }
     }
 
@@ -199,7 +228,7 @@ class AssistantBrain(context: Context) {
     private suspend fun phrased(turn: Turn, utterance: String, lang: Lang): Turn {
         if (!brainSettings.current.phrase) return turn
         val call = turn.invocation ?: return turn
-        val text = (turn.result.speech as? com.pawnai.assistant.sdk.Speech.Text)?.text ?: return turn
+        val text = (turn.result.speech as? Speech.Text)?.text ?: return turn
         if (call.skillId in setOf("pawn")) return turn
         val spec = registry.skill(call.skillId)?.intents?.firstOrNull { it.id == call.intentId } ?: return turn
         if (!spec.phrase) return turn
@@ -217,7 +246,7 @@ class AssistantBrain(context: Context) {
         val turn = router.handle(text, context(lang) {})
         val ms = (System.nanoTime() - t0) / 1_000_000
         router.floorTimedOut()
-        val said = (turn.result.speech as? com.pawnai.assistant.sdk.Speech.Text)?.text.orEmpty()
+        val said = (turn.result.speech as? Speech.Text)?.text.orEmpty()
         buildString {
             append(turn.backend ?: turn.skillId ?: "-").append(" · ").append(turn.route.name.lowercase()).append(" · ").append(ms).append(" ms")
             if (turn.localFirst.isNotEmpty()) append("\nlocal first: ").append(turn.localFirst.joinToString("; "))

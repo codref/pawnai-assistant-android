@@ -19,8 +19,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Slider
@@ -42,23 +42,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.pawnai.assistant.PawnApp
-import com.pawnai.assistant.playback.AndroidMediaLibrary
+import com.pawnai.assistant.AppContainer
 import com.pawnai.assistant.playback.HistoryEntry
 import com.pawnai.assistant.sdk.LibraryEntry
 import com.pawnai.assistant.sdk.PlaybackSource
 import com.pawnai.assistant.sdk.PlaybackState
+import com.pawnai.assistant.sdk.Track
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.net.HttpURLConnection
-import java.net.URL
 
 /**
  * The Player page (swipe right from the Console): what plays now with full transport, the Pawn
@@ -67,7 +66,7 @@ import java.net.URL
  * The Console keeps its small now-playing card; this is where playback is managed.
  */
 @Composable
-fun PlayerScreen(app: PawnApp, onBack: () -> Unit) {
+fun PlayerScreen(app: AppContainer, onBack: () -> Unit) {
     val st by app.playback.state.collectAsState()
     val history by app.playback.history.entries.collectAsState()
     val config by app.playbackSettings.config.collectAsState()
@@ -84,7 +83,7 @@ fun PlayerScreen(app: PawnApp, onBack: () -> Unit) {
     var notice by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf("") }
     LaunchedEffect(notice) { if (notice.isNotEmpty()) { delay(4000); notice = "" } }
-    val browser = remember { LibraryBrowser(AndroidMediaLibrary(app), scope) }
+    val browser = remember { LibraryBrowser(app.library, scope) }
     LaunchedEffect(tab) { if (tab == TAB_LIBRARY && browser.overview == null) browser.refresh() }
     LaunchedEffect(browser.search) {
         val q = browser.search.trim()
@@ -94,7 +93,7 @@ fun PlayerScreen(app: PawnApp, onBack: () -> Unit) {
     }
 
     /** Library entries → tracks (narrating the ones without audio), then [go] with them. */
-    fun enqueue(entries: List<LibraryEntry>, key: String, go: suspend (List<com.pawnai.assistant.sdk.Track>) -> String) {
+    fun enqueue(entries: List<LibraryEntry>, key: String, go: suspend (List<Track>) -> String) {
         if (busy.isNotEmpty() || entries.isEmpty()) return
         busy = key
         scope.launch {
@@ -229,7 +228,7 @@ private fun isNow(st: PlaybackState, e: HistoryEntry) = when (st.source) {
 }
 
 @Composable
-private fun NowPlaying(app: PawnApp, st: PlaybackState) {
+private fun NowPlaying(app: AppContainer, st: PlaybackState) {
     val scope = rememberCoroutineScope()
     val radio = st.source == PlaybackSource.RADIO
     val accent = when {

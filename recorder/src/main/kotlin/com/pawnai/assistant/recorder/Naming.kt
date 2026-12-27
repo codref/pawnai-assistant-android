@@ -1,6 +1,7 @@
 package com.pawnai.assistant.recorder
 
 import java.io.File
+import java.text.Normalizer
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -51,7 +52,7 @@ object SessionNameGenerator {
 
     /** A spoken name ("Weekly Sync") → `weekly-sync`. Accents are dropped. */
     fun normalize(input: String): String {
-        val plain = java.text.Normalizer.normalize(input, java.text.Normalizer.Form.NFKD).replace(Regex("\\p{M}+"), "")
+        val plain = Normalizer.normalize(input, Normalizer.Form.NFKD).replace(Regex("\\p{M}+"), "")
         return plain.trim().lowercase().replace(Regex("[^a-z0-9-]+"), "-").replace(Regex("-+"), "-").trim('-')
     }
 }

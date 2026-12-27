@@ -5,13 +5,14 @@ import com.pawnai.assistant.sdk.HttpFailure
 import com.pawnai.assistant.sdk.PawnHttp
 import com.pawnai.assistant.sdk.int
 import com.pawnai.assistant.sdk.str
+import java.io.IOException
+import java.util.Locale
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
-import java.io.IOException
 
 /** [code] is the HTTP status, or null when the server could not be reached at all. */
 class PhoneBridgeException(message: String, val code: Int? = null, cause: Throwable? = null) : IOException(message, cause) {
@@ -96,7 +97,7 @@ class PhoneBridgeClient(
     /** Upload one labelled wake clip (WAV) for shared wake-word training. */
     fun uploadWakeClip(deviceId: String, deviceToken: String, clip: WakeClip) {
         val fields = buildMap {
-            put("label", clip.label); put("device_id", deviceId); put("score", "%.4f".format(java.util.Locale.ROOT, clip.score))
+            put("label", clip.label); put("device_id", deviceId); put("score", "%.4f".format(Locale.ROOT, clip.score))
             put("ts", clip.capturedAtMs.toString())
         }
         mapped { http.upload("/v1/assistants/wake/clips", deviceToken, fields, "clip.wav", clip.wav, "audio/wav") }

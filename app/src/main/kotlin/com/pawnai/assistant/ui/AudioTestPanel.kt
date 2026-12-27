@@ -37,11 +37,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.AppContainer
 import com.pawnai.assistant.audio.AudioTestState
 import com.pawnai.assistant.audio.AudioTestState.Phase
 import com.pawnai.assistant.audio.AudioTester
@@ -55,7 +54,7 @@ private const val MIN_DB = -60f
 /** Diagnostics › Audio test: record through a chosen route, watch the levels, read the transcript, play it back. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun AudioTestPanel(app: PawnApp) {
+fun AudioTestPanel(app: AppContainer) {
     val scope = rememberCoroutineScope()
     val tester = remember { AudioTester(app, scope) }
     val s by tester.state.collectAsState()
@@ -103,6 +102,12 @@ fun AudioTestPanel(app: PawnApp) {
         }
 
         HeadsetGain(app, s)
+
+        val dump by app.sessionPrefs.dump.collectAsState()
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Switch(checked = dump, onCheckedChange = app.sessionPrefs::setDump)
+            Text("keep the last minute of each voice session on the phone (session_last.wav)", color = Pawn.Text, fontSize = 12.sp, modifier = Modifier.weight(1f))
+        }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val recording = s.phase == Phase.RECORDING || s.phase == Phase.STARTING
@@ -161,7 +166,7 @@ fun AudioTestPanel(app: PawnApp) {
 
 /** The headset mic boost: used by sessions too, adjustable live while recording. */
 @Composable
-private fun HeadsetGain(app: PawnApp, s: AudioTestState) {
+private fun HeadsetGain(app: AppContainer, s: AudioTestState) {
     val gain by app.sessionPrefs.headsetMicGainDb.collectAsState()
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {

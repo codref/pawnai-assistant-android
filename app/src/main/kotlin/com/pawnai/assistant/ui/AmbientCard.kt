@@ -26,18 +26,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.AppContainer
 import com.pawnai.assistant.recorder.ambient.AmbientMonitor
+import com.pawnai.assistant.recorder.ambient.AmbientSnapshot
 import com.pawnai.assistant.recorder.ambient.AmbientState
 import com.pawnai.assistant.recorder.ambient.Candidate
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private val VERDICT = mapOf(
     AmbientState.LISTENING to "not checked yet",
@@ -72,7 +72,7 @@ private fun mins(s: Double) = if (s >= 60) "${Math.round(s / 60)} min" else "${M
  * when collapsed; the switch turns ambient on and off.
  */
 @Composable
-fun AmbientCard(app: PawnApp, modifier: Modifier = Modifier) {
+fun AmbientCard(app: AppContainer, modifier: Modifier = Modifier) {
     val amb = app.ambient
     val on by amb.on.collectAsStateWithLifecycle()
     val hostError by amb.error.collectAsStateWithLifecycle()
@@ -189,7 +189,7 @@ private fun pauseText(p: String?) = when (p) {
 
 /** Can it judge conversations, and where do kept ones go? */
 @Composable
-private fun HealthLine(app: PawnApp, snap: com.pawnai.assistant.recorder.ambient.AmbientSnapshot) {
+private fun HealthLine(app: AppContainer, snap: AmbientSnapshot) {
     val amb = app.ambient
     val blocker = amb.checkBlocker()
     val parts = buildList<Pair<String, Color>> {
@@ -211,7 +211,7 @@ private fun HealthLine(app: PawnApp, snap: com.pawnai.assistant.recorder.ambient
 
 /** Name field, Keep, Cut & send, Discard (two taps) for the open conversation. */
 @Composable
-private fun CandidateControls(app: PawnApp, cur: Candidate, live: Boolean, onError: (String) -> Unit) {
+private fun CandidateControls(app: AppContainer, cur: Candidate, live: Boolean, onError: (String) -> Unit) {
     val monitor = app.ambient.monitor
     var name by remember(cur.id) { mutableStateOf(cur.label.orEmpty()) }
     var editing by remember(cur.id) { mutableStateOf(false) }

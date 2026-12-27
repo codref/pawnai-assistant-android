@@ -3,8 +3,8 @@
 package com.pawnai.assistant.ui.pawn
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,19 +50,22 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.AppContainer
 import com.pawnai.assistant.TurnEntry
 import com.pawnai.assistant.access.AccessState
 import com.pawnai.assistant.commands.Slash
 import com.pawnai.assistant.commands.SlashCommand
+import com.pawnai.assistant.pawn
 import com.pawnai.assistant.sdk.Card
 import com.pawnai.assistant.sdk.Lang
 import com.pawnai.assistant.sdk.LanguageControl
-import com.pawnai.assistant.ui.CountdownHud
+import com.pawnai.assistant.sdk.TimerService
 import com.pawnai.assistant.ui.BlockView
+import com.pawnai.assistant.ui.CountdownHud
 import com.pawnai.assistant.ui.HudButton
 import com.pawnai.assistant.ui.HudChip
 import com.pawnai.assistant.ui.HudKey
@@ -75,10 +78,10 @@ import com.pawnai.assistant.ui.PawnMono
 import com.pawnai.assistant.ui.neonGlow
 import com.pawnai.assistant.ui.rememberBlink
 import com.pawnai.assistant.ui.scanlines
-import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 /** What the deck needs from the activity: work that must outlive the page (it runs on the activity's scope). */
 interface DeckHost {
@@ -100,7 +103,7 @@ interface DeckHost {
  */
 @Composable
 fun PawnDeck(
-    app: PawnApp,
+    app: AppContainer,
     deck: DeckState,
     host: DeckHost,
     turns: List<TurnEntry>,
@@ -298,13 +301,13 @@ private fun EmptyDeck(it: Boolean) {
         Text(
             if (it) "scrivi a pawn · / per i comandi\ntieni premuto una risposta per sceglierne dei pezzi"
             else "type to pawn · / for commands\nlong-press a reply to pick pieces of it",
-            color = Pawn.Muted, fontFamily = PawnMono, fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            color = Pawn.Muted, fontFamily = PawnMono, fontSize = 11.sp, textAlign = TextAlign.Center,
         )
     }
 }
 
 @Composable
-private fun LogTurn(t: TurnEntry, deck: DeckState, timers: com.pawnai.assistant.sdk.TimerService?, onTimerClick: ((String) -> Unit)?) {
+private fun LogTurn(t: TurnEntry, deck: DeckState, timers: TimerService?, onTimerClick: ((String) -> Unit)?) {
     val replyBlocks = remember(t) { splitBlocks(t.reply) }
     val blocks = remember(t) { pickable(t) }
     val haptic = LocalHapticFeedback.current

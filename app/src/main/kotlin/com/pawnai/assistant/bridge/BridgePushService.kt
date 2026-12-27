@@ -1,7 +1,7 @@
 package com.pawnai.assistant.bridge
 
 import android.util.Log
-import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.pawn
 import org.unifiedpush.android.connector.FailedReason
 import org.unifiedpush.android.connector.PushService
 import org.unifiedpush.android.connector.data.PushEndpoint
@@ -12,7 +12,7 @@ import org.unifiedpush.android.connector.data.PushMessage
  * "commands are waiting", which the phone then pulls over the authenticated API.
  */
 class BridgePushService : PushService() {
-    private val bridge get() = (application as PawnApp).bridge
+    private val bridge get() = pawn.bridge
 
     override fun onNewEndpoint(endpoint: PushEndpoint, instance: String) {
         bridge.settings.setPushEndpoint(endpoint.url)

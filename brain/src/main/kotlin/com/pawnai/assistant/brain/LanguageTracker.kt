@@ -2,6 +2,7 @@ package com.pawnai.assistant.brain
 
 import com.pawnai.assistant.sdk.Lang
 import com.pawnai.assistant.sdk.LanguageControl
+import com.pawnai.assistant.sdk.Languages
 
 /**
  * Picks each turn's language and holds the user's lock. Port of the Linux assistant's
@@ -100,7 +101,7 @@ class LanguageTracker(
 
     /** The language [text]'s function words clearly belong to, or null when they don't say. */
     private fun wordsSay(text: String): Lang? {
-        val (code, share) = com.pawnai.assistant.sdk.Languages.guessFromText(text, allowed.map { it.code })
+        val (code, share) = Languages.guessFromText(text, allowed.map { it.code })
         return if (code != null && share >= TEXT_VETO_SHARE) Lang.ofOrNull(code) else null
     }
 

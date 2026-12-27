@@ -4,16 +4,17 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.telephony.TelephonyManager
-import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.AppContainer
+import com.pawnai.assistant.pawn
 import com.pawnai.assistant.phonebridge.EventKind
 
 /**
  * Wakes the app on a new SMS or the end of a call. Starting the process (re)registers the provider
- * observers (PawnApp.onCreate), which queue the row once it is written; the expedited upload follows.
+ * observers (AppContainer.onCreate), which queue the row once it is written; the expedited upload follows.
  */
 class BridgeEventReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val app = context.applicationContext as PawnApp
+        val app = context.pawn
         val state = app.bridgeSettings.current
         val kind = when (intent.action) {
             "android.provider.Telephony.SMS_RECEIVED" -> EventKind.SMS

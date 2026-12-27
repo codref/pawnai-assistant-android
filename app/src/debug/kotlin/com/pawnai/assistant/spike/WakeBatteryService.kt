@@ -1,5 +1,6 @@
 package com.pawnai.assistant.spike
 
+import android.R
 import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
@@ -18,7 +19,10 @@ import android.os.PowerManager
 import android.os.Process
 import com.pawnai.assistant.speech.vad.SileroVad
 import com.pawnai.assistant.speech.wake.WakeWordDetector
-import kotlinx.coroutines.job
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -26,11 +30,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
-import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
  * Battery/CPU cost of always-on "hey pawn", measured as a microphone foreground service.
@@ -196,7 +197,7 @@ class WakeBatteryService : Service() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("probe", "Probes", NotificationManager.IMPORTANCE_LOW))
         return Notification.Builder(this, "probe")
-            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setSmallIcon(R.drawable.ic_btn_speak_now)
             .setContentTitle("Pawn spike")
             .setContentText(text)
             .setOngoing(true)

@@ -3,10 +3,13 @@ package com.pawnai.assistant.ui
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,30 +17,42 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import com.pawnai.assistant.settings.ServerStatus
-import kotlinx.coroutines.launch
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.unit.sp
-import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.AppContainer
 import com.pawnai.assistant.access.AccessState
+import com.pawnai.assistant.audio.Headset
+import com.pawnai.assistant.audio.RouteChoice
+import com.pawnai.assistant.pawn
+import com.pawnai.assistant.settings.ServerStatus
+import java.util.Locale
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * Full access as a top-bar toggle, drawn as a neon padlock in the HUD style:
@@ -47,12 +62,12 @@ import com.pawnai.assistant.access.AccessState
  *   (tap to lock again).
  */
 @Composable
-fun AccessButton(app: PawnApp) {
+fun AccessButton(app: AppContainer) {
     val access by app.access.state.collectAsState()
     // Re-read the clock every few seconds so the minutes count down and expiry shows.
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(access) {
-        while (access is AccessState.Unlocked) { now = System.currentTimeMillis(); app.access.unlocked; kotlinx.coroutines.delay(5_000) }
+        while (access is AccessState.Unlocked) { now = System.currentTimeMillis(); app.access.unlocked; delay(5_000) }
     }
     // Only the states that move run the transition; off-page ([LocalMotion]) nothing does.
     val moving = LocalMotion.current && access != AccessState.Locked
@@ -64,7 +79,7 @@ fun AccessButton(app: PawnApp) {
         // Mostly steady, with a short stutter every couple of seconds: the glitch.
         glitch = fx.animateFloat(
             0f, 0f,
-            infiniteRepeatable(androidx.compose.animation.core.keyframes {
+            infiniteRepeatable(keyframes {
                 durationMillis = 2400
                 0f at 0; 0f at 2000; 1f at 2040; -1f at 2090; 0.6f at 2140; 0f at 2200
             }),
@@ -85,7 +100,7 @@ fun AccessButton(app: PawnApp) {
             if (open) app.access.lock() else app.access.requestUnlock()
         }.padding(horizontal = 6.dp, vertical = 4.dp),
     ) {
-        androidx.compose.foundation.Canvas(Modifier.size(width = 22.dp, height = 24.dp)) {
+        Canvas(Modifier.size(width = 22.dp, height = 24.dp)) {
             val jitter = if (open) glitch * 2.dp.toPx() else 0f
             drawNeonLock(color, open, if (pending) scan else null, jitter)
             if (open && glitch != 0f) {
@@ -107,7 +122,7 @@ fun AccessButton(app: PawnApp) {
  * left. Glow is the same strokes drawn wider and fainter underneath. [scan] (0..1) sweeps a line down the
  * body; [dx] shifts the whole lock sideways (the glitch).
  */
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawNeonLock(
+private fun DrawScope.drawNeonLock(
     color: Color, open: Boolean, scan: Float?, dx: Float = 0f, glow: Boolean = true,
 ) {
     val w = size.width
@@ -115,7 +130,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawNeonLock(
     val line = 1.6.dp.toPx()
     val cut = 3.dp.toPx()
     val bodyTop = h * 0.45f
-    val body = androidx.compose.ui.graphics.Path().apply {
+    val body = Path().apply {
         moveTo(dx + 0f, bodyTop)
         lineTo(dx + w - cut, bodyTop)
         lineTo(dx + w, bodyTop + cut)
@@ -131,15 +146,15 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawNeonLock(
     val top = h * 0.06f - lift
     val bottom = bodyTop - if (open) lift + h * 0.04f else 0f
     val r = sw / 2
-    val shackle = androidx.compose.ui.graphics.Path().apply {
+    val shackle = Path().apply {
         moveTo(left, bottom)
         lineTo(left, top + r)
-        arcTo(androidx.compose.ui.geometry.Rect(left, top, left + sw, top + sw), 180f, 180f, false)
+        arcTo(Rect(left, top, left + sw, top + sw), 180f, 180f, false)
         lineTo(left + sw, if (open) top + r + h * 0.08f else bottom)
     }
     val passes = if (glow) listOf(5f to 0.12f, 3f to 0.25f, 1f to 1f) else listOf(1f to 1f)
     for ((k, a) in passes) {
-        val st = androidx.compose.ui.graphics.drawscope.Stroke(width = line * k, cap = androidx.compose.ui.graphics.StrokeCap.Square)
+        val st = Stroke(width = line * k, cap = StrokeCap.Square)
         drawPath(shackle, color.copy(alpha = color.alpha * a), style = st)
         drawPath(body, color.copy(alpha = color.alpha * a), style = st)
     }
@@ -158,14 +173,14 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawNeonLock(
 
 /** Coloured dot + one line for pawn-server, re-probed every [POLL_MS] while the console is visible. */
 @Composable
-fun ServerStatusLine(app: PawnApp, onServerSettings: () -> Unit) {
+fun ServerStatusLine(app: AppContainer, onServerSettings: () -> Unit) {
     val health = app.serverHealth
     val status by health.status.collectAsState()
     val checking by health.checking.collectAsState()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (true) { health.check(); kotlinx.coroutines.delay(POLL_MS) }
+            while (true) { health.check(); delay(POLL_MS) }
         }
     }
     val scope = rememberCoroutineScope()
@@ -196,25 +211,25 @@ fun ServerStatusLine(app: PawnApp, onServerSettings: () -> Unit) {
 
 @Composable
 private fun StatusDot(color: Color, modifier: Modifier = Modifier) {
-    androidx.compose.foundation.layout.Box(modifier.size(8.dp).background(color, CircleShape))
+    Box(modifier.size(8.dp).background(color, CircleShape))
 }
 
 private const val POLL_MS = 30_000L
 
 /** Icon for a route: 🔊 phone, 🎧 headset, ↺ auto. */
-private fun routeIcon(c: com.pawnai.assistant.audio.RouteChoice): String = when {
-    c.id == com.pawnai.assistant.audio.RouteChoice.AUTO -> "↺"
-    c.id == com.pawnai.assistant.audio.RouteChoice.PHONE -> "🔊"
+private fun routeIcon(c: RouteChoice): String = when {
+    c.id == RouteChoice.AUTO -> "↺"
+    c.id == RouteChoice.PHONE -> "🔊"
     else -> "🎧"
 }
 
 /** Short tag for the kind of output: BT, USB, WIRED, LE, PHONE. */
-private fun kindTag(h: com.pawnai.assistant.audio.Headset?): String = when (h?.kind) {
+private fun kindTag(h: Headset?): String = when (h?.kind) {
     null -> "PHONE"
-    com.pawnai.assistant.audio.Headset.Kind.WIRED -> "WIRED"
-    com.pawnai.assistant.audio.Headset.Kind.USB -> "USB"
-    com.pawnai.assistant.audio.Headset.Kind.BLUETOOTH -> "BT"
-    com.pawnai.assistant.audio.Headset.Kind.LE_AUDIO -> "LE"
+    Headset.Kind.WIRED -> "WIRED"
+    Headset.Kind.USB -> "USB"
+    Headset.Kind.BLUETOOTH -> "BT"
+    Headset.Kind.LE_AUDIO -> "LE"
 }
 
 /**
@@ -223,27 +238,27 @@ private fun kindTag(h: com.pawnai.assistant.audio.Headset?): String = when (h?.k
  * audio settings. A change during a session applies from the next one.
  */
 @Composable
-fun RouteButton(app: PawnApp, onAudioSettings: () -> Unit) {
+fun RouteButton(app: AppContainer, onAudioSettings: () -> Unit) {
     val routes = app.audioRoutes
     val choice by routes.choice.collectAsState()
     val connected by routes.connected.collectAsState()
     val headset by routes.headset.collectAsState()
     val mode by app.sessionPrefs.mode.collectAsState()
     val info by app.session.info.collectAsState()
-    var open by remember { androidx.compose.runtime.mutableStateOf(false) }
+    var open by remember { mutableStateOf(false) }
     val choices = remember(choice, connected) { routes.choices() }
     val current = choices.firstOrNull { it.id == choice } ?: choices.first()
     val missing = routes.choiceMissing
-    val icon = if (current.id == com.pawnai.assistant.audio.RouteChoice.AUTO) {
+    val icon = if (current.id == RouteChoice.AUTO) {
         if (headset != null) "🎧" else "🔊"
     } else routeIcon(current)
     val tag = when (current.id) {
-        com.pawnai.assistant.audio.RouteChoice.AUTO -> "AUTO·" + kindTag(headset)
-        com.pawnai.assistant.audio.RouteChoice.PHONE -> "PHONE"
+        RouteChoice.AUTO -> "AUTO·" + kindTag(headset)
+        RouteChoice.PHONE -> "PHONE"
         else -> if (missing) "AWAY" else kindTag(current.headset)
     }
     val color = if (missing) Pawn.Amber else Pawn.Cyan
-    androidx.compose.foundation.layout.Box {
+    Box {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.clickable { open = true }.padding(horizontal = 6.dp, vertical = 4.dp),
@@ -251,27 +266,27 @@ fun RouteButton(app: PawnApp, onAudioSettings: () -> Unit) {
             Text(icon + if (missing) "⚠" else "", fontSize = 20.sp, color = color)
             Text(tag, color = color, fontFamily = PawnMono, fontSize = 9.sp, letterSpacing = 1.sp)
         }
-        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             val now = info?.let { (if (it.conversation) "conversation" else "speaker") + " · " + it.route }
                 ?: (headset?.let { "headset: ${it.label}" } ?: "no headset") + " → " +
                     if (app.audioRoutes.conversational(mode)) "conversation" else "speaker session"
-            androidx.compose.material3.DropdownMenuItem(
+            DropdownMenuItem(
                 text = { Text(now, color = Pawn.Muted, fontFamily = PawnMono, fontSize = 11.sp) },
                 onClick = {}, enabled = false,
             )
             choices.forEach { c ->
-                androidx.compose.material3.DropdownMenuItem(
+                DropdownMenuItem(
                     text = { Text((if (c.id == choice) "● " else "○ ") + routeIcon(c) + " " + c.label, fontSize = 13.sp) },
                     onClick = { routes.choose(c.id); open = false },
                 )
             }
             if (connected.isEmpty()) {
-                androidx.compose.material3.DropdownMenuItem(text = { Text("No headset connected.", color = Pawn.Muted, fontSize = 12.sp) }, onClick = {}, enabled = false)
+                DropdownMenuItem(text = { Text("No headset connected.", color = Pawn.Muted, fontSize = 12.sp) }, onClick = {}, enabled = false)
             }
             if (info != null) {
-                androidx.compose.material3.DropdownMenuItem(text = { Text("Applies from the next session.", color = Pawn.Muted, fontSize = 12.sp) }, onClick = {}, enabled = false)
+                DropdownMenuItem(text = { Text("Applies from the next session.", color = Pawn.Muted, fontSize = 12.sp) }, onClick = {}, enabled = false)
             }
-            androidx.compose.material3.DropdownMenuItem(
+            DropdownMenuItem(
                 text = { Text("Audio settings ›", color = Pawn.Cyan, fontSize = 13.sp) },
                 onClick = { open = false; onAudioSettings() },
             )
@@ -282,6 +297,6 @@ fun RouteButton(app: PawnApp, onAudioSettings: () -> Unit) {
 /** A latency in at most three digits: "850 ms", "1.2 s", "12 s". */
 internal fun latency(ms: Long): String = when {
     ms < 1000 -> "$ms ms"
-    ms < 9_950 -> "%.1f s".format(java.util.Locale.ROOT, ms / 1000.0)
+    ms < 9_950 -> "%.1f s".format(Locale.ROOT, ms / 1000.0)
     else -> "${(ms + 500) / 1000} s"
 }

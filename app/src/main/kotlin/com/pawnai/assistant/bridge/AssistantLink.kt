@@ -10,19 +10,20 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.pawn
 import com.pawnai.assistant.phonebridge.PhoneBridgeClient
 import com.pawnai.assistant.phonebridge.PhoneBridgeException
 import com.pawnai.assistant.phonebridge.Presence
-import com.pawnai.assistant.phonebridge.Wav
 import com.pawnai.assistant.phonebridge.WakeClip
 import com.pawnai.assistant.phonebridge.WakeRing
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+import com.pawnai.assistant.phonebridge.Wav
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * This phone as one of the user's voice assistants on pawn-server (pawnai docs/ASSISTANTS.md):
@@ -173,9 +174,9 @@ object WakeModels {
 /** Uploads queued wake clips and refreshes the wake model, on unmetered networks only. */
 class WakeLinkWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        val link = (applicationContext as PawnApp).link
+        val link = applicationContext.pawn.link
         return try {
-            kotlinx.coroutines.withContext(Dispatchers.IO) {
+            withContext(Dispatchers.IO) {
                 link.uploadClips()
                 link.refreshModel()
             }

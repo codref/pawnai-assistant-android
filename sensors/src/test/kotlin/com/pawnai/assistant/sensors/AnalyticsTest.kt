@@ -1,11 +1,11 @@
 package com.pawnai.assistant.sensors
 
-import org.assertj.core.api.Assertions.assertThat
-import org.assertj.core.api.Assertions.within
-import org.junit.Test
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
+import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.within
+import org.junit.Test
 
 class AnalyticsTest {
     private val zone: ZoneId = ZoneOffset.UTC

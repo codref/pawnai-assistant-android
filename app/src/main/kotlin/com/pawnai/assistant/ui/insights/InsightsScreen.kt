@@ -1,6 +1,8 @@
 package com.pawnai.assistant.ui.insights
 
 import android.content.Context
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -35,7 +37,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -43,7 +44,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.AppContainer
 import com.pawnai.assistant.sdk.StatsRange
 import com.pawnai.assistant.sensors.Analytics
 import com.pawnai.assistant.sensors.Insights
@@ -55,6 +56,12 @@ import com.pawnai.assistant.ui.HudCard
 import com.pawnai.assistant.ui.HudChip
 import com.pawnai.assistant.ui.HudLabel
 import com.pawnai.assistant.ui.Pawn
+import com.pawnai.assistant.ui.PawnMono
+import java.io.File
+import java.time.DayOfWeek
+import java.time.format.TextStyle
+import java.util.Locale
+import kotlin.math.sqrt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.osmdroid.config.Configuration
@@ -64,11 +71,6 @@ import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Polyline
-import java.io.File
-import java.time.DayOfWeek
-import java.time.format.TextStyle
-import java.util.Locale
-import kotlin.math.sqrt
 
 private enum class Span(val label: String, val stats: StatsRange?) {
     DAY("TODAY", StatsRange.TODAY), WEEK("7 DAYS", StatsRange.WEEK), MONTH("30 DAYS", StatsRange.MONTH), ALL("ALL", null)
@@ -81,7 +83,7 @@ private class Loaded(val span: Span, val insights: Insights, val marks: List<Mar
  * when you move by hour × weekday, distance and steps per day, motion split, top places).
  */
 @Composable
-fun InsightsScreen(app: PawnApp, onSettings: () -> Unit) {
+fun InsightsScreen(app: AppContainer, onSettings: () -> Unit) {
     val host = app.sensors
     val prefs by host.settings.collectAsStateWithLifecycle()
     val marksVersion by host.marksVersion.collectAsStateWithLifecycle()
@@ -135,7 +137,7 @@ fun InsightsScreen(app: PawnApp, onSettings: () -> Unit) {
             }
             note?.let {
                 Text(
-                    it, color = Pawn.Muted, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 12.sp,
+                    it, color = Pawn.Muted, fontFamily = PawnMono, fontSize = 12.sp,
                     modifier = Modifier.align(Alignment.Center).background(Pawn.Panel).padding(8.dp),
                 )
             }
@@ -239,8 +241,8 @@ private fun fit(view: MapView, d: Loaded) {
 internal val DARK_TILES = run {
     val k = floatArrayOf(0.55f, 0.8f, 0.9f)
     fun row(c: Float) = floatArrayOf(-0.3f * c, -0.59f * c, -0.11f * c, 0f, 255f * c)
-    android.graphics.ColorMatrixColorFilter(
-        android.graphics.ColorMatrix(row(k[0]) + row(k[1]) + row(k[2]) + floatArrayOf(0f, 0f, 0f, 1f, 0f)),
+    ColorMatrixColorFilter(
+        ColorMatrix(row(k[0]) + row(k[1]) + row(k[2]) + floatArrayOf(0f, 0f, 0f, 1f, 0f)),
     )
 }
 
@@ -267,7 +269,7 @@ private fun Totals(r: Insights) {
         }
         Text(
             "${r.samples} samples · ${r.fixes} fixes · ${hm(r.loggedMs)} logged" + (r.home?.let { " · home found" } ?: ""),
-            color = Pawn.Muted, fontSize = 11.sp, fontFamily = com.pawnai.assistant.ui.PawnMono,
+            color = Pawn.Muted, fontSize = 11.sp, fontFamily = PawnMono,
         )
     }
 }
@@ -275,7 +277,7 @@ private fun Totals(r: Insights) {
 @Composable
 private fun Big(value: String, label: String, modifier: Modifier) {
     Column(modifier) {
-        Text(value, color = Pawn.Text, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 18.sp)
+        Text(value, color = Pawn.Text, fontFamily = PawnMono, fontSize = 18.sp)
         HudLabel(label, size = 9.sp)
     }
 }
@@ -299,7 +301,7 @@ private fun Pattern(r: Insights) {
         val days = DayOfWeek.entries.map { it.getDisplayName(TextStyle.NARROW, Locale.getDefault()) }
         Row {
             Column(Modifier.width(14.dp)) {
-                days.forEach { Text(it, color = Pawn.Muted, fontSize = 9.sp, fontFamily = com.pawnai.assistant.ui.PawnMono, modifier = Modifier.height(14.dp)) }
+                days.forEach { Text(it, color = Pawn.Muted, fontSize = 9.sp, fontFamily = PawnMono, modifier = Modifier.height(14.dp)) }
             }
             Canvas(Modifier.weight(1f).height(14.dp * 7)) {
                 val cw = size.width / 24f
@@ -315,7 +317,7 @@ private fun Pattern(r: Insights) {
         }
         Row(Modifier.padding(start = 14.dp)) {
             for (h in listOf("0", "6", "12", "18", "24")) {
-                Text(h, color = Pawn.Muted, fontSize = 9.sp, fontFamily = com.pawnai.assistant.ui.PawnMono, modifier = Modifier.weight(1f))
+                Text(h, color = Pawn.Muted, fontSize = 9.sp, fontFamily = PawnMono, modifier = Modifier.weight(1f))
             }
         }
         val busiest = (0 until 7).flatMap { d -> (0 until 24).map { h -> Triple(d, h, m[d][h]) } }.maxByOrNull { it.third }
@@ -338,19 +340,19 @@ private fun Daily(r: Insights) {
         val maxS = days.maxOf { it.steps }.coerceAtLeast(1)
         Row {
             HudLabel("distance / day", color = Pawn.Speak, modifier = Modifier.weight(1f))
-            Text("max ${km(maxD)}", color = Pawn.Muted, fontSize = 11.sp, fontFamily = com.pawnai.assistant.ui.PawnMono)
+            Text("max ${km(maxD)}", color = Pawn.Muted, fontSize = 11.sp, fontFamily = PawnMono)
         }
         Bars(days.map { (it.distanceM / maxD).toFloat() }, Pawn.Speak)
         if (days.any { it.steps > 0 }) {
             Row(Modifier.padding(top = 6.dp)) {
                 HudLabel("steps / day", color = Pawn.Cyan, modifier = Modifier.weight(1f))
-                Text("max %,d".format(maxS), color = Pawn.Muted, fontSize = 11.sp, fontFamily = com.pawnai.assistant.ui.PawnMono)
+                Text("max %,d".format(maxS), color = Pawn.Muted, fontSize = 11.sp, fontFamily = PawnMono)
             }
             Bars(days.map { it.steps.toFloat() / maxS }, Pawn.Cyan)
         }
         Row {
-            Text(days.first().day.toString(), color = Pawn.Muted, fontSize = 9.sp, fontFamily = com.pawnai.assistant.ui.PawnMono, modifier = Modifier.weight(1f))
-            Text(days.last().day.toString(), color = Pawn.Muted, fontSize = 9.sp, fontFamily = com.pawnai.assistant.ui.PawnMono)
+            Text(days.first().day.toString(), color = Pawn.Muted, fontSize = 9.sp, fontFamily = PawnMono, modifier = Modifier.weight(1f))
+            Text(days.last().day.toString(), color = Pawn.Muted, fontSize = 9.sp, fontFamily = PawnMono)
         }
     }
 }
@@ -390,7 +392,7 @@ private fun MotionSplit(r: Insights) {
         }
         Text(
             parts.joinToString("  ") { (ms, _, l) -> "$l ${(100 * ms / total)}%" },
-            color = Pawn.Muted, fontSize = 11.sp, fontFamily = com.pawnai.assistant.ui.PawnMono,
+            color = Pawn.Muted, fontSize = 11.sp, fontFamily = PawnMono,
         )
     }
 }
@@ -408,7 +410,7 @@ private fun TopPlaces(r: Insights, names: Map<Int, String>, onPick: (Place) -> U
                         (if (p === r.home) "⌂ " else "${p.id + 1}. ") + (names[p.id] ?: "%.4f, %.4f".format(Locale.ROOT, p.lat, p.lon)),
                         color = Pawn.Text, fontSize = 13.sp, maxLines = 1, modifier = Modifier.weight(1f),
                     )
-                    Text(hm(p.dwellMs), color = Pawn.Amber, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 12.sp)
+                    Text(hm(p.dwellMs), color = Pawn.Amber, fontFamily = PawnMono, fontSize = 12.sp)
                 }
                 Canvas(Modifier.fillMaxWidth().height(3.dp)) {
                     drawRect(Pawn.Amber.copy(alpha = 0.7f), Offset.Zero, Size(size.width * p.dwellMs / total, size.height))

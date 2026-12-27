@@ -3,12 +3,13 @@ package com.pawnai.assistant.sensors
 import com.pawnai.assistant.bridge.PhoneBridge
 import com.pawnai.assistant.phonebridge.EventKind
 import com.pawnai.assistant.phonebridge.PhoneEvent
+import kotlin.math.roundToInt
 import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
-import kotlin.math.roundToInt
 
 /**
  * Sensor recording → phone bridge: one TRACE event per finished 15-minute window (a summary, never the
@@ -88,7 +89,7 @@ internal object SensorBridge {
     )
 
     private fun buildJsonArrayOf(lat: Double, lon: Double) =
-        kotlinx.serialization.json.buildJsonArray { add(lat); add(lon) }
+        buildJsonArray { add(lat); add(lon) }
 
     private fun round1(v: Float) = (v * 10).roundToInt() / 10.0
 }

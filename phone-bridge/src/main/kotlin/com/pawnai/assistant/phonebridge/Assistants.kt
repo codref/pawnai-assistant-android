@@ -1,5 +1,7 @@
 package com.pawnai.assistant.phonebridge
 
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -60,7 +62,7 @@ data class WakeModelInfo(val version: String, val name: String, val sha256: Stri
 object Wav {
     fun pcm16(samples: ShortArray, sampleRate: Int = 16_000): ByteArray {
         val data = samples.size * 2
-        val out = java.nio.ByteBuffer.allocate(44 + data).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        val out = ByteBuffer.allocate(44 + data).order(ByteOrder.LITTLE_ENDIAN)
         out.put("RIFF".toByteArray()).putInt(36 + data).put("WAVE".toByteArray())
         out.put("fmt ".toByteArray()).putInt(16).putShort(1.toShort()).putShort(1.toShort())
             .putInt(sampleRate).putInt(sampleRate * 2).putShort(2.toShort()).putShort(16.toShort())

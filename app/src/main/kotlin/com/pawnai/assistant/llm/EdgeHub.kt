@@ -1,6 +1,8 @@
 package com.pawnai.assistant.llm
 
 import android.util.Log
+import com.pawnai.assistant.edge.EdgeAsr
+import com.pawnai.assistant.edge.EdgeAsrModels
 import com.pawnai.assistant.edge.EdgeClient
 import com.pawnai.assistant.edge.EdgeException
 import com.pawnai.assistant.edge.EdgeModels
@@ -8,11 +10,14 @@ import com.pawnai.assistant.edge.EdgeRole
 import com.pawnai.assistant.edge.Phraser
 import com.pawnai.assistant.edge.RemoteGate
 import com.pawnai.assistant.edge.RemoteToolSelector
+import com.pawnai.assistant.phonebridge.Wav
+import com.pawnai.assistant.sdk.Lang
 import com.pawnai.assistant.settings.ServerSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * pawn-server's edge models for this app: one [RemoteGate] shared by intent parsing, phrasing and
@@ -53,11 +58,11 @@ class EdgeHub(private val server: ServerSettings, private val brain: BrainSettin
      * Transcribe one utterance (16 kHz mono PCM) on the server. [forced] pins the language; else the
      * server picks one of [candidates] and reports it. Null on failure (the gate is tripped).
      */
-    suspend fun transcribe(pcm: ShortArray, forced: com.pawnai.assistant.sdk.Lang?, candidates: List<com.pawnai.assistant.sdk.Lang>): com.pawnai.assistant.edge.EdgeAsr? =
-        kotlinx.coroutines.withContext(Dispatchers.IO) {
+    suspend fun transcribe(pcm: ShortArray, forced: Lang?, candidates: List<Lang>): EdgeAsr? =
+        withContext(Dispatchers.IO) {
             try {
                 client().asr(
-                    com.pawnai.assistant.phonebridge.Wav.pcm16(pcm),
+                    Wav.pcm16(pcm),
                     language = forced?.code,
                     model = brain.current.asrModel.ifBlank { null },
                     languages = if (forced == null) candidates.map { it.code } else emptyList(),
@@ -73,5 +78,5 @@ class EdgeHub(private val server: ServerSettings, private val brain: BrainSettin
     fun models(): EdgeModels = client().models()
 
     /** The server's speech-recognition choices (Brain screen picker). Blocking. */
-    fun asrModels(): com.pawnai.assistant.edge.EdgeAsrModels = client().asrModels()
+    fun asrModels(): EdgeAsrModels = client().asrModels()
 }

@@ -4,6 +4,8 @@ import com.pawnai.assistant.recorder.ChunkUploader
 import com.pawnai.assistant.recorder.JobSink
 import com.pawnai.assistant.recorder.RecorderConfig
 import com.pawnai.assistant.recorder.WavEncoder
+import java.io.File
+import java.time.ZoneOffset
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -11,12 +13,11 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.assertj.core.data.Offset
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.io.File
-import java.time.ZoneOffset
 
 class SegmenterTest {
     /** Tiny numbers, same logic: 10 frames of speech in 25 open; 5 frames pre-roll; 10 silent frames close. */
@@ -31,7 +32,7 @@ class SegmenterTest {
         assertThat(ev[0]).isEqualTo(SegEvent.Open)
         assertThat((ev[1] as SegEvent.Audio).pcm.size).isEqualTo(5 * AMBIENT_FRAME)
         assertThat(seg.open).isTrue()
-        assertThat(seg.speechS).isEqualTo(0.4, org.assertj.core.data.Offset.offset(1e-9))
+        assertThat(seg.speechS).isEqualTo(0.4, Offset.offset(1e-9))
     }
 
     @Test fun scatteredSpeechOutsideTheWindowDoesNotOpen() {

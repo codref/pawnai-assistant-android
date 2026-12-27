@@ -3,11 +3,11 @@ package com.pawnai.assistant.recorder.ambient
 import com.pawnai.assistant.recorder.ChunkEncoder
 import com.pawnai.assistant.recorder.ChunkUploader
 import com.pawnai.assistant.recorder.JobSink
-import com.pawnai.assistant.recorder.RecorderLog
 import com.pawnai.assistant.recorder.Jobs
 import com.pawnai.assistant.recorder.ObjectKeyBuilder
 import com.pawnai.assistant.recorder.PawnQueueSink
 import com.pawnai.assistant.recorder.RecorderConfig
+import com.pawnai.assistant.recorder.RecorderLog
 import com.pawnai.assistant.recorder.S3ChunkUploader
 import com.pawnai.assistant.recorder.ambient.AmbientState.CHECKING
 import com.pawnai.assistant.recorder.ambient.AmbientState.DISCARDED
@@ -17,8 +17,17 @@ import com.pawnai.assistant.recorder.ambient.AmbientState.PROMOTED
 import com.pawnai.assistant.recorder.ambient.AmbientState.PUBLISHED
 import com.pawnai.assistant.recorder.ambient.AmbientState.REJECTED
 import com.pawnai.assistant.recorder.ambient.AmbientState.UNDECIDED
+import java.io.File
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.util.Collections
+import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -27,13 +36,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
-import java.io.File
-import java.time.Instant
-import java.time.OffsetDateTime
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.temporal.ChronoUnit
-import java.util.UUID
 
 data class AmbientSnapshot(
     /** Why frames are dropped right now: [AmbientMonitor.MANUAL] or [AmbientMonitor.ASSISTANT]. */
@@ -91,7 +93,7 @@ class AmbientMonitor(
 
     /** Disk work, in order (chunk writes before the finalize that uploads them). */
     private val serial = Channel<suspend () -> Unit>(Channel.UNLIMITED)
-    private val jobs = java.util.Collections.synchronizedSet(mutableSetOf<Job>())
+    private val jobs = Collections.synchronizedSet(mutableSetOf<Job>())
 
     init {
         load()
@@ -448,7 +450,7 @@ class AmbientMonitor(
     }
 
     private fun track(block: suspend () -> Unit) {
-        val job = scope.launch(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.LAZY) { block() }
+        val job = scope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) { block() }
         jobs += job
         job.invokeOnCompletion { jobs -= job }
         job.start()

@@ -33,17 +33,17 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pawnai.assistant.platform.AndroidTimerService
 import com.pawnai.assistant.sdk.Card
+import com.pawnai.assistant.sdk.TimerInfo
 import com.pawnai.assistant.sdk.TimerService
+import kotlin.math.max
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlin.math.max
 
 /** Live cyberpunk countdown for a [Card.Countdown], preferring live [TimerService] state by id. */
 @Composable
@@ -53,7 +53,7 @@ fun CountdownHud(
     modifier: Modifier = Modifier,
     onTimerClick: ((String) -> Unit)? = null,
 ) {
-    val empty = remember { MutableStateFlow(emptyList<com.pawnai.assistant.sdk.TimerInfo>()) }
+    val empty = remember { MutableStateFlow(emptyList<TimerInfo>()) }
     val live by (timers?.timers ?: empty).collectAsState()
     val info = live.firstOrNull { it.id == card.id }
     val fallbackRem = remainingFromCard(card)

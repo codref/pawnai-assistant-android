@@ -19,14 +19,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.AppContainer
 import com.pawnai.assistant.recorder.ChunkStatus
 import com.pawnai.assistant.recording.TranscriptView
 import com.pawnai.assistant.skills.pawn.TranscriptTurn
@@ -48,7 +47,7 @@ private fun speakerTag(t: TranscriptTurn) = t.speaker ?: ("S" + (t.label.substri
  * reads at once when the take queues another chunk.
  */
 @Composable
-fun FollowTranscript(app: PawnApp, session: String, active: Boolean) {
+fun FollowTranscript(app: AppContainer, session: String, active: Boolean) {
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(session, active) {
         if (session.isEmpty()) return@LaunchedEffect
@@ -99,7 +98,7 @@ fun pendingChunks(queued: Int, view: TranscriptView) = (queued - view.files).coe
 
 /** Full-screen transcript of one session (from the recording card). */
 @Composable
-fun TranscriptScreen(app: PawnApp, session: String) {
+fun TranscriptScreen(app: AppContainer, session: String) {
     val snap by app.recorder.snapshot.collectAsStateWithLifecycle()
     val live = snap?.let { it.label == session && it.recording && it.live } == true
     FollowTranscript(app, session, live)

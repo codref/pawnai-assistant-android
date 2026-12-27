@@ -1,10 +1,12 @@
 package com.pawnai.assistant.recording
 
 import android.util.Log
-import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.AppContainer
+import com.pawnai.assistant.pawn
 import com.pawnai.assistant.skills.pawn.PawnServerClient
 import com.pawnai.assistant.skills.pawn.SessionTranscript
 import com.pawnai.assistant.skills.pawn.TranscriptTurn
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -37,7 +39,7 @@ class LiveTranscript(
     private val fetch: suspend (String) -> SessionTranscript?,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
-    constructor(app: PawnApp) : this({ session ->
+    constructor(app: AppContainer) : this({ session ->
         val s = app.brain.server
         if (!s.configured) throw IllegalStateException("Pawn server not set up")
         withContext(Dispatchers.IO) { PawnServerClient(s.url, s.token, 20_000).transcript(session) }
@@ -62,7 +64,7 @@ class LiveTranscript(
             }
             true
         } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
+            if (e is CancellationException) throw e
             Log.i(TAG, "transcript $session: ${e.message}")
             f.update { it.copy(loading = false, error = e.message ?: e.javaClass.simpleName) }
             false

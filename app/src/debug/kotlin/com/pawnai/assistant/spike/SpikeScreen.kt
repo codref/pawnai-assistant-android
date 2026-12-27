@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -16,10 +17,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pawnai.assistant.ui.Pawn
+import com.pawnai.assistant.ui.PawnMono
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -35,9 +36,9 @@ fun SpikeScreen(running: Boolean, onRun: (String) -> Unit, header: @Composable (
                     }
                 }
             }
-            item { androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 12.dp)) }
+            item { Spacer(Modifier.padding(top = 12.dp)) }
             items(lines) {
-                Text(it, color = if (it.startsWith("==")) Pawn.Cyan else Pawn.Text, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 11.sp)
+                Text(it, color = if (it.startsWith("==")) Pawn.Cyan else Pawn.Text, fontFamily = PawnMono, fontSize = 11.sp)
             }
         }
     }

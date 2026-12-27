@@ -18,7 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.AppContainer
 import com.pawnai.assistant.sensors.Mark
 import com.pawnai.assistant.sensors.MarkKind
 import com.pawnai.assistant.sensors.Motion
@@ -28,7 +28,7 @@ import kotlinx.coroutines.withContext
 
 /** Console card while sensor recording is on: motion, today's samples and steps, the last parking spot. */
 @Composable
-fun SensorCard(app: PawnApp, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+fun SensorCard(app: AppContainer, onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val host = app.sensors
     val prefs by host.settings.collectAsStateWithLifecycle()
     val status by host.status.collectAsStateWithLifecycle()

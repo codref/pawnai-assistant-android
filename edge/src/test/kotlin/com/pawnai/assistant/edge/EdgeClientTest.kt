@@ -1,7 +1,9 @@
 package com.pawnai.assistant.edge
 
 import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -14,7 +16,6 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
-import java.net.InetSocketAddress
 
 /** Golden replay of pawnai contracts/edge through [EdgeClient]. */
 class EdgeClientTest {
@@ -58,7 +59,7 @@ class EdgeClientTest {
                 assertThat(pieces).isEqualTo(c["pieces"]!!.jsonArray.map { it.jsonPrimitive.content })
                 assertThat(pieces.joinToString("")).isEqualTo(c["text"]!!.jsonPrimitive.content)
             } else {
-                assertThatThrownBy { kotlinx.coroutines.runBlocking { flow.toList() } }
+                assertThatThrownBy { runBlocking { flow.toList() } }
                     .isInstanceOf(EdgeException::class.java).hasMessageContaining(error)
             }
         }

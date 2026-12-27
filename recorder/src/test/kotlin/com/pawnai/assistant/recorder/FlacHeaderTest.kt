@@ -1,10 +1,10 @@
 package com.pawnai.assistant.recorder
 
+import java.io.File
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.io.File
 
 class FlacHeaderTest {
     @get:Rule val tmp = TemporaryFolder()

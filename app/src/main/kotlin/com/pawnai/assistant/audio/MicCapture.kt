@@ -8,12 +8,13 @@ import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.NoiseSuppressor
 import android.util.Log
-import kotlinx.coroutines.channels.BufferOverflow
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.channels.ReceiveChannel
+import com.pawnai.assistant.recorder.SoftGain
 import java.io.Closeable
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ReceiveChannel
 
 /**
  * The single owner of the microphone: one AudioRecord at 16 kHz mono PCM16, in [MicCapture.FRAME]-sample
@@ -167,7 +168,7 @@ class MicCapture(
         const val DIAGNOSTICS = 20
 
         /** Scale by [db] with a soft knee above ~-3 dBFS, so loud syllables bend instead of hard-clipping. */
-        fun applyGain(buf: ShortArray, db: Float): ShortArray = com.pawnai.assistant.recorder.SoftGain.apply(buf, db)
+        fun applyGain(buf: ShortArray, db: Float): ShortArray = SoftGain.apply(buf, db)
 
         const val RATE = 16000
         const val FRAME = 640

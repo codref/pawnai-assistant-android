@@ -1,5 +1,7 @@
 package com.pawnai.assistant.access
 
+import android.R
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -93,13 +95,13 @@ class PhoneAccess(context: Context) : PawnAccess {
         val nm = app.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Unlock requests", NotificationManager.IMPORTANCE_HIGH))
         val pi = PendingIntent.getActivity(app, 7, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val n = android.app.Notification.Builder(app, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_lock_lock)
+        val n = Notification.Builder(app, CHANNEL)
+            .setSmallIcon(R.drawable.ic_lock_lock)
             .setContentTitle("Unlock Pawn's full access")
             .setContentText("Tap to confirm with your fingerprint, face or screen lock.")
             .setContentIntent(pi)
             .setFullScreenIntent(pi, true)
-            .setCategory(android.app.Notification.CATEGORY_CALL)
+            .setCategory(Notification.CATEGORY_CALL)
             .setAutoCancel(true)
             .setTimeoutAfter(60_000)
             .build()

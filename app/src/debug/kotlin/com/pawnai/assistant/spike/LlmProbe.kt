@@ -17,12 +17,14 @@ import com.pawnai.assistant.sdk.ToolSchemas
 import com.pawnai.assistant.skills.clock.ClockSkill
 import com.pawnai.assistant.skills.core.CoreSkill
 import com.pawnai.assistant.skills.timer.TimerSkill
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import java.io.File
 
 /**
  * Question: can an on-device LLM pick the right skill tool for utterances the fast path misses,
@@ -140,8 +142,8 @@ class LlmProbe(private val context: Context, private val filter: String? = null,
         }
     }
 
-    private fun toJson(v: Any?): kotlinx.serialization.json.JsonElement = when (v) {
-        null -> kotlinx.serialization.json.JsonNull
+    private fun toJson(v: Any?): JsonElement = when (v) {
+        null -> JsonNull
         is Number -> if (v.toDouble() == Math.floor(v.toDouble())) JsonPrimitive(v.toLong()) else JsonPrimitive(v.toDouble())
         is Boolean -> JsonPrimitive(v)
         is String -> v.toLongOrNull()?.let { JsonPrimitive(it) } ?: JsonPrimitive(v)

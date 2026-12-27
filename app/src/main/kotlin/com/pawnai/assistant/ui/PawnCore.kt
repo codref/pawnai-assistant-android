@@ -34,11 +34,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.pawnai.assistant.session.CoreCue
 import com.pawnai.assistant.session.SessionState
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-import kotlin.math.PI
-import kotlin.math.cos
 
 fun statusLine(session: SessionState): String = when (session) {
     SessionState.Idle -> "idle"

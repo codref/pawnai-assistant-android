@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -37,17 +38,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.AppContainer
 import com.pawnai.assistant.edge.EdgeAsrModels
+import com.pawnai.assistant.edge.EdgeRole
 import com.pawnai.assistant.llm.BackendId
 import com.pawnai.assistant.llm.BrainConfig
+import com.pawnai.assistant.pawn
 import com.pawnai.assistant.sdk.Lang
 import com.pawnai.assistant.skills.pawn.PawnServerClient
 import com.pawnai.assistant.ui.Pawn
+import com.pawnai.assistant.ui.PawnMono
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -62,9 +65,9 @@ private val SAMPLE = mapOf(
  * Brain setup: who answers what no local skill matched, in order. Mirrors the Voice screen: the
  * first backend that is available and does not decline answers; local skills always run first.
  */
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun BrainSetupScreen(app: PawnApp) {
+fun BrainSetupScreen(app: AppContainer) {
     val settings = app.brainSettings
     val config by settings.config.collectAsState()
     val scope = rememberCoroutineScope()
@@ -130,7 +133,7 @@ fun BrainSetupScreen(app: PawnApp) {
             ) { Text(if (busy) "Asking…" else "Ask as Pawn would") }
         }
         Text("A test is a real turn: it goes into your voice conversation, and a local command really runs.", color = Pawn.Muted, fontSize = 11.sp)
-        if (result.isNotEmpty()) Text(result, color = Pawn.Text, fontFamily = com.pawnai.assistant.ui.PawnMono, fontSize = 12.sp)
+        if (result.isNotEmpty()) Text(result, color = Pawn.Text, fontFamily = PawnMono, fontSize = 12.sp)
 
         config.order.forEachIndexed { rank, id ->
             BackendCard(
@@ -155,7 +158,7 @@ fun BrainSetupScreen(app: PawnApp) {
                 "when the server is slow or unreachable.",
             color = Pawn.Muted, fontSize = 13.sp,
         )
-        val asrStatus = app.brain.edge.gate.unavailable(com.pawnai.assistant.edge.EdgeRole.ASR)
+        val asrStatus = app.brain.edge.gate.unavailable(EdgeRole.ASR)
         ToggleRow(
             "Server speech recognition",
             "The server transcribes each command and tells the languages apart; the phone's recognizer is the fallback. " +
@@ -218,7 +221,7 @@ private fun BackendCard(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("$rank", color = if (enabled) Pawn.Cyan else Pawn.Muted, fontSize = 22.sp, fontFamily = com.pawnai.assistant.ui.PawnMono, modifier = Modifier.width(28.dp))
+            Text("$rank", color = if (enabled) Pawn.Cyan else Pawn.Muted, fontSize = 22.sp, fontFamily = PawnMono, modifier = Modifier.width(28.dp))
             Column(Modifier.weight(1f)) {
                 Text(id.title, color = Pawn.Text, fontWeight = FontWeight.SemiBold)
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -290,7 +293,7 @@ private fun ModelRow(title: String, hint: String?, selected: Boolean, onClick: (
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
         RadioButton(selected = selected, onClick = null)
         Column(Modifier.padding(start = 8.dp)) {
-            Text(title, color = Pawn.Text, fontSize = 14.sp, fontFamily = com.pawnai.assistant.ui.PawnMono)
+            Text(title, color = Pawn.Text, fontSize = 14.sp, fontFamily = PawnMono)
             hint?.let { Text(it, color = Pawn.Muted, fontSize = 11.sp) }
         }
     }

@@ -35,21 +35,22 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.AppContainer
+import com.pawnai.assistant.pawn
 import com.pawnai.assistant.sensors.Mark
 import com.pawnai.assistant.sensors.MarkKind
 import com.pawnai.assistant.sensors.SensorPermissions
 import com.pawnai.assistant.ui.Pawn
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Sensor recording: the switch, permissions, retention, and the marked places. */
 @Composable
-fun SensorSettingsScreen(app: PawnApp) {
+fun SensorSettingsScreen(app: AppContainer) {
     val host = app.sensors
     val context = LocalContext.current
     val prefs by host.settings.collectAsState()

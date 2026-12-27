@@ -13,7 +13,17 @@ import com.pawnai.assistant.sdk.ToolSchemas
 import com.pawnai.assistant.sdk.intent
 import com.pawnai.assistant.skills.clock.ClockSkill
 import com.pawnai.assistant.skills.core.CoreSkill
+import com.pawnai.assistant.skills.handsfree.HandsFreeSkill
+import com.pawnai.assistant.skills.language.LanguageSkill
+import com.pawnai.assistant.skills.media.MediaSkill
+import com.pawnai.assistant.skills.pawn.NoteSkill
+import com.pawnai.assistant.skills.pawn.PawnSkill
+import com.pawnai.assistant.skills.phone.PhoneSkill
+import com.pawnai.assistant.skills.places.PlacesSkill
+import com.pawnai.assistant.skills.radio.RadioSkill
+import com.pawnai.assistant.skills.recording.RecordingSkill
 import com.pawnai.assistant.skills.timer.TimerSkill
+import com.pawnai.assistant.testkit.FakePlayback
 import com.pawnai.assistant.testkit.FakeSkillContext
 import com.pawnai.assistant.testkit.Fixtures
 import kotlinx.coroutines.test.runTest
@@ -48,11 +58,11 @@ class RouterTest {
 
     /** Every shipped skill, as the app registers them. Add new skills here. */
     private fun allSkills(): List<Skill> = listOf(
-        CoreSkill(), ClockSkill(), TimerSkill(), com.pawnai.assistant.skills.handsfree.HandsFreeSkill(),
-        com.pawnai.assistant.skills.phone.PhoneSkill(), com.pawnai.assistant.skills.pawn.PawnSkill(),
-        com.pawnai.assistant.skills.pawn.NoteSkill(), com.pawnai.assistant.skills.language.LanguageSkill(),
-        com.pawnai.assistant.skills.media.MediaSkill(), com.pawnai.assistant.skills.radio.RadioSkill(),
-        com.pawnai.assistant.skills.recording.RecordingSkill(), com.pawnai.assistant.skills.places.PlacesSkill(),
+        CoreSkill(), ClockSkill(), TimerSkill(), HandsFreeSkill(),
+        PhoneSkill(), PawnSkill(),
+        NoteSkill(), LanguageSkill(),
+        MediaSkill(), RadioSkill(),
+        RecordingSkill(), PlacesSkill(),
     )
     private val fixtureFiles = listOf("core", "clock", "timer", "handsfree", "phone", "pawn", "note", "language", "media", "radio", "recording", "places")
 
@@ -68,8 +78,8 @@ class RouterTest {
         Fixtures.assertFastPath(allSkills(), Fixtures.resource("contracts/utterances/media.fixtures"))
 
     @Test fun aBareStopReachesPlaybackWhenTheLastSkillHasNothingToStop() = runTest {
-        val player = com.pawnai.assistant.testkit.FakePlayback()
-        val radio = com.pawnai.assistant.skills.radio.RadioSkill(playback = player)
+        val player = FakePlayback()
+        val radio = RadioSkill(playback = player)
         val r = Router(SkillRegistry(listOf(CoreSkill(), ClockSkill(), radio)))
         player.playRadio("s1", "Radio Deejay", listOf("https://x"))
         r.handle("che ore sono", ctx)
@@ -125,7 +135,7 @@ class RouterTest {
     }
 
     @Test fun quickDropWinsTheFastPathEvenMidConversation() = runTest {
-        val r = Router(SkillRegistry(skills + com.pawnai.assistant.skills.pawn.NoteSkill()))
+        val r = Router(SkillRegistry(skills + NoteSkill()))
         val t = r.handle("Nota: comprare il latte", ctx)
         assertThat(t.route).isEqualTo(Route.FAST_PATH)
         assertThat(t.invocation?.slots?.get("text")).isEqualTo("comprare il latte")
@@ -417,7 +427,7 @@ class RouterTest {
     }
 
     @Test fun cuesMatchWholeWordsAndStems() {
-        val reg = SkillRegistry(skills + com.pawnai.assistant.skills.phone.PhoneSkill())
+        val reg = SkillRegistry(skills + PhoneSkill())
         assertThat(reg.cuedSkill("puoi impostare un Timer?", Lang.IT)).isEqualTo("timer")
         assertThat(reg.cuedSkill("smetti di condividere la posizione", Lang.IT)).isEqualTo("phone")
         assertThat(reg.cuedSkill("ho visto un timeriano", Lang.IT)).isNull()

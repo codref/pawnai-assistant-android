@@ -12,14 +12,14 @@ import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.pawn
 import com.pawnai.assistant.phonebridge.PhoneBridgeException
 import java.util.concurrent.TimeUnit
 
 /** Drains the outbox to pawn-server. Transient failures retry with exponential backoff. */
 class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        val bridge = (applicationContext as PawnApp).bridge
+        val bridge = applicationContext.pawn.bridge
         return try {
             bridge.upload()
             Result.success()
@@ -34,7 +34,7 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 /** Runs the live-tool commands waiting on the server (woken by UnifiedPush). */
 class CommandWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        val bridge = (applicationContext as PawnApp).bridge
+        val bridge = applicationContext.pawn.bridge
         return try {
             bridge.drainCommands()
             Result.success()

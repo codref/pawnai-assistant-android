@@ -1,9 +1,9 @@
 package com.pawnai.assistant.phonebridge
 
 import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -15,7 +15,6 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
-import java.net.InetSocketAddress
 
 class PhoneBridgeClientTest {
     private data class Req(val method: String, val path: String, val auth: String?, val body: String, val query: String? = null)

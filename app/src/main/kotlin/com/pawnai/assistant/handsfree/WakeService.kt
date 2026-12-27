@@ -1,5 +1,6 @@
 package com.pawnai.assistant.handsfree
 
+import android.R
 import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
@@ -11,27 +12,29 @@ import android.content.pm.ServiceInfo
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.os.Bundle
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.Process
 import android.util.Log
 import com.pawnai.assistant.MainActivity
-import com.pawnai.assistant.PawnApp
 import com.pawnai.assistant.assist.PawnInteractionService
-import com.pawnai.assistant.sdk.Lang
+import com.pawnai.assistant.audio.AudioTester
+import com.pawnai.assistant.pawn
 import com.pawnai.assistant.session.SessionState
 import com.pawnai.assistant.speech.wake.GatedWake
 import com.pawnai.assistant.speech.wake.WakeWordDetector
+import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlin.concurrent.thread
 
 /**
  * Hands-free: listens for "hey pawn" in a microphone foreground service and opens a voice session.
@@ -46,7 +49,7 @@ class WakeService : Service() {
     private var worker: Thread? = null
     private var wake: GatedWake? = null
     private lateinit var wakeLock: PowerManager.WakeLock
-    private val app get() = application as PawnApp
+    private val app get() = pawn
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -69,7 +72,7 @@ class WakeService : Service() {
             // Pause wake listening whenever a session (from any trigger) owns the microphone.
             scope.launch {
                 // ...and while the diagnostics audio test is recording.
-                combine(app.session.state.map { it == SessionState.Idle }, com.pawnai.assistant.audio.AudioTester.busy) { idle, test -> idle && !test }
+                combine(app.session.state.map { it == SessionState.Idle }, AudioTester.busy) { idle, test -> idle && !test }
                     .distinctUntilChanged().collectLatest { idle ->
                     when {
                         !idle -> stopCapture()
@@ -131,13 +134,13 @@ class WakeService : Service() {
         val interactive = getSystemService(PowerManager::class.java).isInteractive
         val assistant = PawnInteractionService.instance
         if (interactive && assistant != null) {
-            assistant.showSession(android.os.Bundle(), 0)
+            assistant.showSession(Bundle(), 0)
         } else {
             app.session.start(app.language.prior())
         }
         // If no session actually started (overlay refused, mic busy), go back to listening.
         scope.launch {
-            kotlinx.coroutines.delay(3000)
+            delay(3000)
             if (!app.session.running) startCapture()
         }
     }
@@ -149,7 +152,7 @@ class WakeService : Service() {
         val hush = PendingIntent.getService(this, 5, Intent(this, WakeService::class.java).setAction(ACTION_STOP_SESSION), PendingIntent.FLAG_IMMUTABLE)
         val open = PendingIntent.getActivity(this, 4, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setSmallIcon(R.drawable.ic_btn_speak_now)
             .setContentTitle("Pawn hands-free")
             .setContentText("Say \"hey pawn\"")
             .setContentIntent(open)

@@ -2,6 +2,7 @@ package com.pawnai.assistant.recorder
 
 import dev.pawnai.queue.PawnQueue
 import dev.pawnai.queue.Producer
+import kotlinx.coroutines.runBlocking
 
 /** Where recording jobs go (PawnQueue in the app, a list in tests). */
 interface JobSink : AutoCloseable {
@@ -54,7 +55,7 @@ class PawnQueueSink private constructor(private val queue: PawnQueue, private va
     }
 
     override fun close() {
-        kotlinx.coroutines.runBlocking { runCatching { queue.teardown() } }
+        runBlocking { runCatching { queue.teardown() } }
     }
 
     companion object {

@@ -1,5 +1,6 @@
 package com.pawnai.assistant.recording
 
+import android.R
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -9,7 +10,9 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
 import com.pawnai.assistant.MainActivity
-import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.pawn
+import com.pawnai.assistant.recorder.ambient.AmbientMonitor
+import com.pawnai.assistant.recorder.ambient.AmbientSnapshot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -23,7 +26,7 @@ import kotlinx.coroutines.launch
  */
 class RecorderService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val app get() = application as PawnApp
+    private val app get() = pawn
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -64,8 +67,8 @@ class RecorderService : Service() {
 
     private var watching = false
 
-    private fun ambientLine(s: com.pawnai.assistant.recorder.ambient.AmbientSnapshot): String = when {
-        s.paused == com.pawnai.assistant.recorder.ambient.AmbientMonitor.ASSISTANT -> "paused while we talk"
+    private fun ambientLine(s: AmbientSnapshot): String = when {
+        s.paused == AmbientMonitor.ASSISTANT -> "paused while we talk"
         s.current != null -> "conversation · ${s.current?.state}"
         else -> "listening for conversations"
     }
@@ -77,7 +80,7 @@ class RecorderService : Service() {
             null, label, PendingIntent.getService(this, code, Intent(this, RecorderService::class.java).setAction(act), PendingIntent.FLAG_IMMUTABLE),
         ).build()
         return Notification.Builder(this, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setSmallIcon(R.drawable.ic_btn_speak_now)
             .setContentTitle(if (recording) "Pawn is recording" else "Pawn ambient listening")
             .setContentText(text)
             .setOngoing(true)

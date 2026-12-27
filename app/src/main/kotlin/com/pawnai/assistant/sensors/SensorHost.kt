@@ -1,12 +1,16 @@
 package com.pawnai.assistant.sensors
 
 import android.Manifest
+import android.R
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorManager
 import android.location.Address
 import android.location.Geocoder
 import android.location.Location
@@ -14,20 +18,22 @@ import android.location.LocationManager
 import android.net.Uri
 import android.os.CancellationSignal
 import android.util.Log
-import com.pawnai.assistant.PawnApp
+import com.pawnai.assistant.AppContainer
+import com.pawnai.assistant.bridge.BridgeWork
+import com.pawnai.assistant.pawn
 import com.pawnai.assistant.sdk.PlaceKind
 import com.pawnai.assistant.sdk.PlaceMark
 import com.pawnai.assistant.sdk.PlaceRelative
+import com.pawnai.assistant.sdk.PlaceStat
 import com.pawnai.assistant.sdk.SensorControl
 import com.pawnai.assistant.sdk.SensorException
 import com.pawnai.assistant.sdk.SensorSummary
 import com.pawnai.assistant.sdk.StatsRange
-import com.pawnai.assistant.sdk.PlaceStat
-import android.hardware.Sensor
-import android.hardware.SensorManager
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -36,8 +42,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.util.Locale
-import kotlin.coroutines.resume
 
 /** Sensor recording settings (SharedPreferences "sensors"). */
 data class SensorPrefs(val enabled: Boolean = false, val retentionDays: Int = 90, val autoParking: Boolean = false)
@@ -46,7 +50,7 @@ data class SensorPrefs(val enabled: Boolean = false, val retentionDays: Int = 90
  * Sensor recording on the phone: the switch, the [SensorLogger] (run inside [SensorService], a
  * location foreground service), and marks (parking, named places) for the places skill.
  */
-class SensorHost(private val app: PawnApp) : SensorControl {
+class SensorHost(private val app: AppContainer) : SensorControl {
     private val prefs = app.getSharedPreferences("sensors", Context.MODE_PRIVATE)
     private val _settings = MutableStateFlow(
         SensorPrefs(prefs.getBoolean(KEY_ENABLED, false), prefs.getInt(KEY_RETENTION, 90), prefs.getBoolean(KEY_AUTO_PARKING, false)),
@@ -139,7 +143,7 @@ class SensorHost(private val app: PawnApp) : SensorControl {
     /** Queue a PLACE event (dropped unless the bridge shares places) and upload soon. */
     private fun share(m: Mark) {
         runCatching {
-            if (app.bridge.record(SensorBridge.placeEvent(m))) com.pawnai.assistant.bridge.BridgeWork.now(app)
+            if (app.bridge.record(SensorBridge.placeEvent(m))) BridgeWork.now(app)
         }.onFailure { Log.w(TAG, "place event: ${it.message}") }
     }
 
@@ -199,8 +203,8 @@ class SensorHost(private val app: PawnApp) : SensorControl {
         )
         nm.notify(
             PLACES_NOTIFICATION,
-            android.app.Notification.Builder(app, PLACES_CHANNEL)
-                .setSmallIcon(android.R.drawable.ic_dialog_map)
+            Notification.Builder(app, PLACES_CHANNEL)
+                .setSmallIcon(R.drawable.ic_dialog_map)
                 .setContentTitle(title)
                 .setContentText(mark.address ?: "%.5f, %.5f".format(Locale.ROOT, mark.lat, mark.lon))
                 .apply { sub?.let { setSubText(it) } }

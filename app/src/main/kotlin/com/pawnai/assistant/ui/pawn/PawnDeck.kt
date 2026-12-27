@@ -26,7 +26,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -51,9 +50,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.pawnai.assistant.AppContainer
 import com.pawnai.assistant.TurnEntry
 import com.pawnai.assistant.access.AccessState
@@ -66,18 +63,21 @@ import com.pawnai.assistant.sdk.LanguageControl
 import com.pawnai.assistant.sdk.TimerService
 import com.pawnai.assistant.ui.BlockView
 import com.pawnai.assistant.ui.CountdownHud
-import com.pawnai.assistant.ui.HudButton
-import com.pawnai.assistant.ui.HudChip
-import com.pawnai.assistant.ui.HudKey
-import com.pawnai.assistant.ui.HudPrompt
-import com.pawnai.assistant.ui.HudSmallShape
-import com.pawnai.assistant.ui.NeonTitle
-import com.pawnai.assistant.ui.Pawn
-import com.pawnai.assistant.ui.PawnDisplay
-import com.pawnai.assistant.ui.PawnMono
-import com.pawnai.assistant.ui.neonGlow
-import com.pawnai.assistant.ui.rememberBlink
-import com.pawnai.assistant.ui.scanlines
+import com.pawnai.assistant.ui.TurnMeta
+import com.pawnai.assistant.ui.hud.HudButton
+import com.pawnai.assistant.ui.hud.HudChip
+import com.pawnai.assistant.ui.hud.HudIcon
+import com.pawnai.assistant.ui.hud.HudIconButton
+import com.pawnai.assistant.ui.hud.HudIcons
+import com.pawnai.assistant.ui.hud.HudPrompt
+import com.pawnai.assistant.ui.hud.HudSmallShape
+import com.pawnai.assistant.ui.hud.HudText
+import com.pawnai.assistant.ui.hud.HudType
+import com.pawnai.assistant.ui.hud.NeonTitle
+import com.pawnai.assistant.ui.hud.Pawn
+import com.pawnai.assistant.ui.hud.neonGlow
+import com.pawnai.assistant.ui.hud.rememberBlink
+import com.pawnai.assistant.ui.hud.scanlines
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -245,8 +245,8 @@ fun PawnDeck(
                 focus = focus,
                 accent = if (access is AccessState.Unlocked) Pawn.Fault else Pawn.Cyan,
             ) {
-                HudKey("/") { setInput("/"); focusPrompt() }
-                HudKey("▶", enabled = input.text.isNotBlank() && deck.pending == null, onClick = ::send)
+                HudIconButton(HudIcons.Slash, "Commands") { setInput("/"); focusPrompt() }
+                HudIconButton(HudIcons.Send, "Send", enabled = input.text.isNotBlank() && deck.pending == null, onClick = ::send)
             }
         }
     }
@@ -269,17 +269,14 @@ private fun SessionBar(
     speak: Boolean, onSpeak: (Boolean) -> Unit, onBack: () -> Unit, onSessions: () -> Unit,
 ) {
     Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("‹", color = Pawn.Cyan, fontSize = 24.sp, modifier = Modifier.clickable(onClick = onBack).padding(end = 8.dp))
+        HudIconButton(HudIcons.Back, "Back", onClick = onBack)
         Column(Modifier.weight(1f)) {
-            NeonTitle("PAWN//DECK", 16.sp)
+            NeonTitle("PAWN//DECK")
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable(onClick = onSessions)) {
                 val dot = if (live) rememberBlink(1400) else 1f
                 Box(Modifier.size(6.dp).alpha(dot).background(if (live) Pawn.Speak else Pawn.Muted, HudSmallShape))
                 Spacer(Modifier.width(6.dp))
-                Text(
-                    (conversation?.let { c -> "#" + c.substringAfter(':').takeLast(6) } ?: "no session") + " · " + (model ?: "default"),
-                    color = Pawn.Muted, fontFamily = PawnMono, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
+                HudText((conversation?.let { c -> "#" + c.substringAfter(':').takeLast(6) } ?: "no session") + " · " + (model ?: "default"), color = Pawn.Muted, maxLines = 1, style = HudType.micro)
             }
         }
         val (accColor, accLabel) = when (access) {
@@ -288,21 +285,18 @@ private fun SessionBar(
             AccessState.Locked -> Pawn.Cyan to "CHAT"
         }
         HudChip(accLabel, accColor, filled = access is AccessState.Unlocked, onClick = onSessions)
-        HudKey(if (speak) "🔊" else "🔇", color = if (speak) Pawn.Speak else Pawn.Muted) { onSpeak(!speak) }
-        HudKey("⋯", onClick = onSessions)
+        HudIconButton(if (speak) HudIcons.Speaker else HudIcons.Mute, if (speak) "Replies are read out" else "Replies are silent", tint = if (speak) Pawn.Speak else Pawn.Muted) { onSpeak(!speak) }
+        HudIconButton(HudIcons.More, "Session", onClick = onSessions)
     }
 }
 
 @Composable
 private fun EmptyDeck(it: Boolean) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("> _", color = Pawn.Cyan, fontFamily = PawnMono, fontSize = 22.sp)
+        HudText("> _", color = Pawn.Cyan, style = HudType.display)
         Spacer(Modifier.height(8.dp))
-        Text(
-            if (it) "scrivi a pawn · / per i comandi\ntieni premuto una risposta per sceglierne dei pezzi"
-            else "type to pawn · / for commands\nlong-press a reply to pick pieces of it",
-            color = Pawn.Muted, fontFamily = PawnMono, fontSize = 11.sp, textAlign = TextAlign.Center,
-        )
+        HudText(if (it) "scrivi a pawn · / per i comandi\ntieni premuto una risposta per sceglierne dei pezzi"
+            else "type to pawn · / for commands\nlong-press a reply to pick pieces of it", color = Pawn.Muted, textAlign = TextAlign.Center, style = HudType.small)
     }
 }
 
@@ -313,15 +307,12 @@ private fun LogTurn(t: TurnEntry, deck: DeckState, timers: TimerService?, onTime
     val haptic = LocalHapticFeedback.current
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.Top) {
-            Text("›", color = Pawn.Cyan, fontFamily = PawnMono, fontSize = 14.sp)
+            HudIcon(HudIcons.Chevron, null, Modifier.padding(top = 3.dp), size = 14.dp)
             Spacer(Modifier.width(6.dp))
-            Text(t.utterance, color = Pawn.Text, fontFamily = PawnMono, fontSize = 14.sp, modifier = Modifier.weight(1f))
-            Text(clock.format(Date(t.atMillis)), color = Pawn.Muted, fontFamily = PawnMono, fontSize = 10.sp)
+            HudText(t.utterance, modifier = Modifier.weight(1f))
+            HudText(clock.format(Date(t.atMillis)), color = Pawn.Muted, style = HudType.micro)
         }
-        Text(
-            (if (t.voice) "🎙 " else "") + "${t.route.name.lowercase()} · ${t.intentId ?: t.skillId ?: "—"} · ${t.millis} ms",
-            color = Pawn.Muted.copy(alpha = 0.8f), fontFamily = PawnMono, fontSize = 10.sp, modifier = Modifier.padding(start = 14.dp),
-        )
+        TurnMeta(t)
         Column(Modifier.padding(start = 4.dp, top = 4.dp)) {
             blocks.forEachIndexed { i, b ->
                 val pick = Pick(t.atMillis, i)
@@ -366,9 +357,9 @@ private fun Gutter(picked: Boolean, selecting: Boolean) {
 @Composable
 private fun NoteRow(n: DeckNote) {
     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-        Text("//", color = n.color.copy(alpha = 0.6f), fontFamily = PawnMono, fontSize = 11.sp)
+        HudText("//", color = n.color.copy(alpha = 0.6f), style = HudType.small)
         Spacer(Modifier.width(6.dp))
-        Text(n.text, color = n.color, fontFamily = PawnMono, fontSize = 11.sp, lineHeight = 16.sp)
+        HudText(n.text, color = n.color, style = HudType.small)
     }
 }
 
@@ -376,11 +367,11 @@ private fun NoteRow(n: DeckNote) {
 private fun PendingRow(text: String) {
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Row {
-            Text("›", color = Pawn.Cyan, fontFamily = PawnMono, fontSize = 14.sp)
+            HudIcon(HudIcons.Chevron, null, Modifier.padding(top = 3.dp), size = 14.dp)
             Spacer(Modifier.width(6.dp))
-            Text(text, color = Pawn.Text, fontFamily = PawnMono, fontSize = 14.sp)
+            HudText(text)
         }
-        Text("thinking ▮", color = Pawn.Think.copy(alpha = rememberBlink(700)), fontFamily = PawnMono, fontSize = 11.sp, modifier = Modifier.padding(start = 14.dp))
+        HudText("thinking ▮", color = Pawn.Think.copy(alpha = rememberBlink(700)), modifier = Modifier.padding(start = 14.dp), style = HudType.small)
     }
 }
 
@@ -394,14 +385,16 @@ private fun PinStrip(deck: DeckState) {
             .padding(horizontal = 10.dp, vertical = 6.dp),
     ) {
         Row(Modifier.fillMaxWidth().clickable { open = !open }, verticalAlignment = Alignment.CenterVertically) {
-            Text("◆ PINNED · ${deck.pins.size}", color = Pawn.Amber, fontFamily = PawnDisplay, fontSize = 11.sp, letterSpacing = 2.sp, modifier = Modifier.weight(1f))
-            Text(if (open) "▴" else "▾", color = Pawn.Amber, fontSize = 12.sp)
+            HudIcon(HudIcons.Pin, null, tint = Pawn.Amber, size = 14.dp)
+            Spacer(Modifier.width(6.dp))
+            HudText("PINNED · ${deck.pins.size}", color = Pawn.Amber, modifier = Modifier.weight(1f), style = HudType.label)
+            HudIcon(if (open) HudIcons.Up else HudIcons.Down, null, tint = Pawn.Amber)
         }
         if (open) Column(Modifier.heightIn(max = 180.dp).verticalScroll(rememberScrollState()).padding(top = 4.dp)) {
             deck.pins.toList().forEach { p ->
                 Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(vertical = 2.dp)) {
                     BlockView(p.block, Pawn.Text, Modifier.weight(1f))
-                    Text("✕", color = Pawn.Muted, fontSize = 12.sp, modifier = Modifier.clickable { deck.pins.remove(p) }.padding(start = 8.dp))
+                    HudIconButton(HudIcons.Close, "Unpin", tint = Pawn.Muted, size = 14.dp, touch = 36.dp) { deck.pins.remove(p) }
                 }
             }
         }
@@ -415,19 +408,16 @@ private fun PickBar(count: Int, onQuote: () -> Unit, onAsk: () -> Unit, onCopy: 
             .padding(8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                if (count == 0) "PICK · TAP BLOCKS" else "$count PICKED",
-                color = Pawn.Cyan, fontFamily = PawnDisplay, fontSize = 12.sp, letterSpacing = 2.sp, modifier = Modifier.weight(1f),
-            )
-            HudKey("✕", color = Pawn.Muted, onClick = onCancel)
+            HudText(if (count == 0) "PICK · TAP BLOCKS" else "$count PICKED", color = Pawn.Cyan, modifier = Modifier.weight(1f), style = HudType.label)
+            HudIconButton(HudIcons.Close, "Stop picking", tint = Pawn.Muted, onClick = onCancel)
         }
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             val on = count > 0
-            HudButton("❝ quote", enabled = on, onClick = onQuote)
-            HudButton("? ask", enabled = on, color = Pawn.Think, onClick = onAsk)
+            HudButton("quote", enabled = on, onClick = onQuote)
+            HudButton("ask", enabled = on, color = Pawn.Think, onClick = onAsk)
             HudButton("copy", enabled = on, onClick = onCopy)
-            HudButton("◆ pin", enabled = on, color = Pawn.Amber, onClick = onPin)
+            HudButton("pin", enabled = on, color = Pawn.Amber, onClick = onPin)
             HudButton("say", enabled = on, color = Pawn.Speak, onClick = onSay)
         }
     }
@@ -449,19 +439,16 @@ private fun Palette(commands: List<SlashCommand>, onPick: (SlashCommand) -> Unit
         for (c in commands) {
             if (grouped && c.group != group) {
                 group = c.group
-                Text(c.group.name, color = Pawn.Muted.copy(alpha = 0.7f), fontFamily = PawnDisplay, fontSize = 9.sp, letterSpacing = 2.sp, modifier = Modifier.padding(start = 10.dp, top = 4.dp))
+                HudText(c.group.name, color = Pawn.Muted.copy(alpha = 0.7f), modifier = Modifier.padding(start = 10.dp, top = 4.dp), style = HudType.micro)
             }
             Row(
                 Modifier.fillMaxWidth().clickable { onPick(c) }.padding(horizontal = 10.dp, vertical = 6.dp).alpha(if (c.available) 1f else 0.4f),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("/${c.name}", color = Pawn.Cyan, fontFamily = PawnMono, fontSize = 13.sp)
-                c.args?.let { a -> Text(" $a", color = Pawn.CyanDim, fontFamily = PawnMono, fontSize = 12.sp) }
+                HudText("/${c.name}", color = Pawn.Cyan)
+                c.args?.let { a -> HudText(" $a", color = Pawn.CyanDim, style = HudType.small) }
                 Spacer(Modifier.width(10.dp))
-                Text(
-                    c.summary + if (c.available) "" else " · needs server",
-                    color = Pawn.Muted, fontFamily = PawnMono, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
+                HudText(c.summary + if (c.available) "" else " · needs server", color = Pawn.Muted, maxLines = 1, style = HudType.small)
             }
         }
     }

@@ -11,16 +11,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.pawnai.assistant.ui.Pawn
-import com.pawnai.assistant.ui.PawnMono
+import com.pawnai.assistant.ui.hud.HudButton
+import com.pawnai.assistant.ui.hud.HudText
+import com.pawnai.assistant.ui.hud.HudType
+import com.pawnai.assistant.ui.hud.Pawn
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -32,13 +31,13 @@ fun SpikeScreen(running: Boolean, onRun: (String) -> Unit, header: @Composable (
             item {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     listOf("stt", "echo", "bargein", "wakefile", "battery", "llm").forEach { p ->
-                        OutlinedButton(onClick = { onRun(p) }, enabled = !running) { Text(p.uppercase()) }
+                        HudButton(p.uppercase(), enabled = !running) { onRun(p) }
                     }
                 }
             }
             item { Spacer(Modifier.padding(top = 12.dp)) }
             items(lines) {
-                Text(it, color = if (it.startsWith("==")) Pawn.Cyan else Pawn.Text, fontFamily = PawnMono, fontSize = 11.sp)
+                HudText(it, color = if (it.startsWith("==")) Pawn.Cyan else Pawn.Text, style = HudType.small)
             }
         }
     }

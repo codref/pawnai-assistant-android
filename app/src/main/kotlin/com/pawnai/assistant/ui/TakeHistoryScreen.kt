@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -19,10 +18,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pawnai.assistant.AppContainer
 import com.pawnai.assistant.recorder.TakeRecord
+import com.pawnai.assistant.ui.hud.HudButton
+import com.pawnai.assistant.ui.hud.HudCard
+import com.pawnai.assistant.ui.hud.HudLabel
+import com.pawnai.assistant.ui.hud.HudTag
+import com.pawnai.assistant.ui.hud.HudText
+import com.pawnai.assistant.ui.hud.HudType
+import com.pawnai.assistant.ui.hud.Pawn
+import com.pawnai.assistant.ui.hud.hudClock
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -42,11 +48,8 @@ fun TakeHistoryScreen(app: AppContainer, onTranscript: (String) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item {
-            HudLabel(
-                if (takes.isEmpty()) "no takes yet · ● REC on the Console starts one"
-                else "${takes.size} take${if (takes.size == 1) "" else "s"} · ${hudClock(total)} recorded",
-                size = 11.sp, modifier = Modifier.padding(vertical = 4.dp),
-            )
+            HudLabel(if (takes.isEmpty()) "no takes yet · REC on the Console starts one"
+                else "${takes.size} take${if (takes.size == 1) "" else "s"} · ${hudClock(total)} recorded", modifier = Modifier.padding(vertical = 4.dp))
         }
         items(takes, key = { it.sessionId }) { t -> TakeRow(app, t, canTranscript, onTranscript) }
         item { Spacer(Modifier.height(16.dp)) }
@@ -66,33 +69,27 @@ private fun TakeRow(app: AppContainer, t: TakeRecord, canTranscript: Boolean, on
     }
     HudCard(accent) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                t.label, color = Pawn.Text, fontFamily = PawnMono, fontSize = 13.sp, maxLines = 1,
-                modifier = Modifier.weight(1f),
-            )
+            HudText(t.label, maxLines = 1, modifier = Modifier.weight(1f))
             when {
-                t.recording -> Badge("rec", Pawn.Rec)
-                t.interrupted -> Badge("interrupted", Pawn.Amber)
-                t.published -> Badge("sent", Pawn.Speak)
+                t.recording -> HudTag("rec", Pawn.Rec)
+                t.interrupted -> HudTag("interrupted", Pawn.Amber)
+                t.published -> HudTag("sent", Pawn.Speak)
             }
-            if (t.live) { Spacer(Modifier.width(4.dp)); Badge("live", Pawn.Think) }
+            if (t.live) { Spacer(Modifier.width(4.dp)); HudTag("live", Pawn.Think) }
         }
-        HudLabel("${WHEN.format(Date(t.startedAt))} · ${hudClock(t.durationSec)}", color = Pawn.Text, size = 10.sp)
-        HudLabel(
-            listOfNotNull(
+        HudLabel("${WHEN.format(Date(t.startedAt))} · ${hudClock(t.durationSec)}", color = Pawn.Text, style = HudType.micro)
+        HudLabel(listOfNotNull(
                 "${t.chunks} chunk${if (t.chunks == 1) "" else "s"}",
                 t.uploaded.takeIf { it > 0 }?.let { "$it uploaded" },
                 files.size.takeIf { it > 0 }?.let { "$it on phone (${mb(files.sumOf { f -> f.length() })})" },
                 t.notes.takeIf { it > 0 }?.let { "$it notes" },
                 t.gain.ifBlank { null }?.let { "gain $it" },
-            ).joinToString(" · "),
-            size = 10.sp,
-        )
-        t.lastError?.let { Text(it, color = Pawn.Amber, fontSize = 11.sp, maxLines = 2) }
+            ).joinToString(" · "), style = HudType.micro)
+        t.lastError?.let { HudText(it, color = Pawn.Amber, maxLines = 2, style = HudType.small) }
         if (!t.recording) {
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (canTranscript && t.uploaded > 0) HudButton("transcript ›") { onTranscript(t.label) }
+                if (canTranscript && t.uploaded > 0) HudButton("transcript") { onTranscript(t.label) }
                 Spacer(Modifier.weight(1f))
                 ConfirmDelete(files.isNotEmpty()) { app.recorder.history.remove(t.sessionId, deleteAudio = true) }
             }

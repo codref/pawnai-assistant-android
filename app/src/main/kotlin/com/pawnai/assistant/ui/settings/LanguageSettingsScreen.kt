@@ -8,19 +8,19 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.pawnai.assistant.AppContainer
 import com.pawnai.assistant.sdk.Lang
 import com.pawnai.assistant.sdk.LanguageControl
-import com.pawnai.assistant.ui.Pawn
-import com.pawnai.assistant.ui.PawnMono
+import com.pawnai.assistant.ui.hud.HudChoice
+import com.pawnai.assistant.ui.hud.HudText
+import com.pawnai.assistant.ui.hud.HudType
+import com.pawnai.assistant.ui.hud.Pawn
+import com.pawnai.assistant.ui.hud.SectionHeader
 
 /** Enabled languages, the default, and the lock ("parla in inglese" / "lingua automatica" by voice). */
 @OptIn(ExperimentalLayoutApi::class)
@@ -33,40 +33,31 @@ fun LanguageSettingsScreen(app: AppContainer) {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         SectionHeader("Languages")
-        Text(
-            "The languages Pawn may hear and answer in. Commands are understood in Italian and English; in other " +
-                "languages Pawn relies on the brain backends, and local replies are in English unless phrasing is on.",
-            color = Pawn.Muted, fontSize = 13.sp,
-        )
+        HudText("The languages Pawn may hear and answer in. Commands are understood in Italian and English; in other " +
+                "languages Pawn relies on the brain backends, and local replies are in English unless phrasing is on.", color = Pawn.Muted)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Lang.entries.forEach { l ->
-                FilterChip(selected = l in s.allowed, onClick = { language.setAllowed(l, l !in s.allowed) }, label = { Text(l.nativeName) })
+                HudChoice(l.nativeName, l in s.allowed) { language.setAllowed(l, l !in s.allowed) }
             }
         }
 
         SectionHeader("Default")
-        Text("Used when nothing else decides: a new session in automatic mode.", color = Pawn.Muted, fontSize = 13.sp)
+        HudText("Used when nothing else decides: a new session in automatic mode.", color = Pawn.Muted)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             s.allowed.forEach { l ->
-                FilterChip(selected = s.allowed.first() == l, onClick = { language.setDefault(l) }, label = { Text(l.nativeName) })
+                HudChoice(l.nativeName, s.allowed.first() == l) { language.setDefault(l) }
             }
         }
 
         SectionHeader("Mode")
-        Text(
-            "Automatic follows the language you speak (it needs remote speech recognition to switch on its own; " +
-                "on-device recognition hears the last language). Say \"parla in inglese\" or \"lingua automatica\" to change it by voice.",
-            color = Pawn.Muted, fontSize = 13.sp,
-        )
+        HudText("Automatic follows the language you speak (it needs remote speech recognition to switch on its own; " +
+                "on-device recognition hears the last language). Say \"parla in inglese\" or \"lingua automatica\" to change it by voice.", color = Pawn.Muted)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilterChip(
-                selected = s.mode == LanguageControl.AUTO, onClick = { language.setMode(LanguageControl.AUTO) },
-                label = { Text("automatic") },
-            )
+            HudChoice("automatic", s.mode == LanguageControl.AUTO) { language.setMode(LanguageControl.AUTO) }
             s.allowed.forEach { l ->
-                FilterChip(selected = s.mode == l.code, onClick = { language.setMode(l.code) }, label = { Text("only ${l.nativeName}") })
+                HudChoice("only ${l.nativeName}", s.mode == l.code) { language.setMode(l.code) }
             }
         }
-        Text("now → ${s.current.nativeName}", color = Pawn.Text, fontFamily = PawnMono, fontSize = 12.sp)
+        HudText("now → ${s.current.nativeName}", style = HudType.small)
     }
 }

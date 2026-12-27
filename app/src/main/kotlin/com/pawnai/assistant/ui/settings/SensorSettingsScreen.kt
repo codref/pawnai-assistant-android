@@ -13,10 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -31,7 +27,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -40,7 +35,16 @@ import com.pawnai.assistant.pawn
 import com.pawnai.assistant.sensors.Mark
 import com.pawnai.assistant.sensors.MarkKind
 import com.pawnai.assistant.sensors.SensorPermissions
-import com.pawnai.assistant.ui.Pawn
+import com.pawnai.assistant.ui.hud.HudButton
+import com.pawnai.assistant.ui.hud.HudChoice
+import com.pawnai.assistant.ui.hud.HudDialog
+import com.pawnai.assistant.ui.hud.HudIcon
+import com.pawnai.assistant.ui.hud.HudIcons
+import com.pawnai.assistant.ui.hud.HudText
+import com.pawnai.assistant.ui.hud.HudToggle
+import com.pawnai.assistant.ui.hud.HudType
+import com.pawnai.assistant.ui.hud.Pawn
+import com.pawnai.assistant.ui.hud.SectionHeader
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -95,38 +99,32 @@ fun SensorSettingsScreen(app: AppContainer) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(
-            "Logs location, motion (still / walking / vehicle), steps, pressure and temperature on the phone. " +
+        HudText("Logs location, motion (still / walking / vehicle), steps, pressure and temperature on the phone. " +
                 "The GPS is on only while you move. Parking marks work with logging off too: " +
-                "\"ho parcheggiato qui\", \"dove ho parcheggiato?\", \"ricorda questo posto come palestra\".",
-            color = Pawn.Muted, fontSize = 13.sp,
-        )
+                "\"ho parcheggiato qui\", \"dove ho parcheggiato?\", \"ricorda questo posto come palestra\".", color = Pawn.Muted)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Sensor recording", color = Pawn.Text, modifier = Modifier.weight(1f))
-            Switch(checked = prefs.enabled, onCheckedChange = { v ->
+            HudText("Sensor recording", modifier = Modifier.weight(1f))
+            HudToggle(checked = prefs.enabled, onChange = { v ->
                 message = null
                 if (v && !coarse) locationAsk.launch(SensorPermissions.foreground.toTypedArray())
                 else scope.launch { message = runCatching { host.setEnabled(v) }.exceptionOrNull()?.message }
             })
         }
-        (message ?: error)?.let { Text(it, color = Pawn.Amber, fontSize = 13.sp) }
+        (message ?: error)?.let { HudText(it, color = Pawn.Amber) }
         if (prefs.enabled) {
-            Text(
-                listOfNotNull(
+            HudText(listOfNotNull(
                     if (status.running) "running" else "not running",
                     status.motion.wire + if (status.gps) " · gps on" else " · gps off",
                     "${status.samples} samples today",
                     status.steps?.let { "step counter $it" },
                     status.pressureHpa?.let { "%.0f hPa".format(it) },
                     status.tempC?.let { "%.1f °C".format(it) },
-                ).joinToString(" · "),
-                color = Pawn.Text, fontSize = 13.sp,
-            )
+                ).joinToString(" · "))
             if (status.running && status.locationOff) {
-                Text("The phone's location is switched off: nothing is logged until you turn it on.", color = Pawn.Amber, fontSize = 13.sp)
+                HudText("The phone's location is switched off: nothing is logged until you turn it on.", color = Pawn.Amber)
             }
             status.lastFix?.let { f ->
-                Text("last fix ${time(f.ts)} · ±${f.accuracyM?.toInt() ?: "?"} m", color = Pawn.Muted, fontSize = 12.sp)
+                HudText("last fix ${time(f.ts)} · ±${f.accuracyM?.toInt() ?: "?"} m", color = Pawn.Muted, style = HudType.small)
             }
         }
 
@@ -145,84 +143,62 @@ fun SensorSettingsScreen(app: AppContainer) {
         SectionHeader("Parking")
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Detect parking automatically (beta)", color = Pawn.Text)
-                Text(
-                    "After a drive of 3+ minutes followed by a minute of walking, the spot is saved. " +
-                        "Getting off a bus looks the same; a parking you mark yourself always wins.",
-                    color = Pawn.Muted, fontSize = 12.sp,
-                )
+                HudText("Detect parking automatically (beta)")
+                HudText("After a drive of 3+ minutes followed by a minute of walking, the spot is saved. " +
+                        "Getting off a bus looks the same; a parking you mark yourself always wins.", color = Pawn.Muted, style = HudType.small)
             }
-            Switch(checked = prefs.autoParking, enabled = prefs.enabled, onCheckedChange = { host.setAutoParking(it) })
+            HudToggle(checked = prefs.autoParking, enabled = prefs.enabled, onChange = { host.setAutoParking(it) })
         }
 
         SectionHeader("Pawn server")
-        Text(
-            "To share with pawn-server, turn on \"Movement\" (a summary every 15 minutes) and \"Parking & places\" " +
-                "in Settings → Phone bridge. Nothing leaves the phone otherwise.",
-            color = Pawn.Muted, fontSize = 12.sp,
-        )
+        HudText("To share with pawn-server, turn on \"Movement\" (a summary every 15 minutes) and \"Parking & places\" " +
+                "in Settings → Phone bridge. Nothing leaves the phone otherwise.", color = Pawn.Muted, style = HudType.small)
 
         SectionHeader("Retention")
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Keep samples for", color = Pawn.Text, modifier = Modifier.weight(1f))
+            HudText("Keep samples for", modifier = Modifier.weight(1f))
             for (d in listOf(30, 90, 365)) {
-                TextButton(onClick = { host.setRetentionDays(d) }) {
-                    Text("$d d", color = if (prefs.retentionDays == d) Pawn.Cyan else Pawn.Muted)
-                }
+                HudChoice("$d d", prefs.retentionDays == d) { host.setRetentionDays(d) }
             }
         }
-        TextButton(onClick = { clearing = true }) { Text("Delete all samples", color = Pawn.Fault) }
+        HudButton("Delete all samples", color = Pawn.Fault, quiet = true) { clearing = true }
 
         SectionHeader("Marked places")
-        if (marks.isEmpty()) Text("None yet. Say \"ho parcheggiato qui\" or use \"Mark parking\" in the notification.", color = Pawn.Muted, fontSize = 13.sp)
+        if (marks.isEmpty()) HudText("None yet. Say \"ho parcheggiato qui\" or use \"Mark parking\" in the notification.", color = Pawn.Muted)
         for (m in marks) {
             Column(Modifier.fillMaxWidth()) {
-                Text(
-                    (if (m.kind == MarkKind.PARKING) "🅿 parking" + (if (m.auto) " (detected)" else "") else "◎ ${m.label ?: "place"}") + " · " + time(m.ts),
-                    color = Pawn.Text,
-                )
-                Text(
-                    listOfNotNull(m.address, "%.5f, %.5f".format(Locale.ROOT, m.lat, m.lon), m.accuracyM?.let { "±${it.toInt()} m" }).joinToString(" · "),
-                    color = Pawn.Muted, fontSize = 12.sp,
-                )
+                HudText((if (m.kind == MarkKind.PARKING) "parking" + (if (m.auto) " (detected)" else "") else (m.label ?: "place")) + " · " + time(m.ts))
+                HudText(listOfNotNull(m.address, "%.5f, %.5f".format(Locale.ROOT, m.lat, m.lon), m.accuracyM?.let { "±${it.toInt()} m" }).joinToString(" · "), color = Pawn.Muted, style = HudType.small)
                 Row {
-                    TextButton(onClick = {
+                    HudButton("Open map", quiet = true) {
                         val geo = Uri.parse("geo:${m.lat},${m.lon}?q=${m.lat},${m.lon}(${Uri.encode(m.label ?: "Parking")})")
                         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, geo)) }
                             .onFailure { message = "No map app to open it." }
-                    }) { Text("Open map", color = Pawn.Cyan) }
-                    TextButton(onClick = { deleting = m }) { Text("Delete", color = Pawn.Muted) }
+                    }
+                    HudButton("Delete", color = Pawn.Muted, quiet = true) { deleting = m }
                 }
             }
         }
     }
 
     deleting?.let { m ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            confirmButton = { TextButton(onClick = { scope.launch(Dispatchers.IO) { host.deleteMark(m.id) }; deleting = null }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
-            title = { Text("Delete this mark?") },
-            text = { Text(m.address ?: m.label ?: "This place will be forgotten.") },
-        )
+        HudDialog("Delete this mark?", onDismiss = { deleting = null }, confirm = "Delete", onConfirm = { scope.launch(Dispatchers.IO) { host.deleteMark(m.id) }; deleting = null }, danger = true) {
+            HudText(m.address ?: m.label ?: "This place will be forgotten.")
+        }
     }
-    if (clearing) AlertDialog(
-        onDismissRequest = { clearing = false },
-        confirmButton = { TextButton(onClick = { scope.launch(Dispatchers.IO) { host.store.clearSamples() }; clearing = false }) { Text("Delete") } },
-        dismissButton = { TextButton(onClick = { clearing = false }) { Text("Cancel") } },
-        title = { Text("Delete all samples?") },
-        text = { Text("The location and sensor log on this phone is erased. Marked places are kept.") },
-    )
+    if (clearing) HudDialog("Delete all samples?", onDismiss = { clearing = false }, confirm = "Delete", onConfirm = { scope.launch(Dispatchers.IO) { host.store.clearSamples() }; clearing = false }, danger = true) {
+            HudText("The location and sensor log on this phone is erased. Marked places are kept.")
+        }
 }
 
 @Composable
 private fun PermissionLine(title: String, granted: Boolean, hint: String?, onGrant: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(title, color = Pawn.Text)
-            if (!granted && hint != null) Text(hint, color = Pawn.Amber, fontSize = 12.sp)
+            HudText(title)
+            if (!granted && hint != null) HudText(hint, color = Pawn.Amber, style = HudType.small)
         }
-        if (granted) Text("✓", color = Pawn.Speak) else TextButton(onClick = onGrant) { Text("Allow", color = Pawn.Cyan) }
+        if (granted) HudIcon(HudIcons.Check, "allowed", tint = Pawn.Speak) else HudButton("Allow", quiet = true, onClick = onGrant)
     }
 }
 

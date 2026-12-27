@@ -1,5 +1,3 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-
 package com.pawnai.assistant.ui.pawn
 
 import androidx.compose.foundation.layout.Arrangement
@@ -10,14 +8,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -29,21 +21,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.pawnai.assistant.AppContainer
 import com.pawnai.assistant.access.AccessState
 import com.pawnai.assistant.pawn
 import com.pawnai.assistant.skills.pawn.PawnServerClient
 import com.pawnai.assistant.skills.pawn.PawnSessionInfo
 import com.pawnai.assistant.skills.pawn.PawnSkill
-import com.pawnai.assistant.ui.HudButton
-import com.pawnai.assistant.ui.HudChip
-import com.pawnai.assistant.ui.HudLabel
-import com.pawnai.assistant.ui.HudRule
-import com.pawnai.assistant.ui.NeonTitle
-import com.pawnai.assistant.ui.Pawn
-import com.pawnai.assistant.ui.PawnMono
-import com.pawnai.assistant.ui.hudFrame
+import com.pawnai.assistant.ui.hud.HudButton
+import com.pawnai.assistant.ui.hud.HudChip
+import com.pawnai.assistant.ui.hud.HudIcons
+import com.pawnai.assistant.ui.hud.HudLabel
+import com.pawnai.assistant.ui.hud.HudRule
+import com.pawnai.assistant.ui.hud.HudSheet
+import com.pawnai.assistant.ui.hud.HudText
+import com.pawnai.assistant.ui.hud.HudType
+import com.pawnai.assistant.ui.hud.Pawn
+import com.pawnai.assistant.ui.hud.hudFrame
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -64,7 +57,6 @@ fun SessionSheet(
     onRun: (String) -> Unit,
     onModel: (String) -> Unit,
 ) {
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val config by app.brainSettings.config.collectAsState()
     var models by remember { mutableStateOf<List<String>?>(null) }
     var modelsError by remember { mutableStateOf<String?>(null) }
@@ -74,13 +66,8 @@ fun SessionSheet(
         runCatching { withContext(Dispatchers.IO) { PawnServerClient(s.url, s.token).models() } }
             .onSuccess { models = it }.onFailure { modelsError = it.message }
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = Pawn.Void, scrimColor = Pawn.Void.copy(alpha = 0.6f)) {
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()
-                .padding(horizontal = 18.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            NeonTitle("SESSION", 18.sp)
+    HudSheet(onDismiss, "session") {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.fillMaxWidth().hudFrame(Pawn.CyanDim).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Field("conversation", info.conversation ?: "— (opened on the next turn)")
                 Field("state", if (info.live) "live · holding the floor" else "idle · resumes on the next turn")
@@ -98,8 +85,8 @@ fun SessionSheet(
 
             HudLabel("conversation")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                HudButton("+ new") { onRun("new") }
-                HudButton("⇄ resume here") { onRun("resume") }
+                HudButton("new", icon = HudIcons.Plus) { onRun("new") }
+                HudButton("resume here", icon = HudIcons.Link) { onRun("resume") }
                 HudButton("end", color = Pawn.Muted) { onRun("end") }
                 if (access is AccessState.Unlocked) HudButton("lock", danger = true) { onRun("lock") }
                 else HudButton("unlock full", color = Pawn.Amber) { onRun("unlock") }
@@ -111,22 +98,19 @@ fun SessionSheet(
                 models?.forEach { m -> HudChip(m, Pawn.Cyan, filled = config.pawnModel == m) { onModel(m) } }
             }
             when {
-                modelsError != null -> Text("models: $modelsError", color = Pawn.Fault, fontFamily = PawnMono, fontSize = 11.sp)
-                models == null -> Text("loading models…", color = Pawn.Muted, fontFamily = PawnMono, fontSize = 11.sp)
+                modelsError != null -> HudText("models: $modelsError", color = Pawn.Fault, style = HudType.small)
+                models == null -> HudText("loading models…", color = Pawn.Muted, style = HudType.small)
             }
 
             HudRule()
             HudLabel("needs pawn-server", color = Pawn.Muted)
             val caps = PawnSkill.CAPABILITIES
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                HudButton("≡ list", enabled = caps.list) { onRun("sessions") }
-                HudButton("⑂ fork", enabled = caps.fork) { onRun("fork") }
+                HudButton("list", enabled = caps.list) { onRun("sessions") }
+                HudButton("fork", enabled = caps.fork) { onRun("fork") }
                 HudButton("delete", enabled = caps.delete, danger = true) { onRun("delete") }
             }
-            Text(
-                "The server keeps one rolling conversation per device; history, forks and deletes need new endpoints.",
-                color = Pawn.Muted, fontFamily = PawnMono, fontSize = 10.sp,
-            )
+            HudText("The server keeps one rolling conversation per device; history, forks and deletes need new endpoints.", color = Pawn.Muted, style = HudType.micro)
             Spacer(Modifier.height(12.dp))
         }
     }
@@ -135,7 +119,7 @@ fun SessionSheet(
 @Composable
 private fun Field(label: String, value: String, color: Color = Pawn.Text) {
     Row(verticalAlignment = Alignment.Top) {
-        HudLabel(label, size = 9.sp, modifier = Modifier.width(96.dp).padding(top = 2.dp))
-        Text(value, color = color, fontFamily = PawnMono, fontSize = 12.sp)
+        HudLabel(label, modifier = Modifier.width(96.dp).padding(top = 2.dp), style = HudType.micro)
+        HudText(value, color = color, style = HudType.small)
     }
 }

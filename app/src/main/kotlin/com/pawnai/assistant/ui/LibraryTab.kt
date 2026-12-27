@@ -17,8 +17,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -29,7 +27,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pawnai.assistant.playback.AndroidMediaLibrary
@@ -39,6 +36,14 @@ import com.pawnai.assistant.sdk.LibraryOverview
 import com.pawnai.assistant.sdk.LibraryShelf
 import com.pawnai.assistant.sdk.PlaybackSource
 import com.pawnai.assistant.sdk.PlaybackState
+import com.pawnai.assistant.ui.hud.HudButton
+import com.pawnai.assistant.ui.hud.HudLabel
+import com.pawnai.assistant.ui.hud.HudProgress
+import com.pawnai.assistant.ui.hud.HudText
+import com.pawnai.assistant.ui.hud.HudType
+import com.pawnai.assistant.ui.hud.Pawn
+import com.pawnai.assistant.ui.hud.PawnMono
+import com.pawnai.assistant.ui.hud.hudClock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -134,7 +139,7 @@ class LibraryActions(
 /** The LIBRARY tab's rows, inside the Player page's list. */
 fun LazyListScope.libraryTab(b: LibraryBrowser, st: PlaybackState, busy: String, act: LibraryActions) {
     if (!b.linked) {
-        item { HudLabel("not linked to pawn · settings › phone bridge", size = 11.sp) }
+        item { HudLabel("not linked to pawn · settings › phone bridge") }
         return
     }
     item(key = "lib:search") { SearchField(b) }
@@ -149,23 +154,23 @@ private fun LazyListScope.root(b: LibraryBrowser, st: PlaybackState, busy: Strin
             if (b.failed) {
                 HudButton("pawn unreachable · retry", color = Pawn.Amber) { b.refresh() }
             } else {
-                HudLabel("loading…", size = 11.sp)
+                HudLabel("loading…")
             }
         }
         return
     }
     if (o.resume.isNotEmpty()) {
-        item(key = "lib:h:resume") { HudLabel("continue", size = 10.sp) }
+        item(key = "lib:h:resume") { HudLabel("continue", style = HudType.micro) }
         items(o.resume, key = { "lib:r:" + it.track.itemId }) { e ->
             EntryRow(e, now = isNow(st, e), loading = busy == e.track.itemId, showCollection = true, onPlay = { act.play(listOf(e)) }, onNext = { act.next(e) }, onAdd = { act.add(listOf(e)) })
         }
     }
     val shelves = o.shelves.filter { it.count > 0 }
     if (shelves.isNotEmpty()) {
-        item(key = "lib:h:shelves") { HudLabel("shelves", size = 10.sp) }
+        item(key = "lib:h:shelves") { HudLabel("shelves", style = HudType.micro) }
         items(shelves, key = { "lib:s:" + it.id }) { s -> ShelfRow(s) { b.open(Listing(shelfTitle(s.id), shelf = s.id)) } }
     }
-    item(key = "lib:h:cols") { HudLabel(if (o.collections.isEmpty()) "no collections yet · make them in the portal" else "collections", size = 10.sp) }
+    item(key = "lib:h:cols") { HudLabel(if (o.collections.isEmpty()) "no collections yet · make them in the portal" else "collections", style = HudType.micro) }
     items(o.collections, key = { "lib:c:" + it.name }) { c -> CollectionRow(c) { b.open(Listing(c.name, collection = c.name)) } }
 }
 
@@ -173,15 +178,15 @@ private fun LazyListScope.listing(b: LibraryBrowser, l: Listing, st: PlaybackSta
     item(key = "lib:head") {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("‹", color = Pawn.Cyan, fontSize = 22.sp, modifier = Modifier.clickable { b.back() }.padding(end = 10.dp))
+                HudText("‹", color = Pawn.Cyan, modifier = Modifier.clickable { b.back() }.padding(end = 10.dp), style = HudType.display)
                 Column(Modifier.weight(1f)) {
-                    Text(l.title, color = Pawn.Text, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    HudText(l.title, maxLines = 1, style = HudType.lead)
                     val secs = b.entries.sumOf { it.track.seconds ?: 0.0 }
                     val sub = listOfNotNull(
                         if (b.total > 0) "${b.total} items" else null,
                         if (secs > 0 && !b.more) hudClock(secs) else null,
                     ).joinToString(" · ")
-                    if (sub.isNotEmpty()) HudLabel(sub, size = 10.sp)
+                    if (sub.isNotEmpty()) HudLabel(sub, style = HudType.micro)
                 }
             }
             if (b.entries.isNotEmpty()) {
@@ -204,10 +209,10 @@ private fun LazyListScope.listing(b: LibraryBrowser, l: Listing, st: PlaybackSta
             b.failed -> HudButton("pawn unreachable · retry", color = Pawn.Amber) { b.loadMore() }
             b.more -> {
                 LaunchedEffect(b.entries.size) { b.loadMore() }
-                HudLabel("loading…", size = 10.sp)
+                HudLabel("loading…", style = HudType.micro)
             }
-            b.loading -> HudLabel("loading…", size = 10.sp)
-            b.entries.isEmpty() -> HudLabel(if (l.query.isNotEmpty()) "nothing found" else "empty", size = 11.sp)
+            b.loading -> HudLabel("loading…", style = HudType.micro)
+            b.entries.isEmpty() -> HudLabel(if (l.query.isNotEmpty()) "nothing found" else "empty")
         }
     }
 }
@@ -229,9 +234,9 @@ private fun SearchField(b: LibraryBrowser) {
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("⌕", color = Pawn.Cyan, fontSize = 14.sp, modifier = Modifier.padding(end = 8.dp))
+        HudText("⌕", color = Pawn.Cyan, modifier = Modifier.padding(end = 8.dp))
         Box(Modifier.weight(1f)) {
-            if (b.search.isEmpty()) Text("search the library", color = Pawn.Muted, fontFamily = PawnMono, fontSize = 13.sp)
+            if (b.search.isEmpty()) HudText("search the library", color = Pawn.Muted)
             BasicTextField(
                 value = b.search,
                 onValueChange = { b.search = it },
@@ -241,7 +246,7 @@ private fun SearchField(b: LibraryBrowser) {
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        if (b.search.isNotEmpty()) Text("✕", color = Pawn.Muted, fontSize = 13.sp, modifier = Modifier.clickable { b.back() }.padding(start = 8.dp))
+        if (b.search.isNotEmpty()) HudText("✕", color = Pawn.Muted, modifier = Modifier.clickable { b.back() }.padding(start = 8.dp))
     }
 }
 
@@ -274,10 +279,10 @@ private fun BrowseRow(title: String, sub: String, tint: Color, onOpen: () -> Uni
         Box(Modifier.width(4.dp).height(44.dp).background(tint, RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp)))
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-            Text(title, color = Pawn.Text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (sub.isNotBlank()) Text(sub, color = Pawn.Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            HudText(title, maxLines = 1)
+            if (sub.isNotBlank()) HudText(sub, color = Pawn.Muted, maxLines = 1, style = HudType.small)
         }
-        Text("›", color = Pawn.Cyan, fontSize = 18.sp, modifier = Modifier.padding(horizontal = 10.dp))
+        HudText("›", color = Pawn.Cyan, modifier = Modifier.padding(horizontal = 10.dp), style = HudType.lead)
     }
 }
 
@@ -295,9 +300,9 @@ private fun EntryRow(
             .padding(start = 10.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(if (now) "▶" else if (t.kind == "audio") "♪" else "¶", color = if (e.ready) Pawn.Cyan else Pawn.Amber, fontFamily = PawnMono, modifier = Modifier.width(18.dp))
+        HudText(if (now) "▶" else if (t.kind == "audio") "♪" else "¶", color = if (e.ready) Pawn.Cyan else Pawn.Amber, modifier = Modifier.width(18.dp))
         Column(Modifier.weight(1f)) {
-            Text(t.title.ifEmpty { t.itemId }, color = if (now) Pawn.Cyan else Pawn.Text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            HudText(t.title.ifEmpty { t.itemId }, color = if (now) Pawn.Cyan else Pawn.Text, maxLines = 1)
             val dur = t.seconds?.takeIf { it > 0 }
             val hint = when {
                 loading -> "starting…"
@@ -311,13 +316,9 @@ private fun EntryRow(
                     dur?.let(::hudClock),
                 ).joinToString(" · ")
             }
-            if (hint.isNotBlank()) Text(hint, color = if (loading || !e.ready) Pawn.Amber else Pawn.Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (hint.isNotBlank()) HudText(hint, color = if (loading || !e.ready) Pawn.Amber else Pawn.Muted, maxLines = 1, style = HudType.small)
             if (e.ready && dur != null && e.positionS > 5) {
-                LinearProgressIndicator(
-                    progress = { (e.positionS / dur).toFloat().coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth().padding(top = 3.dp, end = 8.dp).height(2.dp),
-                    color = Pawn.Cyan, trackColor = Pawn.CyanDim,
-                )
+                HudProgress(progress = { (e.positionS / dur).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().padding(top = 3.dp, end = 8.dp).height(2.dp), color = Pawn.Cyan)
             }
         }
         RowIcon("⤵", enabled = !loading, onClick = onNext)

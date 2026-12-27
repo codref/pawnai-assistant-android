@@ -30,6 +30,10 @@ import com.pawnai.assistant.runCommonCoreAction
 import com.pawnai.assistant.sdk.Lang
 import com.pawnai.assistant.sdk.LanguageControl
 import com.pawnai.assistant.session.SessionState
+import com.pawnai.assistant.ui.hud.HudScreen
+import com.pawnai.assistant.ui.hud.HudTabStrip
+import com.pawnai.assistant.ui.hud.LocalMotion
+import com.pawnai.assistant.ui.hud.Pawn
 import com.pawnai.assistant.ui.insights.InsightsScreen
 import com.pawnai.assistant.ui.nav.Dest
 import com.pawnai.assistant.ui.nav.NavHost
@@ -46,7 +50,6 @@ import com.pawnai.assistant.ui.settings.RecordingSettingsScreen
 import com.pawnai.assistant.ui.settings.SensorSettingsScreen
 import com.pawnai.assistant.ui.settings.ServerSettingsScreen
 import com.pawnai.assistant.ui.settings.SettingsHome
-import com.pawnai.assistant.ui.settings.SettingsScaffold
 import com.pawnai.assistant.voice.VoiceSetupScreen
 import kotlinx.coroutines.launch
 
@@ -75,7 +78,7 @@ fun MainScreen(model: MainModel, actions: MainActions) {
     Column(Modifier.fillMaxSize().background(Pawn.Void).safeDrawingPadding()) {
         NavHost(nav, Modifier.fillMaxSize()) { dest ->
             if (dest == Dest.Home) HomePages(model, actions, pager)
-            else SettingsScaffold(dest.title, onBack = nav::back) { Page(dest, model, actions) }
+            else HudScreen(dest.title, onBack = nav::back) { Page(dest, model, actions) }
         }
     }
 }

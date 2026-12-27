@@ -9,7 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import com.pawnai.assistant.TurnEntry
 import com.pawnai.assistant.sdk.Card
-import com.pawnai.assistant.ui.Pawn
+import com.pawnai.assistant.ui.hud.Pawn
 
 /** One pickable block: the turn it belongs to ([TurnEntry.atMillis]) and its index among that turn's blocks. */
 data class Pick(val turnAt: Long, val index: Int)

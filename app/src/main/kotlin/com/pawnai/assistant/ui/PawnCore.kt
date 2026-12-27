@@ -34,6 +34,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.pawnai.assistant.session.CoreCue
 import com.pawnai.assistant.session.SessionState
+import com.pawnai.assistant.ui.hud.LocalMotion
+import com.pawnai.assistant.ui.hud.Pawn
+import com.pawnai.assistant.ui.hud.glitch
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlinx.coroutines.flow.Flow
@@ -193,7 +196,7 @@ private fun DrawScope.drawOrb(
     // Core disc.
     drawCircle(c.copy(alpha = 0.18f + 0.5f * stir + 0.2f * breath), 36f * (1 + 0.08f * stir + 0.12f * level + 0.12f * breath - 0.05f), C)
     // One-shot cues.
-    if (beep < 1f) drawCircle(Color(0xFFE8FDFF).copy(alpha = 0.95f * (1 - beep)), 82f * (1 + 0.6f * beep), C, style = Stroke(4f))
+    if (beep < 1f) drawCircle(Pawn.Hot.copy(alpha = 0.95f * (1 - beep)), 82f * (1 + 0.6f * beep), C, style = Stroke(4f))
     if (ack < 1f) drawCircle(c.copy(alpha = 0.8f * (1 - ack)), 40f + 70f * ack, C, style = Stroke(maxOf(3f, 2f * px)))
     // The pawn.
     val glyphA = if (thinking) 0.9f else 0.7f + 0.3f * stir + 0.1f * breath

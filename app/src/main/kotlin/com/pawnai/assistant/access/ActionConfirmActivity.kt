@@ -16,11 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -28,10 +24,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.pawnai.assistant.ui.Pawn
-import com.pawnai.assistant.ui.PawnMono
-import com.pawnai.assistant.ui.PawnTheme
+import com.pawnai.assistant.ui.hud.HudButton
+import com.pawnai.assistant.ui.hud.HudShape
+import com.pawnai.assistant.ui.hud.HudText
+import com.pawnai.assistant.ui.hud.HudType
+import com.pawnai.assistant.ui.hud.Pawn
+import com.pawnai.assistant.ui.hud.PawnTheme
 import java.lang.ref.WeakReference
 import kotlinx.coroutines.delay
 
@@ -65,20 +63,17 @@ class ActionConfirmActivity : ComponentActivity() {
                     Modifier.fillMaxSize().background(Pawn.Void).verticalScroll(rememberScrollState()).padding(24.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Text("PAWN WANTS TO ACT", color = Pawn.Amber, fontFamily = PawnMono, letterSpacing = 3.sp, fontSize = 12.sp)
-                    Text(req.title, color = Pawn.Text, fontSize = 22.sp)
-                    Text(req.subject, color = Pawn.Cyan, fontFamily = PawnMono)
-                    Text(
-                        req.body, color = Pawn.Text, fontSize = 16.sp,
-                        modifier = Modifier.fillMaxWidth()
-                            .background(Pawn.Panel, CutCornerShape(topEnd = 12.dp))
-                            .border(1.dp, Pawn.CyanDim, CutCornerShape(topEnd = 12.dp))
-                            .padding(14.dp),
-                    )
-                    Text("Expires in ${(left / 1000).coerceAtLeast(0)} s", color = Pawn.Muted, fontFamily = PawnMono, fontSize = 12.sp)
+                    HudText("PAWN WANTS TO ACT", color = Pawn.Amber, style = HudType.label)
+                    HudText(req.title, style = HudType.display)
+                    HudText(req.subject, color = Pawn.Cyan)
+                    HudText(req.body, modifier = Modifier.fillMaxWidth()
+                            .background(Pawn.Panel, HudShape)
+                            .border(1.dp, Pawn.CyanDim, HudShape)
+                            .padding(14.dp), style = HudType.lead)
+                    HudText("Expires in ${(left / 1000).coerceAtLeast(0)} s", color = Pawn.Muted, style = HudType.small)
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Button(onClick = ::verify) { Text(req.confirmLabel) }
-                        OutlinedButton(onClick = { answer(false) }) { Text("Don't send") }
+                        HudButton(req.confirmLabel, filled = true, onClick = ::verify)
+                        HudButton("Don't send") { answer(false) }
                     }
                 }
             }

@@ -1,6 +1,7 @@
 package com.pawnai.assistant.ui.nav
 
 import androidx.compose.runtime.mutableStateListOf
+import com.pawnai.assistant.ui.hud.Pawn
 
 /** The settings pages, in the order the settings list shows them. */
 enum class SettingsPage(val title: String) {

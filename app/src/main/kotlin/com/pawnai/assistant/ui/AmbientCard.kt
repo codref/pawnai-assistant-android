@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,13 +26,26 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pawnai.assistant.AppContainer
 import com.pawnai.assistant.recorder.ambient.AmbientMonitor
 import com.pawnai.assistant.recorder.ambient.AmbientSnapshot
 import com.pawnai.assistant.recorder.ambient.AmbientState
 import com.pawnai.assistant.recorder.ambient.Candidate
+import com.pawnai.assistant.ui.hud.HudButton
+import com.pawnai.assistant.ui.hud.HudCard
+import com.pawnai.assistant.ui.hud.HudFold
+import com.pawnai.assistant.ui.hud.HudIcon
+import com.pawnai.assistant.ui.hud.HudIconButton
+import com.pawnai.assistant.ui.hud.HudIcons
+import com.pawnai.assistant.ui.hud.HudLabel
+import com.pawnai.assistant.ui.hud.HudLine
+import com.pawnai.assistant.ui.hud.HudText
+import com.pawnai.assistant.ui.hud.HudTinyShape
+import com.pawnai.assistant.ui.hud.HudToggle
+import com.pawnai.assistant.ui.hud.HudType
+import com.pawnai.assistant.ui.hud.Pawn
+import com.pawnai.assistant.ui.hud.hudClock
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.delay
@@ -97,7 +109,7 @@ fun AmbientCard(app: AppContainer, modifier: Modifier = Modifier) {
         hostError != null -> "error" to Pawn.Fault
         !on -> "off" to Pawn.Muted
         snap.paused != null -> "paused · ${pauseText(snap.paused)}" to Pawn.Amber
-        live -> "● rec " + hudClock(((now - (startedMs(cur) ?: now)) / 1000.0)) to Pawn.Rec
+        live -> "rec " + hudClock(((now - (startedMs(cur) ?: now)) / 1000.0)) to Pawn.Rec
         else -> "listening" to Pawn.Cyan
     }
 
@@ -113,23 +125,22 @@ fun AmbientCard(app: AppContainer, modifier: Modifier = Modifier) {
                 Modifier.weight(1f).clickable { expanded = !expanded; prefs.edit().putBoolean("ambient_expanded", expanded).apply() },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                HudLabel(if (expanded) "▾ ambient" else "▸ ambient", color = Pawn.Muted, size = 10.sp)
+                HudIcon(if (expanded) HudIcons.Down else HudIcons.Chevron, null, tint = Pawn.Muted, size = 14.dp)
+                Spacer(Modifier.width(6.dp))
+                HudLabel("ambient")
                 Spacer(Modifier.width(8.dp))
-                HudLabel(head, color = tone, size = 12.sp)
+                HudLabel(head, color = tone)
                 if (!expanded && cur != null && cur.title.isNotBlank()) {
                     Spacer(Modifier.width(6.dp))
-                    Text(cur.title, color = Pawn.Text, fontSize = 12.sp, maxLines = 1)
+                    HudText(cur.title, maxLines = 1, style = HudType.small)
                 }
             }
-            if (on) Text(
-                "〰", color = if (wave) Pawn.Cyan else Pawn.Muted, fontSize = 16.sp,
-                modifier = Modifier.clickable { wave = !wave; prefs.edit().putBoolean("ambient_wave", wave).apply() }.padding(horizontal = 6.dp),
-            )
+            if (on) HudIconButton(HudIcons.Wave, "Waveform", tint = if (wave) Pawn.Cyan else Pawn.Muted) { wave = !wave; prefs.edit().putBoolean("ambient_wave", wave).apply() }
             HudToggle(on, { v -> scope.launch { runCatching { amb.setEnabled(v) }.onFailure { error = it.message } } }, on = Pawn.Cyan)
         }
         if (!expanded) return@HudCard
 
-        hostError?.let { Text(it, color = Pawn.Fault, fontSize = 11.sp) }
+        hostError?.let { HudText(it, color = Pawn.Fault, style = HudType.small) }
         if (on) HealthLine(app, snap)
         if (on && wave) {
             Spacer(Modifier.height(4.dp))
@@ -140,36 +151,30 @@ fun AmbientCard(app: AppContainer, modifier: Modifier = Modifier) {
         // -- the conversation being captured
         if (cur != null) {
             Spacer(Modifier.height(6.dp))
-            Text(cur.title.ifBlank { "Conversation" }, color = Pawn.Text, fontSize = 14.sp)
+            HudText(cur.title.ifBlank { "Conversation" })
             Row(verticalAlignment = Alignment.CenterVertically) {
-                HudLabel("since ${hhmm(cur.startedAt)} · ${mins(cur.speechS)} speech · ", size = 10.sp)
-                HudLabel(VERDICT[cur.state] ?: cur.state, color = verdictColor(cur.state), size = 10.sp)
+                HudLabel("since ${hhmm(cur.startedAt)} · ${mins(cur.speechS)} speech · ", style = HudType.micro)
+                HudLabel(VERDICT[cur.state] ?: cur.state, color = verdictColor(cur.state), style = HudType.micro)
             }
-            if (cur.reason.isNotBlank()) Text(cur.reason, color = Pawn.Muted, fontSize = 11.sp)
+            if (cur.reason.isNotBlank()) HudText(cur.reason, color = Pawn.Muted, style = HudType.small)
             if (cur.state != AmbientState.DISCARDED) CandidateControls(app, cur, live = true, onError = { error = it })
         } else if (on && snap.paused == null) {
             Spacer(Modifier.height(4.dp))
-            HudLabel("waiting for a conversation…", size = 10.sp)
+            HudLabel("waiting for a conversation…", style = HudType.micro)
         }
 
-        error?.let { Text(it, color = Pawn.Fault, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp)) }
+        error?.let { HudText(it, color = Pawn.Fault, modifier = Modifier.padding(top = 4.dp), style = HudType.small) }
 
         // -- to review
         if (review.isNotEmpty()) {
             Spacer(Modifier.height(6.dp))
-            HudLabel(
-                (if (reviewOpen) "▾ " else "▸ ") + "${review.size} conversation${if (review.size > 1) "s" else ""} to review",
-                color = Pawn.Amber, size = 10.sp, modifier = Modifier.clickable { reviewOpen = !reviewOpen }.padding(vertical = 2.dp),
-            )
+            HudFold("${review.size} conversation${if (review.size > 1) "s" else ""} to review", reviewOpen, { reviewOpen = !reviewOpen }, color = Pawn.Amber)
             if (reviewOpen) review.take(8).forEach { c ->
                 Column(Modifier.padding(top = 4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(6.dp).background(verdictColor(c.state), HudTinyShape))
                         Spacer(Modifier.width(6.dp))
-                        Text(
-                            (c.title.ifBlank { c.label ?: "Conversation" }) + " · ${hhmm(c.startedAt)} · ${mins(c.durationS)}",
-                            color = Pawn.Text, fontSize = 12.sp, maxLines = 1, modifier = Modifier.weight(1f),
-                        )
+                        HudText((c.title.ifBlank { c.label ?: "Conversation" }) + " · ${hhmm(c.startedAt)} · ${mins(c.durationS)}", maxLines = 1, modifier = Modifier.weight(1f), style = HudType.small)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(start = 12.dp, top = 3.dp)) {
                         HudButton("keep", color = Pawn.Speak) { act { amb.monitor.promote(c.id) } }
@@ -204,9 +209,9 @@ private fun HealthLine(app: AppContainer, snap: AmbientSnapshot) {
         add("keeps ${amb.settings.retentionDays.let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() }}d" to Pawn.Muted)
     }
     Row(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        parts.forEach { (t, c) -> HudLabel(t, color = c, size = 9.sp) }
+        parts.forEach { (t, c) -> HudLabel(t, color = c, style = HudType.micro) }
     }
-    blocker?.let { Text(it, color = Pawn.Muted, fontSize = 10.sp, fontFamily = PawnMono) }
+    blocker?.let { HudText(it, color = Pawn.Muted, style = HudType.micro) }
 }
 
 /** Name field, Keep, Cut & send, Discard (two taps) for the open conversation. */
@@ -220,7 +225,7 @@ private fun CandidateControls(app: AppContainer, cur: Candidate, live: Boolean, 
     val typed = name.trim().ifEmpty { null }
 
     Spacer(Modifier.height(6.dp))
-    HudField(name, { name = it; editing = true }, "name (optional)") {
+    HudLine(name, { name = it; editing = true }, "name (optional)") {
         editing = false
         val l = name.trim()
         if (l.isNotEmpty() && l != cur.label) act { monitor.rename(cur.id, l) }
@@ -228,7 +233,7 @@ private fun CandidateControls(app: AppContainer, cur: Candidate, live: Boolean, 
     Spacer(Modifier.height(6.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         if (cur.state in CAN_KEEP) HudButton("keep", color = Pawn.Speak) { editing = false; act { monitor.promote(cur.id, typed) } }
-        if (live) HudButton("⇪ cut & send", color = Pawn.Rec) { editing = false; act { monitor.cut(typed) } }
+        if (live) HudButton("cut & send", color = Pawn.Rec, icon = HudIcons.Send) { editing = false; act { monitor.cut(typed) } }
         Spacer(Modifier.weight(1f))
         ConfirmDiscard { act { monitor.discard(cur.id) } }
     }

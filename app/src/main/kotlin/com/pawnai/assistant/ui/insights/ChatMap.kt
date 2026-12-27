@@ -11,8 +11,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.CutCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -26,14 +24,15 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.pawnai.assistant.pawn
 import com.pawnai.assistant.phonebridge.MapBlock
 import com.pawnai.assistant.phonebridge.MapPoint
 import com.pawnai.assistant.phonebridge.PlacesData
-import com.pawnai.assistant.ui.Pawn
-import com.pawnai.assistant.ui.PawnMono
+import com.pawnai.assistant.ui.hud.HudShape
+import com.pawnai.assistant.ui.hud.HudText
+import com.pawnai.assistant.ui.hud.HudType
+import com.pawnai.assistant.ui.hud.Pawn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
@@ -106,17 +105,17 @@ fun ChatMap(block: MapBlock, modifier: Modifier = Modifier) {
         view.overlays.addAll(0, track)
         pins.pins = shown.map { p ->
             if (p.kind == "parking") Pin(p.lat, p.lon, "P", Pawn.Amber.toArgb(), ring = true)
-            else Pin(p.lat, p.lon, p.label ?: "◎", Pawn.Speak.toArgb(), ring = false)
+            else Pin(p.lat, p.lon, p.label ?: "•", Pawn.Speak.toArgb(), ring = false)
         }
         frame(view, shown.map { it.lat to it.lon } + data?.path.orEmpty().flatten())
         view.invalidate()
     }
 
     Column(modifier) {
-        block.title?.let { Text(it.uppercase(), color = Pawn.Muted, fontFamily = PawnMono, fontSize = 11.sp) }
+        block.title?.let { HudText(it.uppercase(), color = Pawn.Muted, style = HudType.small) }
         Box(
             Modifier.fillMaxWidth().height(180.dp).padding(top = 4.dp)
-                .border(1.dp, Pawn.CyanDim, CutCornerShape(topEnd = 8.dp)).clipToBounds(),
+                .border(1.dp, Pawn.CyanDim, HudShape).clipToBounds(),
         ) {
             AndroidView({ view }, Modifier.fillMaxSize())
             // On top of the map: takes taps, lets drags through to the list.
@@ -131,7 +130,7 @@ fun ChatMap(block: MapBlock, modifier: Modifier = Modifier) {
                 ).joinToString(" · ")
             else -> null
         }
-        foot?.let { Text(it, color = Pawn.Muted, fontFamily = PawnMono, fontSize = 11.sp) }
+        foot?.let { HudText(it, color = Pawn.Muted, style = HudType.small) }
     }
 }
 

@@ -20,7 +20,7 @@ import com.pawnai.assistant.sdk.Lang
 import com.pawnai.assistant.session.AssistantService
 import com.pawnai.assistant.ui.MainActions
 import com.pawnai.assistant.ui.MainScreen
-import com.pawnai.assistant.ui.PawnTheme
+import com.pawnai.assistant.ui.hud.PawnTheme
 import com.pawnai.assistant.ui.nav.Dest
 import com.pawnai.assistant.ui.nav.SettingsPage
 import kotlinx.coroutines.launch

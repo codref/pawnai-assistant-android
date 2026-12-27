@@ -7,19 +7,21 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pawnai.assistant.audio.MicHub
 import com.pawnai.assistant.recorder.GainSetting
 import com.pawnai.assistant.recorder.InputGain
+import com.pawnai.assistant.ui.hud.HudChip
+import com.pawnai.assistant.ui.hud.HudLabel
+import com.pawnai.assistant.ui.hud.HudSlider
+import com.pawnai.assistant.ui.hud.HudType
+import com.pawnai.assistant.ui.hud.Pawn
 import kotlin.math.roundToInt
 
 /**
@@ -31,18 +33,10 @@ fun GainKnob(gain: InputGain, accent: Color, modifier: Modifier = Modifier) {
     val s by gain.setting.collectAsStateWithLifecycle()
     val applied by gain.appliedDb.collectAsStateWithLifecycle()
     Row(modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        HudLabel("gain", size = 10.sp)
+        HudLabel("gain", style = HudType.micro)
         Spacer(Modifier.width(6.dp))
         HudChip("AUTO", if (s.auto) accent else Pawn.Muted, filled = s.auto) { gain.update { it.copy(auto = !it.auto) } }
-        Slider(
-            value = s.db,
-            onValueChange = { v -> gain.update { it.copy(db = v.roundToInt().toFloat()) } },
-            valueRange = 0f..GainSetting.MAX_DB,
-            colors = SliderDefaults.colors(
-                thumbColor = accent, activeTrackColor = accent.copy(alpha = 0.7f), inactiveTrackColor = Pawn.CyanDim.copy(alpha = 0.4f),
-            ),
-            modifier = Modifier.weight(1f).height(28.dp).padding(horizontal = 6.dp),
-        )
+        HudSlider(value = s.db, onValueChange = { v -> gain.update { it.copy(db = v.roundToInt().toFloat()) } }, valueRange = 0f..GainSetting.MAX_DB, modifier = Modifier.weight(1f).height(28.dp).padding(horizontal = 6.dp))
         Column2(
             top = if (s.auto) "+${fmt(applied)} dB" else "+${s.db.roundToInt()} dB",
             bottom = if (s.auto) "≤${s.db.roundToInt()} · ${micName()}" else micName(),
@@ -54,8 +48,8 @@ fun GainKnob(gain: InputGain, accent: Color, modifier: Modifier = Modifier) {
 @Composable
 private fun Column2(top: String, bottom: String, color: Color) {
     Column(horizontalAlignment = Alignment.End) {
-        HudLabel(top, color = color, size = 11.sp)
-        HudLabel(bottom, size = 9.sp)
+        HudLabel(top, color = color)
+        HudLabel(bottom, style = HudType.micro)
     }
 }
 

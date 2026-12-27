@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -20,7 +19,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -29,6 +27,13 @@ import com.pawnai.assistant.AppContainer
 import com.pawnai.assistant.recorder.ChunkStatus
 import com.pawnai.assistant.recording.TranscriptView
 import com.pawnai.assistant.skills.pawn.TranscriptTurn
+import com.pawnai.assistant.ui.hud.HudIconButton
+import com.pawnai.assistant.ui.hud.HudIcons
+import com.pawnai.assistant.ui.hud.HudLabel
+import com.pawnai.assistant.ui.hud.HudText
+import com.pawnai.assistant.ui.hud.HudType
+import com.pawnai.assistant.ui.hud.Pawn
+import com.pawnai.assistant.ui.hud.hudClock
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -64,7 +69,7 @@ fun FollowTranscript(app: AppContainer, session: String, active: Boolean) {
 fun TranscriptLines(view: TranscriptView, maxTurns: Int? = null, pending: Int = 0, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
         val turns = if (maxTurns == null) view.turns else view.turns.takeLast(maxTurns)
-        if (maxTurns != null && view.turns.size > maxTurns) HudLabel("… ${view.turns.size - maxTurns} earlier turns", size = 10.sp)
+        if (maxTurns != null && view.turns.size > maxTurns) HudLabel("… ${view.turns.size - maxTurns} earlier turns", style = HudType.micro)
         turns.forEach { TurnLine(it) }
         TranscriptFooter(view, pending)
     }
@@ -73,12 +78,8 @@ fun TranscriptLines(view: TranscriptView, maxTurns: Int? = null, pending: Int = 
 @Composable
 private fun TurnLine(t: TranscriptTurn) {
     Row(verticalAlignment = Alignment.Top) {
-        Text(
-            "[${hudClock(t.start)}] ${speakerTag(t)}",
-            color = speakerColor(t.label), fontFamily = PawnMono, fontSize = 11.sp,
-            modifier = Modifier.width(96.dp),
-        )
-        Text(t.text, color = Pawn.Text, fontSize = 13.sp, modifier = Modifier.weight(1f))
+        HudText("[${hudClock(t.start)}] ${speakerTag(t)}", color = speakerColor(t.label), modifier = Modifier.width(96.dp), style = HudType.small)
+        HudText(t.text, modifier = Modifier.weight(1f))
     }
 }
 
@@ -87,10 +88,10 @@ private fun TranscriptFooter(view: TranscriptView, pending: Int) {
     val parts = buildList {
         if (pending > 0) add("⧗ $pending chunk${if (pending > 1) "s" else ""} transcribing")
         if (view.turns.isEmpty() && pending == 0 && view.error == null) add(if (view.loading) "reading…" else "no transcript yet")
-        if (view.loading && view.turns.isNotEmpty()) add("↻")
+        if (view.loading && view.turns.isNotEmpty()) add("updating")
     }
-    if (parts.isNotEmpty()) HudLabel(parts.joinToString(" · "), color = Pawn.Think, size = 10.sp)
-    view.error?.let { Text("transcript: $it", color = Pawn.Amber, fontSize = 11.sp) }
+    if (parts.isNotEmpty()) HudLabel(parts.joinToString(" · "), color = Pawn.Think, style = HudType.micro)
+    view.error?.let { HudText("transcript: $it", color = Pawn.Amber, style = HudType.small) }
 }
 
 /** Chunks sent for transcription that the server hasn't transcribed yet. */
@@ -109,15 +110,12 @@ fun TranscriptScreen(app: AppContainer, session: String) {
     LaunchedEffect(view.turns.size) { if (view.turns.isNotEmpty()) list.animateScrollToItem(view.turns.size - 1) }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            HudLabel(session, color = Pawn.Cyan, size = 12.sp, modifier = Modifier.weight(1f))
-            if (live) HudLabel("● live", color = Pawn.Rec, size = 11.sp)
+            HudLabel(session, color = Pawn.Cyan, modifier = Modifier.weight(1f))
+            if (live) HudLabel("live", color = Pawn.Rec)
             Spacer(Modifier.width(8.dp))
-            HudButton("↻", enabled = !view.loading) { scope.launch { app.transcripts.refresh(session) } }
+            HudIconButton(HudIcons.Refresh, "Refresh", enabled = !view.loading) { scope.launch { app.transcripts.refresh(session) } }
         }
-        HudLabel(
-            "${view.turns.size} turns · ${hudClock(view.duration)} transcribed" + (if (view.files > 0) " · ${view.files} files" else ""),
-            size = 10.sp, modifier = Modifier.padding(vertical = 4.dp),
-        )
+        HudLabel("${view.turns.size} turns · ${hudClock(view.duration)} transcribed" + (if (view.files > 0) " · ${view.files} files" else ""), modifier = Modifier.padding(vertical = 4.dp), style = HudType.micro)
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(view.turns) { TurnLine(it) }
             item { TranscriptFooter(view, pendingChunks(queued, view)) }

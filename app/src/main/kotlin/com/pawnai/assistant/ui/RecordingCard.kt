@@ -2,20 +2,14 @@ package com.pawnai.assistant.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,15 +21,25 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pawnai.assistant.AppContainer
 import com.pawnai.assistant.recorder.ChunkInfo
 import com.pawnai.assistant.recorder.ChunkStatus
+import com.pawnai.assistant.ui.hud.HudButton
+import com.pawnai.assistant.ui.hud.HudCard
+import com.pawnai.assistant.ui.hud.HudFold
+import com.pawnai.assistant.ui.hud.HudIconButton
+import com.pawnai.assistant.ui.hud.HudIcons
+import com.pawnai.assistant.ui.hud.HudLabel
+import com.pawnai.assistant.ui.hud.HudLine
+import com.pawnai.assistant.ui.hud.HudTag
+import com.pawnai.assistant.ui.hud.HudText
+import com.pawnai.assistant.ui.hud.HudTinyShape
+import com.pawnai.assistant.ui.hud.HudType
+import com.pawnai.assistant.ui.hud.Pawn
+import com.pawnai.assistant.ui.hud.hudClock
+import com.pawnai.assistant.ui.hud.rememberBlink
 import kotlinx.coroutines.launch
 
 /**
@@ -67,19 +71,13 @@ fun RecordingCard(app: AppContainer, onTranscript: (String) -> Unit, modifier: M
                 Box(Modifier.size(8.dp).alpha(rememberBlink()).background(Pawn.Rec, HudTinyShape))
                 Spacer(Modifier.width(6.dp))
             }
-            HudLabel(
-                (if (s.recording) "rec " else "take ") + hudClock(s.elapsedSec),
-                color = if (s.recording) Pawn.Rec else Pawn.Muted, size = 12.sp,
-            )
+            HudLabel((if (s.recording) "rec " else "take ") + hudClock(s.elapsedSec), color = if (s.recording) Pawn.Rec else Pawn.Muted)
             Spacer(Modifier.width(8.dp))
-            Text(
-                s.label, color = Pawn.Text, fontFamily = PawnMono, fontSize = 13.sp, maxLines = 1,
-                modifier = Modifier.weight(1f),
-            )
-            if (s.live) Badge("live ${s.chunkSeconds}s", Pawn.Think)
+            HudText(s.label, maxLines = 1, modifier = Modifier.weight(1f))
+            if (s.live) HudTag("live ${s.chunkSeconds}s", Pawn.Think)
             if (!s.recording) {
                 Spacer(Modifier.width(6.dp))
-                Text("✕", color = Pawn.Muted, fontSize = 16.sp, modifier = Modifier.clickable { app.recorder.dismiss() }.padding(4.dp))
+                HudIconButton(HudIcons.Close, "Dismiss", tint = Pawn.Muted, size = 16.dp) { app.recorder.dismiss() }
             }
         }
         if (s.recording) {
@@ -92,37 +90,34 @@ fun RecordingCard(app: AppContainer, onTranscript: (String) -> Unit, modifier: M
         ChunkStrip(s.chunks, s.recording)
         val sent = s.chunks.count { it.status == ChunkStatus.UPLOADED || it.status == ChunkStatus.QUEUED }
         val local = s.chunks.count { it.status == ChunkStatus.LOCAL }
-        HudLabel(
-            listOfNotNull(
+        HudLabel(listOfNotNull(
                 "${s.chunks.size} chunk${if (s.chunks.size == 1) "" else "s"}",
                 sent.takeIf { it > 0 }?.let { "$it sent" },
                 local.takeIf { it > 0 }?.let { "$it on phone" },
                 s.notes.takeIf { it > 0 }?.let { "$it notes" },
                 "sent for transcription".takeIf { s.published },
-            ).joinToString(" · "),
-            color = Pawn.Text, size = 10.sp, modifier = Modifier.padding(top = 3.dp),
-        )
-        s.lastError?.let { Text(it, color = Pawn.Amber, fontSize = 11.sp) }
+            ).joinToString(" · "), color = Pawn.Text, modifier = Modifier.padding(top = 3.dp), style = HudType.micro)
+        s.lastError?.let { HudText(it, color = Pawn.Amber, style = HudType.small) }
 
         // -- actions
         if (s.recording) {
             Spacer(Modifier.height(6.dp))
             if (noting) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    HudField(note, { note = it }, "note at ${hudClock(s.elapsedSec)}", Modifier.weight(1f)) {
+                    HudLine(note, { note = it }, "note at ${hudClock(s.elapsedSec)}", Modifier.weight(1f)) {
                         val t = note.trim()
                         if (t.isNotEmpty()) scope.launch { runCatching { app.recorder.note(t) } }
                         note = ""; noting = false
                     }
                     Spacer(Modifier.width(6.dp))
-                    HudButton("✕", color = Pawn.Muted) { note = ""; noting = false }
+                    HudIconButton(HudIcons.Close, "Cancel the note", tint = Pawn.Muted) { note = ""; noting = false }
                 }
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    HudButton("⇪ save chunk") { scope.launch { runCatching { app.recorder.flush() } } }
-                    HudButton("✎ note") { noting = true }
+                    HudButton("save", icon = HudIcons.Send) { scope.launch { runCatching { app.recorder.flush() } } }
+                    HudButton("note", icon = HudIcons.Edit) { noting = true }
                     Spacer(Modifier.weight(1f))
-                    HudButton(if (confirmStop) "stop?" else "■ stop", danger = true) {
+                    HudButton(if (confirmStop) "stop?" else "stop", danger = true, icon = HudIcons.Stop) {
                         if (s.elapsedSec < 60 || confirmStop) scope.launch { runCatching { app.recorder.stop() } }
                         else confirmStop = true
                     }
@@ -136,14 +131,13 @@ fun RecordingCard(app: AppContainer, onTranscript: (String) -> Unit, modifier: M
             FollowTranscript(app, s.label, following)
             val view by app.transcripts.view(s.label).collectAsStateWithLifecycle()
             Spacer(Modifier.height(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { showTranscript = !showTranscript }) {
-                HudLabel((if (showTranscript) "▾ " else "▸ ") + "transcript · ${view.turns.size}", color = Pawn.Think, size = 10.sp, modifier = Modifier.weight(1f))
-                HudLabel("open ›", color = Pawn.Cyan, size = 10.sp, modifier = Modifier.clickable { onTranscript(s.label) }.padding(4.dp))
+            HudFold("transcript · ${view.turns.size}", showTranscript, { showTranscript = !showTranscript }, color = Pawn.Think) {
+                HudButton("open", quiet = true) { onTranscript(s.label) }
             }
             if (showTranscript) TranscriptLines(view, maxTurns = 4, pending = pendingChunks(queued, view), modifier = Modifier.padding(top = 2.dp))
         } else if (!s.recording && s.published && canTranscript) {
             Spacer(Modifier.height(6.dp))
-            HudButton("view transcript ›") { onTranscript(s.label) }
+            HudButton("view transcript") { onTranscript(s.label) }
         }
     }
 }
@@ -154,7 +148,7 @@ private fun ChunkStrip(chunks: List<ChunkInfo>, recording: Boolean) {
     val shown = chunks.takeLast(24)
     val blink = rememberBlink(700)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        if (chunks.size > shown.size) HudLabel("+${chunks.size - shown.size}", size = 9.sp)
+        if (chunks.size > shown.size) HudLabel("+${chunks.size - shown.size}", style = HudType.micro)
         shown.forEach { c ->
             val color = chunkColor(c.status)
             Box(
@@ -176,39 +170,4 @@ private fun chunkColor(s: ChunkStatus): Color = when (s) {
     ChunkStatus.LOCAL -> Pawn.Amber
 }
 
-@Composable
-fun Badge(text: String, color: Color) {
-    Box(Modifier.border(1.dp, color, HudTinyShape).padding(horizontal = 5.dp, vertical = 1.dp)) {
-        Text(text.uppercase(), color = color, fontFamily = PawnMono, fontSize = 9.sp, letterSpacing = 1.sp)
-    }
-}
 
-/** A one-line HUD text field (monospace, sunken) that submits on IME done. */
-@Composable
-fun HudField(
-    value: String,
-    onChange: (String) -> Unit,
-    placeholder: String,
-    modifier: Modifier = Modifier,
-    onDone: () -> Unit,
-) {
-    BasicTextField(
-        value = value,
-        onValueChange = onChange,
-        singleLine = true,
-        textStyle = TextStyle(color = Pawn.Text, fontFamily = PawnMono, fontSize = 13.sp),
-        cursorBrush = SolidColor(Pawn.Cyan),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { onDone() }),
-        modifier = modifier,
-        decorationBox = { inner ->
-            Box(
-                Modifier.fillMaxWidth().background(Pawn.Well, HudSmallShape).border(1.dp, Pawn.CyanDim, HudSmallShape)
-                    .padding(horizontal = 8.dp, vertical = 7.dp),
-            ) {
-                if (value.isEmpty()) Text(placeholder, color = Pawn.Muted, fontFamily = PawnMono, fontSize = 13.sp)
-                inner()
-            }
-        },
-    )
-}

@@ -17,12 +17,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -37,7 +31,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -49,8 +42,15 @@ import com.pawnai.assistant.bridge.PawnNotificationListener
 import com.pawnai.assistant.pawn
 import com.pawnai.assistant.phonebridge.EventKind
 import com.pawnai.assistant.phonebridge.LiveTools
-import com.pawnai.assistant.ui.Pawn
-import com.pawnai.assistant.ui.PawnMono
+import com.pawnai.assistant.ui.hud.HudButton
+import com.pawnai.assistant.ui.hud.HudCheck
+import com.pawnai.assistant.ui.hud.HudDialog
+import com.pawnai.assistant.ui.hud.HudFold
+import com.pawnai.assistant.ui.hud.HudText
+import com.pawnai.assistant.ui.hud.HudToggle
+import com.pawnai.assistant.ui.hud.HudType
+import com.pawnai.assistant.ui.hud.Pawn
+import com.pawnai.assistant.ui.hud.SectionHeader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -175,24 +175,18 @@ fun PhoneBridgeSettingsScreen(app: AppContainer) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(
-            "Shares what you pick with your pawn-server, so Pawn can remember it and answer about it " +
-                "(\"who texted me today?\"). Nothing is sent until you register and switch on a category.",
-            color = Pawn.Muted, fontSize = 13.sp,
-        )
+        HudText("Shares what you pick with your pawn-server, so Pawn can remember it and answer about it " +
+                "(\"who texted me today?\"). Nothing is sent until you register and switch on a category.", color = Pawn.Muted)
 
         SectionHeader("This phone")
-        Text(
-            when {
-                state.registered -> "✓ registered · ${state.deviceId.take(8)}"
+        HudText(when {
+                state.registered -> "registered · ${state.deviceId.take(8)}"
                 !bridge.serverConfigured -> "Set the pawn-server URL first (Pawn server page)"
                 !bridge.canRegister -> "Set the pawn-server token first (Pawn server page)"
                 else -> "not registered"
-            },
-            color = if (state.registered) Pawn.Speak else Pawn.Amber, fontFamily = PawnMono, fontSize = 12.sp,
-        )
+            }, color = if (state.registered) Pawn.Speak else Pawn.Amber, style = HudType.small)
         if (!state.registered) {
-            OutlinedButton(enabled = bridge.canRegister && !busy, onClick = { run("Register") { bridge.register() } }) { Text("Register phone") }
+            HudButton("Register phone", enabled = bridge.canRegister && !busy) { run("Register") { bridge.register() } }
         }
 
         ToggleRow(
@@ -209,32 +203,24 @@ fun PhoneBridgeSettingsScreen(app: AppContainer) {
                 if (want) turnOn(kind) else bridge.setCategory(kind, false)
             }
             if (problem == "needs notification access") {
-                TextButton(onClick = { runCatching { context.startActivity(BridgePermissions.listenerSettingsIntent(context)) } }) {
-                    Text("Grant notification access")
-                }
+                HudButton("Grant notification access", quiet = true) { runCatching { context.startActivity(BridgePermissions.listenerSettingsIntent(context)) } }
             }
             if (kind == EventKind.NOTIFICATION && on && state.enabled) AppPicker(state.notificationPackages) { app.bridgeSettings.setNotificationPackages(it) }
         }
 
         SectionHeader("Live tools")
-        Text(
-            "Lets Pawn ask this phone for something right now. pawn-server wakes the phone through " +
-                "UnifiedPush: install the ntfy app and point it at your ntfy server.",
-            color = Pawn.Muted, fontSize = 13.sp,
-        )
+        HudText("Lets Pawn ask this phone for something right now. pawn-server wakes the phone through " +
+                "UnifiedPush: install the ntfy app and point it at your ntfy server.", color = Pawn.Muted)
         val distributor = remember(resumed, state.pushEndpoint) { bridge.distributor }
         val installed = remember(resumed) { bridge.distributorsInstalled }
-        Text(
-            when {
-                state.pushEndpoint.isNotEmpty() -> "✓ push connected" + (distributor?.let { " · $it" } ?: "")
+        HudText(when {
+                state.pushEndpoint.isNotEmpty() -> "push connected" + (distributor?.let { " · $it" } ?: "")
                 !installed -> "no push distributor: install ntfy"
                 state.pushError.isNotEmpty() -> state.pushError
                 else -> "push not connected"
-            },
-            color = if (state.pushEndpoint.isNotEmpty()) Pawn.Speak else Pawn.Amber, fontFamily = PawnMono, fontSize = 12.sp,
-        )
+            }, color = if (state.pushEndpoint.isNotEmpty()) Pawn.Speak else Pawn.Amber, style = HudType.small)
         if (state.pushEndpoint.isEmpty() && state.liveTools.isNotEmpty()) {
-            OutlinedButton(enabled = installed, onClick = { if (bridge.connectPush()) status = "Connecting push…" }) { Text("Connect push") }
+            HudButton("Connect push", enabled = installed) { if (bridge.connectPush()) status = "Connecting push…" }
         }
         // MIUI and other battery savers kill the distributor's connection: wake-ups are then lost and
         // Pawn's commands only arrive when the app asks for them (after each answer from the server).
@@ -247,17 +233,14 @@ fun PhoneBridgeSettingsScreen(app: AppContainer) {
             } ?: false
         }
         if (state.pushEndpoint.isNotEmpty() && throttled) {
-            Text(
-                "⚠ battery optimisation is on for $distributor: the system may stop it and push wake-ups get lost. " +
-                    "Set its battery use to \"No restrictions\".",
-                color = Pawn.Amber, fontSize = 12.sp,
-            )
-            OutlinedButton(onClick = {
+            HudText("Battery optimisation is on for $distributor: the system may stop it and push wake-ups get lost. " +
+                    "Set its battery use to \"No restrictions\".", color = Pawn.Amber, style = HudType.small)
+            HudButton("Open $distributor settings") {
                 ctx.startActivity(
                     Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$distributor"))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
-            }) { Text("Open $distributor settings") }
+            }
         }
         LiveTools.all.filter { bridge.tools.supported(it) }.forEach { tool ->
             val on = tool in state.liveTools
@@ -284,29 +267,22 @@ fun PhoneBridgeSettingsScreen(app: AppContainer) {
         ) { want -> link.useServerModel = want; serverModel = want }
 
         SectionHeader("Sync")
-        Text(
-            "Last sync: " + if (state.lastSyncMs == 0L) "never" else DateUtils.getRelativeTimeSpanString(state.lastSyncMs).toString() +
-                " · $pending queued",
-            color = Pawn.Text, fontFamily = PawnMono, fontSize = 12.sp,
-        )
-        if (state.lastError.isNotEmpty()) Text("Last error: ${state.lastError}", color = Pawn.Amber, fontFamily = PawnMono, fontSize = 12.sp)
-        OutlinedButton(enabled = state.enabled && state.registered, onClick = { BridgeWork.now(context); status = "Upload queued" }) { Text("Send now") }
+        HudText("Last sync: " + if (state.lastSyncMs == 0L) "never" else DateUtils.getRelativeTimeSpanString(state.lastSyncMs).toString() +
+                " · $pending queued", style = HudType.small)
+        if (state.lastError.isNotEmpty()) HudText("Last error: ${state.lastError}", color = Pawn.Amber, style = HudType.small)
+        HudButton("Send now", enabled = state.enabled && state.registered) { BridgeWork.now(context); status = "Upload queued" }
 
         SectionHeader("Server data")
-        Text("Deletes this phone and everything it sent from pawn-server, and switches sharing off.", color = Pawn.Muted, fontSize = 13.sp)
-        OutlinedButton(enabled = state.registered && !busy, onClick = { confirmForget = true }) { Text("Forget server data") }
+        HudText("Deletes this phone and everything it sent from pawn-server, and switches sharing off.", color = Pawn.Muted)
+        HudButton("Forget server data", enabled = state.registered && !busy) { confirmForget = true }
 
-        if (status.isNotEmpty()) Text(status, color = Pawn.Text, fontFamily = PawnMono, fontSize = 12.sp)
+        if (status.isNotEmpty()) HudText(status, style = HudType.small)
     }
 
     if (confirmForget) {
-        AlertDialog(
-            onDismissRequest = { confirmForget = false },
-            title = { Text("Forget server data?") },
-            text = { Text("pawn-server deletes this phone's registration and every call, SMS, notification, location and status event it stored. This cannot be undone.") },
-            confirmButton = { TextButton(onClick = { confirmForget = false; run("Forget") { bridge.forget() } }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { confirmForget = false }) { Text("Cancel") } },
-        )
+        HudDialog("Forget server data?", onDismiss = { confirmForget = false }, confirm = "Delete", onConfirm = { confirmForget = false; run("Forget") { bridge.forget() } }, danger = true) {
+            HudText("pawn-server deletes this phone's registration and every call, SMS, notification, location and status event it stored. This cannot be undone.")
+        }
     }
 }
 
@@ -314,11 +290,11 @@ fun PhoneBridgeSettingsScreen(app: AppContainer) {
 private fun ToggleRow(title: String, summary: String, checked: Boolean, enabled: Boolean = true, warning: String = "", onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(title, color = if (enabled) Pawn.Text else Pawn.Muted)
-            Text(summary, color = Pawn.Muted, fontSize = 13.sp)
-            if (warning.isNotEmpty()) Text(warning, color = Pawn.Amber, fontFamily = PawnMono, fontSize = 12.sp)
+            HudText(title, color = if (enabled) Pawn.Text else Pawn.Muted)
+            HudText(summary, color = Pawn.Muted)
+            if (warning.isNotEmpty()) HudText(warning, color = Pawn.Amber, style = HudType.small)
         }
-        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
+        HudToggle(checked = checked, onChange = onChange, enabled = enabled)
     }
 }
 
@@ -338,15 +314,15 @@ private fun AppPicker(selected: Set<String>, onChange: (Set<String>) -> Unit) {
                 .sortedBy { it.second.lowercase() }
         }
     }
-    TextButton(onClick = { open = !open }) { Text((if (open) "▾ " else "▸ ") + "Apps to share (${selected.size})") }
+    HudFold("Apps to share (${selected.size})", open, { open = !open }, color = Pawn.Cyan)
     if (open) {
-        if (apps.isEmpty()) Text("loading…", color = Pawn.Muted, fontSize = 12.sp)
+        if (apps.isEmpty()) HudText("loading…", color = Pawn.Muted, style = HudType.small)
         apps.forEach { (pkg, label) ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = pkg in selected, onCheckedChange = { onChange(if (it) selected + pkg else selected - pkg) })
+                HudCheck(checked = pkg in selected, onChange = { onChange(if (it) selected + pkg else selected - pkg) })
                 Column(Modifier.weight(1f)) {
-                    Text(label, color = Pawn.Text, fontSize = 14.sp)
-                    Text(pkg, color = Pawn.Muted, fontFamily = PawnMono, fontSize = 11.sp)
+                    HudText(label)
+                    HudText(pkg, color = Pawn.Muted, style = HudType.small)
                 }
             }
         }

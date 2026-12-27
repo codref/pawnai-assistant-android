@@ -1,31 +1,29 @@
 package com.pawnai.assistant.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.pawnai.assistant.sdk.TimerService
+import com.pawnai.assistant.ui.hud.HudButton
+import com.pawnai.assistant.ui.hud.HudIcons
+import com.pawnai.assistant.ui.hud.HudLabel
+import com.pawnai.assistant.ui.hud.HudType
+import com.pawnai.assistant.ui.hud.Pawn
+import com.pawnai.assistant.ui.hud.SectionHeader
+import com.pawnai.assistant.ui.hud.Space
 import kotlinx.coroutines.launch
 
 /**
@@ -47,8 +45,6 @@ fun TimerDetailScreen(
     }
     if (info == null) return
 
-    val shape = CutCornerShape(topEnd = 12.dp)
-
     Column(
         Modifier
             .fillMaxSize()
@@ -65,110 +61,27 @@ fun TimerDetailScreen(
             ringing = info.ringing,
             ended = false,
             ringSize = 88.dp,
-            digitSize = 36.sp,
+            digitStyle = HudType.hero,
         )
 
-        Text(
-            when {
-                info.ringing -> "RINGING"
-                info.paused -> "PAUSED"
-                else -> "RUNNING"
-            },
-            color = when {
-                info.ringing -> Pawn.Fault
-                info.paused -> Pawn.Muted
-                else -> Pawn.Speak
-            },
-            fontFamily = PawnMono,
-            fontSize = 12.sp,
-            letterSpacing = 3.sp,
-        )
-
+        HudLabel(when { info.ringing -> "ringing"; info.paused -> "paused"; else -> "running" }, color = when { info.ringing -> Pawn.Fault; info.paused -> Pawn.Muted; else -> Pawn.Speak })
         if (info.ringing) {
-            ActionPanel(
-                label = "DISMISS",
-                color = Pawn.Fault,
-                shape = shape,
-                onClick = { scope.launch { timers.dismiss(timerId); onGone() } },
-            )
+            HudButton("Dismiss", Modifier.fillMaxWidth(), danger = true, filled = true, icon = HudIcons.Stop) { scope.launch { timers.dismiss(timerId); onGone() } }
         } else {
-            ActionPanel(
-                label = if (info.paused) "RESUME" else "PAUSE",
-                color = Pawn.Cyan,
-                shape = shape,
-                onClick = {
-                    scope.launch {
-                        if (info.paused) timers.resume(timerId) else timers.pause(timerId)
+            HudButton(
+                if (info.paused) "Resume" else "Pause", Modifier.fillMaxWidth(), filled = true,
+                icon = if (info.paused) HudIcons.Play else HudIcons.Pause,
+            ) { scope.launch { if (info.paused) timers.resume(timerId) else timers.pause(timerId) } }
+            SectionHeader("Add or remove time")
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                listOf(-5, -1, 1, 5, 10).forEach { m ->
+                    HudButton(if (m > 0) "+$m" else "−${-m}", color = if (m > 0) Pawn.Cyan else Pawn.Amber) {
+                        scope.launch { if (m > 0) timers.add(m * 60, timerId) else timers.subtract(-m * 60, timerId) }
                     }
-                },
-            )
-
-            SectionLabel("ADD TIME")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(1 to "+1M", 5 to "+5M", 10 to "+10M").forEach { (m, label) ->
-                    FilterChip(
-                        selected = false,
-                        onClick = { scope.launch { timers.add(m * 60, timerId) } },
-                        label = { Text(label, fontFamily = PawnMono, letterSpacing = 1.sp) },
-                    )
                 }
+                HudLabel("min", modifier = Modifier.align(Alignment.CenterVertically))
             }
-
-            SectionLabel("REMOVE TIME")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(1 to "−1M", 5 to "−5M").forEach { (m, label) ->
-                    FilterChip(
-                        selected = false,
-                        onClick = { scope.launch { timers.subtract(m * 60, timerId) } },
-                        label = { Text(label, fontFamily = PawnMono, letterSpacing = 1.sp) },
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(8.dp))
-            ActionPanel(
-                label = "CANCEL TIMER",
-                color = Pawn.Fault,
-                shape = shape,
-                onClick = { scope.launch { timers.cancel(timerId); onGone() } },
-            )
+            HudButton("Cancel timer", Modifier.fillMaxWidth(), danger = true, icon = HudIcons.Close) { scope.launch { timers.cancel(timerId); onGone() } }
         }
-    }
-}
-
-@Composable
-private fun SectionLabel(text: String) {
-    Text(
-        text,
-        color = Pawn.CyanDim,
-        fontFamily = PawnMono,
-        fontSize = 11.sp,
-        letterSpacing = 3.sp,
-        modifier = Modifier.padding(top = 4.dp),
-    )
-}
-
-@Composable
-private fun ActionPanel(
-    label: String,
-    color: Color,
-    shape: CutCornerShape,
-    onClick: () -> Unit,
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .background(Pawn.Panel, shape)
-            .border(1.dp, color.copy(alpha = 0.7f), shape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-    ) {
-        Text(
-            label,
-            color = color,
-            fontFamily = PawnMono,
-            fontSize = 14.sp,
-            letterSpacing = 3.sp,
-        )
     }
 }

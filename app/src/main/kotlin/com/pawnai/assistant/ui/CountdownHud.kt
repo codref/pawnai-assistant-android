@@ -18,8 +18,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CutCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -33,14 +31,20 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.pawnai.assistant.platform.AndroidTimerService
 import com.pawnai.assistant.sdk.Card
 import com.pawnai.assistant.sdk.TimerInfo
 import com.pawnai.assistant.sdk.TimerService
+import com.pawnai.assistant.ui.hud.HudIcon
+import com.pawnai.assistant.ui.hud.HudIcons
+import com.pawnai.assistant.ui.hud.HudShape
+import com.pawnai.assistant.ui.hud.HudText
+import com.pawnai.assistant.ui.hud.HudType
+import com.pawnai.assistant.ui.hud.LocalMotion
+import com.pawnai.assistant.ui.hud.Pawn
 import kotlin.math.max
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -81,13 +85,7 @@ fun ActiveTimersBar(
     val list by timers.timers.collectAsState()
     if (list.isEmpty()) return
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            "ACTIVE TIMERS",
-            color = Pawn.CyanDim,
-            fontFamily = PawnMono,
-            fontSize = 11.sp,
-            letterSpacing = 3.sp,
-        )
+        HudText("ACTIVE TIMERS", color = Pawn.CyanDim, style = HudType.label)
         list.forEach { t ->
             CountdownPanel(
                 label = t.label,
@@ -115,7 +113,7 @@ fun CountdownPanel(
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     ringSize: Dp = 44.dp,
-    digitSize: TextUnit = 22.sp,
+    digitStyle: TextStyle = HudType.display,
 ) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(paused, ringing, ended, endsAtMillis) {
@@ -155,7 +153,7 @@ fun CountdownPanel(
         ).value
     } else 1f
 
-    val shape = CutCornerShape(topEnd = 8.dp)
+    val shape = HudShape
     Row(
         modifier
             .fillMaxWidth()
@@ -193,21 +191,8 @@ fun CountdownPanel(
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(
-                label.uppercase(),
-                color = Pawn.Muted,
-                fontFamily = PawnMono,
-                fontSize = 11.sp,
-                letterSpacing = 2.sp,
-                maxLines = 1,
-            )
-            Text(
-                AndroidTimerService.formatRemain(rem),
-                color = accent,
-                fontFamily = PawnMono,
-                fontSize = digitSize,
-                letterSpacing = 2.sp,
-            )
+            HudText(label.uppercase(), color = Pawn.Muted, maxLines = 1, style = HudType.label)
+            HudText(AndroidTimerService.formatRemain(rem), color = accent, style = digitStyle)
             val status = when {
                 ringing -> "RINGING"
                 ended -> "DONE"
@@ -215,12 +200,12 @@ fun CountdownPanel(
                 else -> null
             }
             if (status != null) {
-                Text(status, color = accent, fontFamily = PawnMono, fontSize = 10.sp, letterSpacing = 2.sp)
+                HudText(status, color = accent, style = HudType.micro)
             }
         }
         if (onClick != null) {
             Spacer(Modifier.width(8.dp))
-            Text("›", color = Pawn.CyanDim, fontSize = 22.sp)
+            HudIcon(HudIcons.Chevron, null, tint = Pawn.CyanDim)
         }
     }
 }

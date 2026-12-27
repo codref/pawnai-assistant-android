@@ -16,10 +16,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -40,7 +36,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -50,6 +45,18 @@ import com.pawnai.assistant.audio.Headset
 import com.pawnai.assistant.audio.RouteChoice
 import com.pawnai.assistant.pawn
 import com.pawnai.assistant.settings.ServerStatus
+import com.pawnai.assistant.ui.hud.HudIcon
+import com.pawnai.assistant.ui.hud.HudIcons
+import com.pawnai.assistant.ui.hud.HudMenu
+import com.pawnai.assistant.ui.hud.HudMenuItem
+import com.pawnai.assistant.ui.hud.HudMenuNote
+import com.pawnai.assistant.ui.hud.HudText
+import com.pawnai.assistant.ui.hud.HudTinyShape
+import com.pawnai.assistant.ui.hud.HudType
+import com.pawnai.assistant.ui.hud.LocalMotion
+import com.pawnai.assistant.ui.hud.Pawn
+import com.pawnai.assistant.ui.hud.glitch
+import com.pawnai.assistant.ui.hud.rememberBlink
 import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -108,12 +115,7 @@ fun AccessButton(app: AppContainer) {
                 drawNeonLock(Pawn.Cyan.copy(alpha = 0.45f), open = true, scan = null, dx = -jitter * 1.5f, glow = false)
             }
         }
-        Text(
-            tag,
-            color = color.copy(alpha = if (pending) blink.coerceAtLeast(0.4f) else 1f),
-            fontFamily = PawnMono, fontSize = 9.sp, letterSpacing = 1.sp,
-            modifier = Modifier.padding(top = 2.dp),
-        )
+        HudText(tag, color = color.copy(alpha = if (pending) blink.coerceAtLeast(0.4f) else 1f), modifier = Modifier.padding(top = 2.dp), style = HudType.micro)
     }
 }
 
@@ -205,22 +207,22 @@ fun ServerStatusLine(app: AppContainer, onServerSettings: () -> Unit) {
     ) {
         StatusDot(color, Modifier.alpha(pulse))
         Spacer(Modifier.width(6.dp))
-        Text(label, color = color, fontFamily = PawnMono, fontSize = 11.sp)
+        HudText(label, color = color, style = HudType.small)
     }
 }
 
 @Composable
 private fun StatusDot(color: Color, modifier: Modifier = Modifier) {
-    Box(modifier.size(8.dp).background(color, CircleShape))
+    Box(modifier.size(8.dp).background(color, HudTinyShape))
 }
 
 private const val POLL_MS = 30_000L
 
-/** Icon for a route: 🔊 phone, 🎧 headset, ↺ auto. */
-private fun routeIcon(c: RouteChoice): String = when {
-    c.id == RouteChoice.AUTO -> "↺"
-    c.id == RouteChoice.PHONE -> "🔊"
-    else -> "🎧"
+/** Icon for a route. */
+private fun routeIcon(c: RouteChoice) = when (c.id) {
+    RouteChoice.AUTO -> HudIcons.Auto
+    RouteChoice.PHONE -> HudIcons.Speaker
+    else -> HudIcons.Headphones
 }
 
 /** Short tag for the kind of output: BT, USB, WIRED, LE, PHONE. */
@@ -250,7 +252,7 @@ fun RouteButton(app: AppContainer, onAudioSettings: () -> Unit) {
     val current = choices.firstOrNull { it.id == choice } ?: choices.first()
     val missing = routes.choiceMissing
     val icon = if (current.id == RouteChoice.AUTO) {
-        if (headset != null) "🎧" else "🔊"
+        if (headset != null) HudIcons.Headphones else HudIcons.Speaker
     } else routeIcon(current)
     val tag = when (current.id) {
         RouteChoice.AUTO -> "AUTO·" + kindTag(headset)
@@ -263,33 +265,18 @@ fun RouteButton(app: AppContainer, onAudioSettings: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.clickable { open = true }.padding(horizontal = 6.dp, vertical = 4.dp),
         ) {
-            Text(icon + if (missing) "⚠" else "", fontSize = 20.sp, color = color)
-            Text(tag, color = color, fontFamily = PawnMono, fontSize = 9.sp, letterSpacing = 1.sp)
+            HudIcon(if (missing) HudIcons.Warning else icon, "Audio route", tint = color, size = 22.dp)
+            HudText(tag, color = color, style = HudType.micro)
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            val now = info?.let { (if (it.conversation) "conversation" else "speaker") + " · " + it.route }
-                ?: (headset?.let { "headset: ${it.label}" } ?: "no headset") + " → " +
-                    if (app.audioRoutes.conversational(mode)) "conversation" else "speaker session"
-            DropdownMenuItem(
-                text = { Text(now, color = Pawn.Muted, fontFamily = PawnMono, fontSize = 11.sp) },
-                onClick = {}, enabled = false,
+        HudMenu(open, { open = false }) {
+            HudMenuNote(
+                info?.let { (if (it.conversation) "conversation" else "speaker") + " · " + it.route }
+                    ?: ((headset?.let { "headset: ${it.label}" } ?: "no headset") + " → " + if (app.audioRoutes.conversational(mode)) "conversation" else "speaker session"),
             )
-            choices.forEach { c ->
-                DropdownMenuItem(
-                    text = { Text((if (c.id == choice) "● " else "○ ") + routeIcon(c) + " " + c.label, fontSize = 13.sp) },
-                    onClick = { routes.choose(c.id); open = false },
-                )
-            }
-            if (connected.isEmpty()) {
-                DropdownMenuItem(text = { Text("No headset connected.", color = Pawn.Muted, fontSize = 12.sp) }, onClick = {}, enabled = false)
-            }
-            if (info != null) {
-                DropdownMenuItem(text = { Text("Applies from the next session.", color = Pawn.Muted, fontSize = 12.sp) }, onClick = {}, enabled = false)
-            }
-            DropdownMenuItem(
-                text = { Text("Audio settings ›", color = Pawn.Cyan, fontSize = 13.sp) },
-                onClick = { open = false; onAudioSettings() },
-            )
+            choices.forEach { c -> HudMenuItem(c.label, routeIcon(c), selected = c.id == choice) { routes.choose(c.id); open = false } }
+            if (connected.isEmpty()) HudMenuNote("No headset connected.")
+            if (info != null) HudMenuNote("Applies from the next session.")
+            HudMenuItem("Audio settings", HudIcons.Settings, color = Pawn.Cyan) { open = false; onAudioSettings() }
         }
     }
 }

@@ -7,9 +7,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,9 +15,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.pawnai.assistant.ui.Pawn
-import com.pawnai.assistant.ui.PawnMono
+import com.pawnai.assistant.ui.hud.HudButton
+import com.pawnai.assistant.ui.hud.HudField
+import com.pawnai.assistant.ui.hud.HudText
+import com.pawnai.assistant.ui.hud.HudType
+import com.pawnai.assistant.ui.hud.Pawn
 
 /** pawn-server connection: URL + token (token is write-only: shown as set / not set). */
 @Composable
@@ -31,20 +30,13 @@ fun ServerSettingsScreen(url: String, hasToken: Boolean, status: String, onSave:
         Modifier.fillMaxSize().imePadding().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(
-            "Free-form talk and anything no local skill handles goes to pawn-server's /v1/pawn/voice.",
-            color = Pawn.Muted, fontSize = 13.sp,
-        )
-        OutlinedTextField(u, { u = it }, Modifier.fillMaxWidth(), label = { Text("Server URL") }, placeholder = { Text("http://192.168.1.61:8000") }, singleLine = true)
-        OutlinedTextField(
-            t, { t = it }, Modifier.fillMaxWidth(), singleLine = true,
-            label = { Text(if (hasToken) "Token (stored, leave empty to keep)" else "Token") },
-            visualTransformation = PasswordVisualTransformation(),
-        )
+        HudText("Free-form talk and anything no local skill handles goes to pawn-server's /v1/pawn/voice.", color = Pawn.Muted)
+        HudField(u, { u = it }, Modifier.fillMaxWidth(), label = "Server URL", placeholder = "http://192.168.1.61:8000", singleLine = true)
+        HudField(t, { t = it }, Modifier.fillMaxWidth(), singleLine = true, label = if (hasToken) "Token (stored, leave empty to keep)" else "Token", visualTransformation = PasswordVisualTransformation())
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { onSave(u, t.ifEmpty { null }); t = "" }) { Text("Save") }
-            OutlinedButton(onClick = onTest) { Text("Test connection") }
+            HudButton("Save") { onSave(u, t.ifEmpty { null }); t = "" }
+            HudButton("Test connection", onClick = onTest)
         }
-        if (status.isNotEmpty()) Text(status, color = Pawn.Text, fontFamily = PawnMono, fontSize = 12.sp)
+        if (status.isNotEmpty()) HudText(status, style = HudType.small)
     }
 }

@@ -3,10 +3,10 @@ package com.pawnai.assistant.ui
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,10 +21,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,9 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.pawnai.assistant.AppContainer
 import com.pawnai.assistant.TurnEntry
 import com.pawnai.assistant.sdk.Card
@@ -42,6 +36,22 @@ import com.pawnai.assistant.sdk.Lang
 import com.pawnai.assistant.sdk.TimerService
 import com.pawnai.assistant.session.CoreCue
 import com.pawnai.assistant.session.SessionState
+import com.pawnai.assistant.ui.hud.HudButton
+import com.pawnai.assistant.ui.hud.HudChip
+import com.pawnai.assistant.ui.hud.HudIcon
+import com.pawnai.assistant.ui.hud.HudIconButton
+import com.pawnai.assistant.ui.hud.HudIcons
+import com.pawnai.assistant.ui.hud.HudSmallShape
+import com.pawnai.assistant.ui.hud.HudText
+import com.pawnai.assistant.ui.hud.HudTinyShape
+import com.pawnai.assistant.ui.hud.HudToggle
+import com.pawnai.assistant.ui.hud.HudType
+import com.pawnai.assistant.ui.hud.NeonTitle
+import com.pawnai.assistant.ui.hud.Pawn
+import com.pawnai.assistant.ui.hud.Space
+import com.pawnai.assistant.ui.hud.hudFrame
+import com.pawnai.assistant.ui.hud.rememberBlink
+import com.pawnai.assistant.ui.hud.scanlines
 import com.pawnai.assistant.ui.nav.Dest
 import com.pawnai.assistant.ui.nav.SettingsPage
 import kotlinx.coroutines.flow.Flow
@@ -95,9 +105,7 @@ fun ConsoleScreen(app: AppContainer, state: ConsoleState, on: ConsoleActions) {
             AccessButton(app)
             RouteButton(app, onAudioSettings = { on.open(Dest.Setting(SettingsPage.AUDIO)) })
             LanguageButton(state.languages, state.lang, state.langLocked, on::language)
-            TextButton(onClick = { on.open(Dest.Settings) }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                Text("⚙", color = Pawn.Cyan, fontSize = 24.sp)
-            }
+            HudIconButton(HudIcons.Settings, "Settings", size = 24.dp) { on.open(Dest.Settings) }
         }
     }
     val topControls: @Composable () -> Unit = {
@@ -119,7 +127,7 @@ fun ConsoleScreen(app: AppContainer, state: ConsoleState, on: ConsoleActions) {
         // buttons on the right with the server ping (or the session status) and the hands-free switch under them.
         Row(verticalAlignment = Alignment.Top) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                NeonTitle("PAWN", 22.sp)
+                NeonTitle("PAWN", style = HudType.display)
                 PawnCore(Modifier.padding(top = 4.dp).size(108.dp), session, level, cues, gesture, sideSwipes = false)
             }
             Spacer(Modifier.width(10.dp))
@@ -128,7 +136,7 @@ fun ConsoleScreen(app: AppContainer, state: ConsoleState, on: ConsoleActions) {
                 Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         if (session == SessionState.Idle) ServerStatusLine(app, onServerSettings = { on.open(Dest.Setting(SettingsPage.SERVER)) })
-                        else Text(statusLine(session), color = Pawn.Muted, fontFamily = PawnMono, fontSize = 12.sp)
+                        else HudText(statusLine(session), color = Pawn.Muted, style = HudType.small)
                     }
                     HandsFreeSwitch(state.handsFree, on::handsFree)
                 }
@@ -139,7 +147,7 @@ fun ConsoleScreen(app: AppContainer, state: ConsoleState, on: ConsoleActions) {
             is SessionState.Thinking -> session.text
             else -> ""
         }
-        if (live.isNotEmpty()) Text("› $live", color = Pawn.Text, fontSize = 14.sp)
+        if (live.isNotEmpty()) HudText("> $live", style = HudType.lead)
         ControlDeck(state, on)
         // Status, recording and ambient cards scroll on their own. With no conversation yet they take all the
         // free space; once there are turns they are capped so the conversation stays visible.
@@ -152,9 +160,7 @@ fun ConsoleScreen(app: AppContainer, state: ConsoleState, on: ConsoleActions) {
             NowPlayingBar(app, onOpen = on::openPlayer)
         }
         if (!state.isAssistant) {
-            TextButton(onClick = on::setAssistant) {
-                Text("Set Pawn as the phone's assistant (long-press home / power) ›", color = Pawn.Amber, fontSize = 13.sp)
-            }
+            HudButton("Set Pawn as the phone's assistant (long-press home / power)", color = Pawn.Amber, quiet = true, onClick = on::setAssistant)
         }
         Spacer(Modifier.height(10.dp))
         ActiveTimersBar(timers, onTimerClick = onTimer)
@@ -171,22 +177,8 @@ fun ConsoleScreen(app: AppContainer, state: ConsoleState, on: ConsoleActions) {
 @Composable
 private fun HandsFreeSwitch(handsFree: Boolean, onHandsFree: (Boolean) -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Switch(
-            checked = handsFree,
-            onCheckedChange = onHandsFree,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Pawn.Void,
-                checkedTrackColor = Pawn.Speak,
-                uncheckedThumbColor = Pawn.Muted,
-                uncheckedTrackColor = Pawn.Panel,
-                uncheckedBorderColor = Pawn.CyanDim,
-            ),
-        )
-        Text(
-            "hands-free",
-            color = if (handsFree) Pawn.Speak else Pawn.Muted,
-            fontFamily = PawnMono, fontSize = 10.sp,
-        )
+        HudToggle(checked = handsFree, onChange = onHandsFree)
+        HudText("hands-free", color = if (handsFree) Pawn.Speak else Pawn.Muted, style = HudType.micro)
     }
 }
 
@@ -209,34 +201,22 @@ private fun StageLayout(
 ) {
     Column(Modifier.fillMaxSize().background(Pawn.Void).scanlines(0.02f).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            NeonTitle("PAWN", 22.sp, modifier = Modifier.weight(1f))
+            NeonTitle("PAWN", modifier = Modifier.weight(1f), style = HudType.display)
             topControls()
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             val side = minOf(maxWidth, maxHeight * 0.7f) * 0.88f
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 PawnCore(Modifier.size(side), session, level, cues, onGesture, sideSwipes = false)
-                Text(
-                    statusLine(session), color = Pawn.Muted, fontFamily = PawnMono, fontSize = 13.sp,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
+                HudText(statusLine(session), color = Pawn.Muted, modifier = Modifier.padding(top = 4.dp))
                 val live = when (session) {
                     is SessionState.Listening -> session.partial
                     is SessionState.Thinking -> session.text
                     is SessionState.Speaking -> session.text
                     else -> ""
                 }
-                if (live.isNotEmpty()) Text(
-                    live, color = if (session is SessionState.Speaking) Pawn.Speak else Pawn.Text, fontSize = 18.sp,
-                    maxLines = 4, overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                )
-                else if (session == SessionState.Idle) Text(
-                    CORE_HINT, color = Pawn.Muted.copy(alpha = 0.7f), fontFamily = PawnMono, fontSize = 10.sp,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                )
+                if (live.isNotEmpty()) HudText(live, color = if (session is SessionState.Speaking) Pawn.Speak else Pawn.Text, maxLines = 4, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = HudType.lead)
+                else if (session == SessionState.Idle) HudText(CORE_HINT, color = Pawn.Muted.copy(alpha = 0.7f), textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = HudType.micro)
             }
         }
         if (timers != null) ActiveTimersBar(timers, onTimerClick = onTimerClick)
@@ -264,35 +244,23 @@ fun LanguageButton(languages: List<Lang>, lang: Lang, locked: Boolean, onLang: (
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.clickable { onLang(next) }.padding(horizontal = 6.dp, vertical = 4.dp),
     ) {
-        Text(
-            lang.code.uppercase(), color = if (locked) Pawn.Cyan else Pawn.Text,
-            fontFamily = PawnMono, fontSize = 16.sp, letterSpacing = 1.sp,
-        )
-        Text(
-            if (locked) "LOCK" else "AUTO", color = if (locked) Pawn.Cyan else Pawn.Muted,
-            fontFamily = PawnMono, fontSize = 9.sp, letterSpacing = 1.sp,
-        )
+        HudText(lang.code.uppercase(), color = if (locked) Pawn.Cyan else Pawn.Text, style = HudType.lead)
+        HudText(if (locked) "LOCK" else "AUTO", color = if (locked) Pawn.Cyan else Pawn.Muted, style = HudType.micro)
     }
 }
 
-/** The record / ambient controls under the header: always one tap away. */
+/** Record, takes, places, ambient: always one tap away. Lit = running now. */
 @Composable
 private fun ControlDeck(state: ConsoleState, on: ConsoleActions) {
-    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = Space.xs),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s),
+    ) {
         val blink = if (state.recording) rememberBlink().coerceAtLeast(0.55f) else 1f
-        HudChip("● REC", Pawn.Rec.copy(alpha = blink), filled = state.recording, onClick = on::record)
-        Spacer(Modifier.width(8.dp))
-        HudChip("≡ TAKES", Pawn.Cyan, onClick = { on.open(Dest.Takes) })
-        Spacer(Modifier.width(8.dp))
-        // Always shown: muted while location tracking is off, filled while it logs.
-        HudChip("◎ PLACES", if (state.places) Pawn.Cyan else Pawn.Muted, filled = state.places, onClick = { on.open(Dest.Places) })
-        Spacer(Modifier.weight(1f))
-        Text(
-            "AMBIENT", color = if (state.ambient) Pawn.Cyan else Pawn.Muted,
-            fontFamily = PawnMono, fontSize = 11.sp, letterSpacing = 2.sp,
-        )
-        Spacer(Modifier.width(6.dp))
-        HudToggle(state.ambient, on::ambient, on = Pawn.Cyan)
+        HudChip("REC", Pawn.Rec.copy(alpha = blink), filled = state.recording, icon = HudIcons.Record, onClick = on::record)
+        HudChip("AMBIENT", if (state.ambient) Pawn.Cyan else Pawn.Muted, filled = state.ambient, icon = HudIcons.Wave) { on.ambient(!state.ambient) }
+        HudChip("PLACES", if (state.places) Pawn.Cyan else Pawn.Muted, filled = state.places, icon = HudIcons.Place) { on.open(Dest.Places) }
+        HudChip("TAKES", Pawn.Cyan, icon = HudIcons.Rows) { on.open(Dest.Takes) }
     }
 }
 
@@ -309,14 +277,11 @@ fun TurnCard(
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         Row {
-            Text("›", color = Pawn.Cyan, fontFamily = PawnMono, fontSize = 14.sp)
+            HudIcon(HudIcons.Chevron, null, Modifier.padding(top = 3.dp), size = 14.dp)
             Spacer(Modifier.width(6.dp))
-            Text(t.utterance, color = Pawn.Text, fontFamily = PawnMono, fontSize = 14.sp)
+            HudText(t.utterance)
         }
-        Text(
-            (if (t.voice) "🎙 " else "") + "${t.route.name.lowercase()} · ${t.intentId ?: t.skillId ?: "—"} · ${t.millis} ms",
-            color = Pawn.Muted, fontFamily = PawnMono, fontSize = 10.sp, modifier = Modifier.padding(start = 14.dp),
-        )
+        TurnMeta(t)
         if (t.reply.isNotEmpty()) MarkdownLite(t.reply, Modifier.padding(top = 4.dp), color = Pawn.Speak)
         when (val c = t.card) {
             is Card.Countdown -> CountdownHud(c, timers, Modifier.padding(top = 6.dp), onTimerClick)
@@ -331,3 +296,10 @@ fun TurnCard(
     }
 }
 
+
+/** Under what was said: how it was asked and who answered, in how long. */
+@Composable
+fun TurnMeta(t: TurnEntry, modifier: Modifier = Modifier) = Row(modifier.padding(start = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+    if (t.voice) { HudIcon(HudIcons.Mic, "by voice", tint = Pawn.Muted, size = 11.dp); Spacer(Modifier.width(4.dp)) }
+    HudText("${t.route.name.lowercase()} · ${t.intentId ?: t.skillId ?: "—"} · ${t.millis} ms", color = Pawn.Muted, style = HudType.micro, maxLines = 1)
+}

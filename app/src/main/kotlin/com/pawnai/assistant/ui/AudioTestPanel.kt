@@ -14,15 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CutCornerShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -37,9 +28,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.pawnai.assistant.AppContainer
 import com.pawnai.assistant.audio.AudioTestState
 import com.pawnai.assistant.audio.AudioTestState.Phase
@@ -48,6 +37,17 @@ import com.pawnai.assistant.audio.SessionPrefs
 import com.pawnai.assistant.audio.TestRoute
 import com.pawnai.assistant.audio.TestSource
 import com.pawnai.assistant.sdk.Lang
+import com.pawnai.assistant.ui.hud.HudButton
+import com.pawnai.assistant.ui.hud.HudChoice
+import com.pawnai.assistant.ui.hud.HudIcons
+import com.pawnai.assistant.ui.hud.HudShape
+import com.pawnai.assistant.ui.hud.HudSlider
+import com.pawnai.assistant.ui.hud.HudSmallShape
+import com.pawnai.assistant.ui.hud.HudText
+import com.pawnai.assistant.ui.hud.HudTinyShape
+import com.pawnai.assistant.ui.hud.HudToggle
+import com.pawnai.assistant.ui.hud.HudType
+import com.pawnai.assistant.ui.hud.Pawn
 
 private const val MIN_DB = -60f
 
@@ -67,37 +67,31 @@ fun AudioTestPanel(app: AppContainer) {
 
     Column(
         Modifier.fillMaxWidth()
-            .background(Pawn.Panel, CutCornerShape(topEnd = 12.dp))
-            .border(1.dp, Pawn.CyanDim, CutCornerShape(topEnd = 12.dp))
+            .background(Pawn.Panel, HudShape)
+            .border(1.dp, Pawn.CyanDim, HudShape)
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("AUDIO TEST", color = Pawn.Cyan, fontFamily = PawnMono, letterSpacing = 3.sp)
-        Text(
-            "Headset: " + (headset?.label ?: "none connected"),
-            color = Pawn.Muted, fontFamily = PawnMono, fontSize = 11.sp,
-        )
+        HudText("AUDIO TEST", color = Pawn.Cyan, style = HudType.label)
+        HudText("Headset: " + (headset?.label ?: "none connected"), color = Pawn.Muted, style = HudType.small)
 
         Label("Route")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             TestRoute.entries.forEach { r ->
-                FilterChip(
-                    selected = route == r, onClick = { route = r }, enabled = !s.busy && (r != TestRoute.HEADSET_MIC || headset?.hasMic == true),
-                    label = { Text(r.label, fontSize = 12.sp) },
-                )
+                HudChoice(r.label, route == r, enabled = !s.busy && (r != TestRoute.HEADSET_MIC || headset?.hasMic == true)) { route = r }
             }
         }
         Label("Capture source")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             TestSource.entries.forEach { src ->
-                FilterChip(selected = source == src, onClick = { source = src }, enabled = !s.busy, label = { Text(src.label, fontSize = 11.sp) })
+                HudChoice(src.label, source == src, enabled = !s.busy) { source = src }
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Switch(checked = effects, onCheckedChange = { effects = it }, enabled = !s.busy)
-            Text("echo canceller / noise suppressor", color = Pawn.Text, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            HudToggle(checked = effects, onChange = { effects = it }, enabled = !s.busy)
+            HudText("echo canceller / noise suppressor", modifier = Modifier.weight(1f), style = HudType.small)
             listOf(Lang.IT, Lang.EN).forEach { l ->
-                FilterChip(selected = lang == l, onClick = { lang = l }, enabled = !s.busy, label = { Text(l.code.uppercase(), fontSize = 11.sp) })
+                HudChoice(l.code.uppercase(), lang == l, enabled = !s.busy) { lang = l }
             }
         }
 
@@ -105,25 +99,18 @@ fun AudioTestPanel(app: AppContainer) {
 
         val dump by app.sessionPrefs.dump.collectAsState()
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Switch(checked = dump, onCheckedChange = app.sessionPrefs::setDump)
-            Text("keep the last minute of each voice session on the phone (session_last.wav)", color = Pawn.Text, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            HudToggle(checked = dump, onChange = app.sessionPrefs::setDump)
+            HudText("keep the last minute of each voice session on the phone (session_last.wav)", modifier = Modifier.weight(1f), style = HudType.small)
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val recording = s.phase == Phase.RECORDING || s.phase == Phase.STARTING
-            Button(
-                onClick = { if (recording) tester.stop() else tester.record(route, source, effects, lang) },
-                enabled = micGranted && (recording || !s.busy),
-                colors = ButtonDefaults.buttonColors(containerColor = if (recording) Pawn.Fault else Pawn.Cyan, contentColor = Pawn.Void),
-            ) { Text(if (recording) "■ STOP" else "● RECORD") }
-            OutlinedButton(
-                onClick = { if (s.phase == Phase.PLAYING) tester.stop() else tester.play() },
-                enabled = (s.phase == Phase.PLAYING) || (!s.busy && tester.hasRecording()),
-            ) { Text(if (s.phase == Phase.PLAYING) "■ STOP" else "▶ PLAY BACK") }
+            HudButton(if (recording) "Stop" else "Record", icon = if (recording) HudIcons.Stop else HudIcons.Record, danger = recording, enabled = micGranted && (recording || !s.busy), filled = true) { if (recording) tester.stop() else tester.record(route, source, effects, lang) }
+            HudButton(if (s.phase == Phase.PLAYING) "Stop" else "Play back", icon = if (s.phase == Phase.PLAYING) HudIcons.Stop else HudIcons.Play, enabled = (s.phase == Phase.PLAYING) || (!s.busy && tester.hasRecording())) { if (s.phase == Phase.PLAYING) tester.stop() else tester.play() }
         }
-        if (!micGranted) Text("Microphone permission not granted.", color = Pawn.Fault, fontSize = 12.sp)
-        s.error?.let { Text(it, color = Pawn.Fault, fontSize = 12.sp) }
-        Text(phaseText(s), color = Pawn.Muted, fontFamily = PawnMono, fontSize = 11.sp)
+        if (!micGranted) HudText("Microphone permission not granted.", color = Pawn.Fault, style = HudType.small)
+        s.error?.let { HudText(it, color = Pawn.Fault, style = HudType.small) }
+        HudText(phaseText(s), color = Pawn.Muted, style = HudType.small)
 
         // Where the sound comes from and goes to: the active side is lit.
         SourceBadge("MIC", s.input.ifEmpty { "—" }, s.inputIsHeadset, lit = s.phase == Phase.RECORDING)
@@ -142,22 +129,19 @@ fun AudioTestPanel(app: AppContainer) {
         if (s.partial.isNotBlank() || s.transcript != null) {
             Label("Transcript")
             val text = s.transcript?.ifBlank { "(nothing recognized)" } ?: s.partial
-            Text(
-                text, color = if (s.transcript != null) Pawn.Speak else Pawn.Text, fontSize = 15.sp,
-                modifier = Modifier.fillMaxWidth().background(Pawn.Void, RoundedCornerShape(4.dp)).padding(8.dp),
-            )
+            HudText(text, color = if (s.transcript != null) Pawn.Speak else Pawn.Text, modifier = Modifier.fillMaxWidth().background(Pawn.Void, HudSmallShape).padding(8.dp), style = HudType.lead)
             if (s.sttMs >= 0 && s.transcript != null) Mono("final result ${s.sttMs} ms after stop")
         }
         s.suggestedGainDb?.let { g ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Suggested headset mic gain: +%.0f dB".format(g), color = Pawn.Amber, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                OutlinedButton(onClick = { app.sessionPrefs.setHeadsetMicGainDb(g) }) { Text("APPLY") }
+                HudText("Suggested headset mic gain: +%.0f dB".format(g), color = Pawn.Amber, modifier = Modifier.weight(1f))
+                HudButton("APPLY") { app.sessionPrefs.setHeadsetMicGainDb(g) }
             }
         }
         if (s.hints.isNotEmpty()) {
             Label("Diagnosis")
             s.hints.forEach { h ->
-                Text("• $h", color = if (h == "Looks healthy.") Pawn.Speak else Pawn.Amber, fontSize = 12.sp)
+                HudText("• $h", color = if (h == "Looks healthy.") Pawn.Speak else Pawn.Amber, style = HudType.small)
             }
         }
         s.wavPath?.let { Mono("saved: $it") }
@@ -171,19 +155,10 @@ private fun HeadsetGain(app: AppContainer, s: AudioTestState) {
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Label("Headset mic gain")
-            Text(
-                "  +%.0f dB".format(gain) + if (s.phase == Phase.RECORDING && !s.headsetMic) " · not applied (phone mic)" else "",
-                color = if (gain > 0f) Pawn.Cyan else Pawn.Text, fontFamily = PawnMono, fontSize = 11.sp,
-            )
+            HudText("  +%.0f dB".format(gain) + if (s.phase == Phase.RECORDING && !s.headsetMic) " · not applied (phone mic)" else "", color = if (gain > 0f) Pawn.Cyan else Pawn.Text, style = HudType.small)
         }
-        Slider(
-            value = gain, onValueChange = { app.sessionPrefs.setHeadsetMicGainDb(Math.round(it).toFloat()) },
-            valueRange = 0f..SessionPrefs.MAX_GAIN_DB, steps = SessionPrefs.MAX_GAIN_DB.toInt() - 1,
-        )
-        Text(
-            "Digital boost for the headset's own mic, in sessions and here. Raise it until your normal voice reaches about −20 dBFS on the meter, without touching red.",
-            color = Pawn.Muted, fontSize = 11.sp,
-        )
+        HudSlider(value = gain, onValueChange = { app.sessionPrefs.setHeadsetMicGainDb(Math.round(it).toFloat()) }, valueRange = 0f..SessionPrefs.MAX_GAIN_DB, steps = SessionPrefs.MAX_GAIN_DB.toInt() - 1)
+        HudText("Digital boost for the headset's own mic, in sessions and here. Raise it until your normal voice reaches about −20 dBFS on the meter, without touching red.", color = Pawn.Muted, style = HudType.small)
     }
 }
 
@@ -197,28 +172,25 @@ private fun phaseText(s: AudioTestState) = when (s.phase) {
 
 @Composable
 private fun Label(t: String) =
-    Text(t.uppercase(), color = Pawn.Muted, fontFamily = PawnMono, fontSize = 10.sp, letterSpacing = 2.sp)
+    HudText(t.uppercase(), color = Pawn.Muted, style = HudType.micro)
 
 @Composable
-private fun Mono(t: String) = Text(t, color = Pawn.Text, fontFamily = PawnMono, fontSize = 11.sp)
+private fun Mono(t: String) = HudText(t, style = HudType.small)
 
 @Composable
 private fun SourceBadge(tag: String, device: String, headset: Boolean, lit: Boolean) {
     val accent = if (headset) Pawn.Cyan else Pawn.Amber
     Row(
         Modifier.fillMaxWidth()
-            .background(if (lit) accent.copy(alpha = 0.18f) else Color.Transparent, RoundedCornerShape(4.dp))
-            .border(1.dp, if (lit) accent else Pawn.CyanDim, RoundedCornerShape(4.dp))
+            .background(if (lit) accent.copy(alpha = 0.18f) else Color.Transparent, HudSmallShape)
+            .border(1.dp, if (lit) accent else Pawn.CyanDim, HudSmallShape)
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(
-            tag, color = Pawn.Void, fontFamily = PawnMono, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-            modifier = Modifier.background(if (lit) accent else Pawn.Muted, RoundedCornerShape(3.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
-        )
-        Text(if (headset) "HEADSET" else "PHONE", color = accent, fontFamily = PawnMono, fontSize = 11.sp, modifier = Modifier.width(62.dp))
-        Text(device, color = Pawn.Text, fontSize = 12.sp, modifier = Modifier.weight(1f))
+        HudText(tag, color = Pawn.Void, modifier = Modifier.background(if (lit) accent else Pawn.Muted, HudTinyShape).padding(horizontal = 6.dp, vertical = 2.dp), style = HudType.small)
+        HudText(if (headset) "HEADSET" else "PHONE", color = accent, modifier = Modifier.width(62.dp), style = HudType.small)
+        HudText(device, modifier = Modifier.weight(1f), style = HudType.small)
     }
 }
 
@@ -231,12 +203,9 @@ private fun VuMeter(s: AudioTestState) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(Modifier.fillMaxWidth()) {
             Label("Level")
-            Text(
-                if (s.phase == Phase.RECORDING) "  rms %.0f · peak %.0f dBFS".format(s.rmsDb, s.peakDb) else "",
-                color = Pawn.Text, fontFamily = PawnMono, fontSize = 10.sp,
-            )
+            HudText(if (s.phase == Phase.RECORDING) "  rms %.0f · peak %.0f dBFS".format(s.rmsDb, s.peakDb) else "", style = HudType.micro)
         }
-        Canvas(Modifier.fillMaxWidth().height(22.dp).background(Pawn.Void, RoundedCornerShape(3.dp))) {
+        Canvas(Modifier.fillMaxWidth().height(22.dp).background(Pawn.Void, HudTinyShape)) {
             val w = size.width
             val h = size.height
             // Segmented bar.
@@ -263,7 +232,7 @@ private fun VuMeter(s: AudioTestState) {
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             listOf("-60", "-48", "-36", "-24", "-12", "0").forEach {
-                Text(it, color = Pawn.Muted, fontFamily = PawnMono, fontSize = 9.sp)
+                HudText(it, color = Pawn.Muted, style = HudType.micro)
             }
         }
     }
@@ -272,7 +241,7 @@ private fun VuMeter(s: AudioTestState) {
 /** The last 5 s of frame levels: dropouts show as holes, the noise floor as a dashed line. */
 @Composable
 private fun LevelHistory(history: List<Float>, floor: Float) {
-    Canvas(Modifier.fillMaxWidth().height(48.dp).background(Pawn.Void, RoundedCornerShape(3.dp))) {
+    Canvas(Modifier.fillMaxWidth().height(48.dp).background(Pawn.Void, HudTinyShape)) {
         val n = AudioTester.HISTORY
         val bw = size.width / n
         val offset = n - history.size
@@ -309,6 +278,6 @@ private fun Stats(s: AudioTestState) {
 
 @Composable
 private fun StatLine(k: String, v: String, bad: Boolean) = Row {
-    Text(k, color = Pawn.Muted, fontFamily = PawnMono, fontSize = 11.sp, modifier = Modifier.width(120.dp))
-    Text(v, color = if (bad) Pawn.Amber else Pawn.Text, fontFamily = PawnMono, fontSize = 11.sp)
+    HudText(k, color = Pawn.Muted, modifier = Modifier.width(120.dp), style = HudType.small)
+    HudText(v, color = if (bad) Pawn.Amber else Pawn.Text, style = HudType.small)
 }

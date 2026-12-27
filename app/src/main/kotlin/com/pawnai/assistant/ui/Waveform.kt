@@ -20,6 +20,9 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.pawnai.assistant.audio.PeakMeter
+import com.pawnai.assistant.ui.hud.HudSmallShape
+import com.pawnai.assistant.ui.hud.LocalMotion
+import com.pawnai.assistant.ui.hud.Pawn
 import kotlin.math.log10
 
 /**

@@ -7,7 +7,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,17 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -40,14 +29,24 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.pawnai.assistant.AppContainer
 import com.pawnai.assistant.audio.SpeakerRoute
 import com.pawnai.assistant.sdk.Lang
-import com.pawnai.assistant.ui.Pawn
-import com.pawnai.assistant.ui.PawnMono
+import com.pawnai.assistant.ui.hud.HudButton
+import com.pawnai.assistant.ui.hud.HudChoice
+import com.pawnai.assistant.ui.hud.HudField
+import com.pawnai.assistant.ui.hud.HudIcon
+import com.pawnai.assistant.ui.hud.HudIconButton
+import com.pawnai.assistant.ui.hud.HudIcons
+import com.pawnai.assistant.ui.hud.HudRadio
+import com.pawnai.assistant.ui.hud.HudSlider
+import com.pawnai.assistant.ui.hud.HudSmallShape
+import com.pawnai.assistant.ui.hud.HudText
+import com.pawnai.assistant.ui.hud.HudTinyShape
+import com.pawnai.assistant.ui.hud.HudToggle
+import com.pawnai.assistant.ui.hud.HudType
+import com.pawnai.assistant.ui.hud.Pawn
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -113,26 +112,23 @@ fun VoiceSetupScreen(app: AppContainer) {
         Modifier.fillMaxSize().background(Pawn.Void).imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(
-            "Pawn speaks with the first voice in this list that can. When it can't (server unreachable, " +
-                "model missing, a language it doesn't speak), the next one takes over for that sentence.",
-            color = Pawn.Muted, fontSize = 13.sp,
-        )
+        HudText("Pawn speaks with the first voice in this list that can. When it can't (server unreachable, " +
+                "model missing, a language it doesn't speak), the next one takes over for that sentence.", color = Pawn.Muted)
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(Lang.IT, Lang.EN).forEach { l ->
-                FilterChip(selected = lang == l, onClick = { lang = l; text = SAMPLE.getValue(l) }, label = { Text(l.name) })
+                HudChoice(l.name, lang == l) { lang = l; text = SAMPLE.getValue(l) }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TestPath.entries.forEach { p -> FilterChip(selected = path == p, onClick = { path = p }, label = { Text(p.label, fontSize = 12.sp) }) }
+            TestPath.entries.forEach { p -> HudChoice(p.label, path == p) { path = p } }
         }
-        OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text("Test sentence") }, maxLines = 4)
+        HudField(text, { text = it }, Modifier.fillMaxWidth(), label = "Test sentence", maxLines = 4)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton(onClick = { play(null) }, enabled = !busy) { Text("Speak as Pawn would") }
-            TextButton(onClick = { output.stop() }) { Text("Stop") }
+            HudButton("Speak as Pawn would", enabled = !busy) { play(null) }
+            HudButton("Stop", quiet = true) { output.stop() }
         }
-        if (chainResult.isNotEmpty()) Text(chainResult, color = Pawn.Text, fontFamily = PawnMono, fontSize = 12.sp)
+        if (chainResult.isNotEmpty()) HudText(chainResult, style = HudType.small)
 
         config.order.forEachIndexed { rank, id ->
             EngineCard(
@@ -184,39 +180,36 @@ private fun EngineCard(
 
     Column(
         Modifier.fillMaxWidth()
-            .border(1.dp, if (enabled) Pawn.CyanDim else Pawn.Muted.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
-            .background(Pawn.Panel, RoundedCornerShape(10.dp))
+            .border(1.dp, if (enabled) Pawn.CyanDim else Pawn.Muted.copy(alpha = 0.3f), HudSmallShape)
+            .background(Pawn.Panel, HudSmallShape)
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("$rank", color = if (enabled) Pawn.Cyan else Pawn.Muted, fontSize = 22.sp, fontFamily = PawnMono, modifier = Modifier.width(28.dp))
+            HudText("$rank", color = if (enabled) Pawn.Cyan else Pawn.Muted, modifier = Modifier.width(28.dp), style = HudType.display)
             Column(Modifier.weight(1f)) {
-                Text(id.title, color = Pawn.Text, fontWeight = FontWeight.SemiBold)
+                HudText(id.title)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Spacer(Modifier.size(8.dp).background(if (status == null) Pawn.Speak else Pawn.Amber, CircleShape))
-                    Text(" " + (status ?: "ready"), color = Pawn.Muted, fontSize = 12.sp)
+                    Spacer(Modifier.size(8.dp).background(if (status == null) Pawn.Speak else Pawn.Amber, HudTinyShape))
+                    HudText(" " + (status ?: "ready"), color = Pawn.Muted, style = HudType.small)
                 }
             }
-            TextButton(onClick = { onMove(-1) }, enabled = rank > 1, modifier = Modifier.size(40.dp), contentPadding = PaddingValues(0.dp)) { Text("▲") }
-            TextButton(onClick = { onMove(1) }, enabled = rank < config.order.size, modifier = Modifier.size(40.dp), contentPadding = PaddingValues(0.dp)) { Text("▼") }
-            Switch(checked = enabled, onCheckedChange = onEnable)
+            HudIconButton(HudIcons.Up, "Earlier", enabled = rank > 1) { onMove(-1) }
+            HudIconButton(HudIcons.Down, "Later", enabled = rank < config.order.size) { onMove(1) }
+            HudToggle(checked = enabled, onChange = onEnable)
         }
-        Text(id.blurb, color = Pawn.Muted, fontSize = 12.sp)
+        HudText(id.blurb, color = Pawn.Muted, style = HudType.small)
         Row(Modifier.fillMaxWidth().clickable(onClick = onExpand), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(selected?.name ?: "default", color = Pawn.Cyan)
-                Text(
-                    listOfNotNull(selected?.traits, "speed %.2f".format(v.speed), if (id == EngineId.GOOGLE) "pitch %.2f".format(v.pitch) else null)
-                        .joinToString(" · "),
-                    color = Pawn.Muted, fontSize = 12.sp,
-                )
+                HudText(selected?.name ?: "default", color = Pawn.Cyan)
+                HudText(listOfNotNull(selected?.traits, "speed %.2f".format(v.speed), if (id == EngineId.GOOGLE) "pitch %.2f".format(v.pitch) else null)
+                        .joinToString(" · "), color = Pawn.Muted, style = HudType.small)
             }
-            Text(if (expanded) "▴" else "▾", color = Pawn.Cyan, fontSize = 18.sp)
+            HudIcon(if (expanded) HudIcons.Up else HudIcons.Down, null, tint = Pawn.Cyan)
         }
         if (expanded) {
-            if (id == EngineId.GOOGLE) Text("Voices for ${if (lang == Lang.IT) "Italian" else "English"} (switch IT/EN above for the other).", color = Pawn.Muted, fontSize = 11.sp)
-            if (id == EngineId.KOKORO) Text("On this phone Kokoro speaks Italian only; English sentences go to the next engine.", color = Pawn.Muted, fontSize = 11.sp)
+            if (id == EngineId.GOOGLE) HudText("Voices for ${if (lang == Lang.IT) "Italian" else "English"} (switch IT/EN above for the other).", color = Pawn.Muted, style = HudType.small)
+            if (id == EngineId.KOKORO) HudText("On this phone Kokoro speaks Italian only; English sentences go to the next engine.", color = Pawn.Muted, style = HudType.small)
             voices.forEach { info ->
                 Row(
                     Modifier.fillMaxWidth().clickable {
@@ -224,23 +217,23 @@ private fun EngineCard(
                     },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    RadioButton(selected = info.id == selectedId || (selectedId == null && info == voices.first()), onClick = null)
+                    HudRadio(selected = info.id == selectedId || (selectedId == null && info == voices.first()), onClick = null)
                     Column(Modifier.padding(start = 8.dp)) {
-                        Text(info.name, color = Pawn.Text, fontSize = 14.sp)
-                        Text(info.traits, color = Pawn.Muted, fontSize = 11.sp)
+                        HudText(info.name)
+                        HudText(info.traits, color = Pawn.Muted, style = HudType.small)
                     }
                 }
             }
-            Text("Speed %.2f".format(v.speed), color = Pawn.Text, fontSize = 12.sp)
-            Slider(value = v.speed, onValueChange = { s -> onVoice { it.copy(speed = (s * 20).toInt() / 20f) } }, valueRange = 0.7f..1.4f)
+            HudText("Speed %.2f".format(v.speed), style = HudType.small)
+            HudSlider(value = v.speed, onValueChange = { s -> onVoice { it.copy(speed = (s * 20).toInt() / 20f) } }, valueRange = 0.7f..1.4f)
             if (id == EngineId.GOOGLE) {
-                Text("Pitch %.2f".format(v.pitch), color = Pawn.Text, fontSize = 12.sp)
-                Slider(value = v.pitch, onValueChange = { p -> onVoice { it.copy(pitch = (p * 20).toInt() / 20f) } }, valueRange = 0.7f..1.3f)
+                HudText("Pitch %.2f".format(v.pitch), style = HudType.small)
+                HudSlider(value = v.pitch, onValueChange = { p -> onVoice { it.copy(pitch = (p * 20).toInt() / 20f) } }, valueRange = 0.7f..1.3f)
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton(onClick = onPlay, enabled = !busy) { Text("Play this voice") }
+            HudButton("Play this voice", enabled = !busy, onClick = onPlay)
         }
-        result?.let { Text(it, color = Pawn.Text, fontFamily = PawnMono, fontSize = 11.sp) }
+        result?.let { HudText(it, style = HudType.small) }
     }
 }

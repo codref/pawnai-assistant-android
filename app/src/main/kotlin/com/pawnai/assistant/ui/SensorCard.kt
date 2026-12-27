@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -16,12 +15,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pawnai.assistant.AppContainer
 import com.pawnai.assistant.sensors.Mark
 import com.pawnai.assistant.sensors.MarkKind
 import com.pawnai.assistant.sensors.Motion
+import com.pawnai.assistant.ui.hud.HudCard
+import com.pawnai.assistant.ui.hud.HudLabel
+import com.pawnai.assistant.ui.hud.HudText
+import com.pawnai.assistant.ui.hud.HudToggle
+import com.pawnai.assistant.ui.hud.HudType
+import com.pawnai.assistant.ui.hud.Pawn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -52,23 +56,17 @@ fun SensorCard(app: AppContainer, onOpen: () -> Unit, modifier: Modifier = Modif
     HudCard(tone, modifier.padding(top = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).clickable(onClick = onOpen), verticalAlignment = Alignment.CenterVertically) {
-                HudLabel("◎ sensors", color = Pawn.Muted, size = 10.sp)
+                HudLabel("sensors", color = Pawn.Muted, style = HudType.micro)
                 Spacer(Modifier.width(8.dp))
-                HudLabel(
-                    if (!status.running) "starting" else status.motion.wire + if (status.gps) " · gps" else "",
-                    color = tone, size = 12.sp,
-                )
+                HudLabel(if (!status.running) "starting" else status.motion.wire + if (status.gps) " · gps" else "", color = tone)
             }
             HudToggle(prefs.enabled, { v -> scope.launch { runCatching { host.setEnabled(v) }.onFailure { error = it.message } } }, on = Pawn.Cyan)
         }
-        (error ?: hostError)?.let { Text(it, color = Pawn.Fault, fontSize = 11.sp) }
-        if (status.running && status.locationOff) Text("location is off on the phone: no positions", color = Pawn.Amber, fontSize = 11.sp)
-        Text(
-            listOfNotNull("${status.samples} samples today", status.steps?.let { "steps $it" }).joinToString(" · "),
-            color = Pawn.Muted, fontSize = 11.sp,
-        )
+        (error ?: hostError)?.let { HudText(it, color = Pawn.Fault, style = HudType.small) }
+        if (status.running && status.locationOff) HudText("location is off on the phone: no positions", color = Pawn.Amber, style = HudType.small)
+        HudText(listOfNotNull("${status.samples} samples today", status.steps?.let { "steps $it" }).joinToString(" · "), color = Pawn.Muted, style = HudType.small)
         parking?.let { p ->
-            Text("🅿 " + (p.address ?: "%.4f, %.4f".format(p.lat, p.lon)) + " · " + hudAgo(p.ts), color = Pawn.Text, fontSize = 12.sp, maxLines = 1)
+            HudText("P · " + (p.address ?: "%.4f, %.4f".format(p.lat, p.lon)) + " · " + hudAgo(p.ts), maxLines = 1, style = HudType.small)
         }
     }
 }

@@ -9,6 +9,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import com.pawnai.assistant.sdk.Lang
 import com.pawnai.assistant.session.SessionState
+import com.pawnai.assistant.ui.hud.Pawn
 import kotlin.math.abs
 
 /** What the user did on the presence core. */

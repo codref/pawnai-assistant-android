@@ -1,79 +1,43 @@
 package com.pawnai.assistant.ui.settings
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.pawnai.assistant.AppContainer
 import com.pawnai.assistant.audio.Headset
 import com.pawnai.assistant.handsfree.HandsFree
 import com.pawnai.assistant.sdk.LanguageControl
-import com.pawnai.assistant.ui.NeonTitle
-import com.pawnai.assistant.ui.Pawn
-import com.pawnai.assistant.ui.PawnMono
+import com.pawnai.assistant.ui.hud.HudIcon
+import com.pawnai.assistant.ui.hud.HudIcons
+import com.pawnai.assistant.ui.hud.HudRow
+import com.pawnai.assistant.ui.hud.HudText
+import com.pawnai.assistant.ui.hud.HudType
+import com.pawnai.assistant.ui.hud.Pawn
+import com.pawnai.assistant.ui.hud.SectionHeader
+import com.pawnai.assistant.ui.hud.Space
+import com.pawnai.assistant.ui.hud.hudPanel
 import com.pawnai.assistant.ui.nav.SettingsPage
-
-/** A settings page: HUD-style header with a back arrow, then the page body filling the rest. */
-@Composable
-fun SettingsScaffold(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxSize().background(Pawn.Void)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Text("‹", color = Pawn.Cyan, fontSize = 26.sp) }
-            NeonTitle(title.uppercase(), 16.sp)
-        }
-        Box(Modifier.weight(1f).fillMaxWidth()) { content() }
-    }
-}
-
-@Composable
-fun SectionHeader(text: String) {
-    Text(
-        text.uppercase(), color = Pawn.Muted, fontFamily = PawnMono, fontSize = 11.sp, letterSpacing = 3.sp,
-        modifier = Modifier.padding(top = 12.dp, bottom = 2.dp),
-    )
-}
 
 /** One entry in the settings list; [summary] shows the current value so nothing has to be opened to check it. */
 @Composable
-fun SettingsRow(title: String, summary: String, warn: Boolean = false, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth()
-            .background(Pawn.Panel, CutCornerShape(topEnd = 12.dp))
-            .border(1.dp, Pawn.CyanDim, CutCornerShape(topEnd = 12.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, color = Pawn.Text)
-            Text(summary, color = if (warn) Pawn.Amber else Pawn.Muted, fontFamily = PawnMono, fontSize = 12.sp)
-        }
-        Spacer(Modifier.width(8.dp))
-        Text("›", color = Pawn.CyanDim, fontSize = 22.sp)
-    }
-}
+fun SettingsRow(title: String, summary: String, icon: ImageVector, warn: Boolean = false, onClick: () -> Unit) = HudRow(
+    title, Modifier.hudPanel(), subtitle = summary, subtitleColor = if (warn) Pawn.Amber else Pawn.Muted,
+    leading = { HudIcon(icon, null, Modifier.padding(start = Space.m), tint = if (warn) Pawn.Amber else Pawn.Cyan) },
+    trailing = { HudIcon(HudIcons.Chevron, null, Modifier.padding(end = Space.m), tint = Pawn.CyanDim) },
+    onClick = onClick,
+)
 
 /** The gear's page: every configurable thing, grouped, with diagnostics tucked under Advanced. */
 @Composable
@@ -93,14 +57,14 @@ fun SettingsHome(app: AppContainer, isAssistant: Boolean, onOpen: (SettingsPage)
     ) {
         SectionHeader("Connection")
         SettingsRow(
-            SettingsPage.SERVER.title,
+            SettingsPage.SERVER.title, icon = HudIcons.Link, summary =
             if (!server.configured) "not set" else server.url.removePrefix("http://").removePrefix("https://") +
                 if (server.hasToken) " · token set" else " · no token",
             warn = !server.configured,
         ) { onOpen(SettingsPage.SERVER) }
         val bridge by app.bridgeSettings.state.collectAsState()
         SettingsRow(
-            SettingsPage.PHONE_BRIDGE.title,
+            SettingsPage.PHONE_BRIDGE.title, icon = HudIcons.Phone, summary =
             when {
                 !bridge.registered -> "off · not registered"
                 !bridge.enabled -> "off"
@@ -111,60 +75,57 @@ fun SettingsHome(app: AppContainer, isAssistant: Boolean, onOpen: (SettingsPage)
 
         SectionHeader("Talking")
         SettingsRow(
-            SettingsPage.VOICE.title,
+            SettingsPage.VOICE.title, icon = HudIcons.Speaker, summary =
             voice.chain.joinToString(" → ") { it.title }.ifEmpty { "no voice enabled" },
             warn = voice.chain.isEmpty(),
         ) { onOpen(SettingsPage.VOICE) }
         val lang by app.language.state.collectAsState()
         SettingsRow(
-            SettingsPage.LANGUAGE.title,
+            SettingsPage.LANGUAGE.title, icon = HudIcons.Quote, summary =
             lang.allowed.joinToString(", ") { it.code } + " · " +
                 if (lang.mode == LanguageControl.AUTO) "automatic" else "only ${lang.mode}",
         ) { onOpen(SettingsPage.LANGUAGE) }
         val brain by app.brainSettings.config.collectAsState()
         SettingsRow(
-            SettingsPage.BRAIN.title,
+            SettingsPage.BRAIN.title, icon = HudIcons.Insight, summary =
             brain.chain.joinToString(" → ") { it.title }.ifEmpty { "local skills only" } +
                 if (brain.pawnModel.isNotBlank()) " · ${brain.pawnModel}" else "",
             warn = brain.chain.isEmpty(),
         ) { onOpen(SettingsPage.BRAIN) }
         val btMic = headset?.kind == Headset.Kind.BLUETOOTH && headset?.hasMic == true
         SettingsRow(
-            SettingsPage.AUDIO.title,
+            SettingsPage.AUDIO.title, icon = HudIcons.Headphones, summary =
             mode.label + if (btMic) (if (phoneMic) " · phone mic" else " · headset mic") else "",
         ) { onOpen(SettingsPage.AUDIO) }
         val playback by app.playbackSettings.config.collectAsState()
         SettingsRow(
-            SettingsPage.PLAYBACK.title,
+            SettingsPage.PLAYBACK.title, icon = HudIcons.Music, summary =
             "volume ${playback.volume} %" + if (playback.presets.isNotEmpty()) " · ${playback.presets.size} radio presets" else "",
         ) { onOpen(SettingsPage.PLAYBACK) }
         val rec by app.recorderSettings.state.collectAsState()
         SettingsRow(
-            SettingsPage.RECORDING.title,
+            SettingsPage.RECORDING.title, icon = HudIcons.Record, summary =
             if (rec.hasS3()) "${rec.bucket} · ${rec.topic} · ${rec.chunkSeconds} s chunks" else "on the phone only (no S3)",
         ) { onOpen(SettingsPage.RECORDING) }
         val ambientOn by app.ambient.on.collectAsState()
         SettingsRow(
-            SettingsPage.AMBIENT.title,
+            SettingsPage.AMBIENT.title, icon = HudIcons.Wave, summary =
             if (ambientOn) "on · keeps only real conversations" else "off",
         ) { onOpen(SettingsPage.AMBIENT) }
         val sensorsOn by app.sensors.settings.collectAsState()
         SettingsRow(
-            SettingsPage.SENSORS.title,
+            SettingsPage.SENSORS.title, icon = HudIcons.Place, summary =
             if (sensorsOn.enabled) "on · location, motion, steps" else "off · parking marks still work",
         ) { onOpen(SettingsPage.SENSORS) }
         SettingsRow(
-            SettingsPage.HANDS_FREE.title,
-            (if (handsFree) "wake word on" else "wake word off") + " · " + if (isAssistant) "assistant ✓" else "not the phone's assistant",
+            SettingsPage.HANDS_FREE.title, icon = HudIcons.Mic, summary =
+            (if (handsFree) "wake word on" else "wake word off") + " · " + if (isAssistant) "phone's assistant" else "not the phone's assistant",
             warn = !isAssistant,
         ) { onOpen(SettingsPage.HANDS_FREE) }
 
         SectionHeader("Advanced")
-        SettingsRow(SettingsPage.DIAGNOSTICS.title, "audio test, probes & log") { onOpen(SettingsPage.DIAGNOSTICS) }
+        SettingsRow(SettingsPage.DIAGNOSTICS.title, "audio test, probes & log", HudIcons.Wave) { onOpen(SettingsPage.DIAGNOSTICS) }
 
-        Text(
-            "Pawn $version", color = Pawn.Muted, fontFamily = PawnMono, fontSize = 11.sp,
-            modifier = Modifier.padding(top = 16.dp).align(Alignment.CenterHorizontally),
-        )
+        HudText("Pawn $version", color = Pawn.Muted, modifier = Modifier.padding(top = 16.dp).align(Alignment.CenterHorizontally), style = HudType.small)
     }
 }

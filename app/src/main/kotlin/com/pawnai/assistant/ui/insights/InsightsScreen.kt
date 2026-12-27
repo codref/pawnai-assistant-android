@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -38,7 +37,6 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -52,11 +50,14 @@ import com.pawnai.assistant.sensors.Mark
 import com.pawnai.assistant.sensors.MarkKind
 import com.pawnai.assistant.sensors.Motion
 import com.pawnai.assistant.sensors.Place
-import com.pawnai.assistant.ui.HudCard
-import com.pawnai.assistant.ui.HudChip
-import com.pawnai.assistant.ui.HudLabel
-import com.pawnai.assistant.ui.Pawn
-import com.pawnai.assistant.ui.PawnMono
+import com.pawnai.assistant.ui.hud.HudCard
+import com.pawnai.assistant.ui.hud.HudChip
+import com.pawnai.assistant.ui.hud.HudIconButton
+import com.pawnai.assistant.ui.hud.HudIcons
+import com.pawnai.assistant.ui.hud.HudLabel
+import com.pawnai.assistant.ui.hud.HudText
+import com.pawnai.assistant.ui.hud.HudType
+import com.pawnai.assistant.ui.hud.Pawn
 import java.io.File
 import java.time.DayOfWeek
 import java.time.format.TextStyle
@@ -125,7 +126,7 @@ fun InsightsScreen(app: AppContainer, onSettings: () -> Unit) {
                 Spacer(Modifier.width(6.dp))
             }
             Spacer(Modifier.weight(1f))
-            HudChip("⚙", Pawn.Muted, onClick = onSettings)
+            HudIconButton(HudIcons.Settings, "Sensor settings", tint = Pawn.Muted, onClick = onSettings)
         }
         Box(Modifier.fillMaxWidth().height(300.dp).clipToBounds()) {
             InsightsMap(data, names) { map = it }
@@ -136,10 +137,7 @@ fun InsightsScreen(app: AppContainer, onSettings: () -> Unit) {
                 else -> null
             }
             note?.let {
-                Text(
-                    it, color = Pawn.Muted, fontFamily = PawnMono, fontSize = 12.sp,
-                    modifier = Modifier.align(Alignment.Center).background(Pawn.Panel).padding(8.dp),
-                )
+                HudText(it, color = Pawn.Muted, modifier = Modifier.align(Alignment.Center).background(Pawn.Panel).padding(8.dp), style = HudType.small)
             }
         }
         val d = data ?: return@Column
@@ -210,7 +208,7 @@ private fun InsightsMap(data: Loaded?, names: Map<Int, String>, onMap: (MapView)
             }
             val parking = d.marks.firstOrNull { it.kind == MarkKind.PARKING }
             parking?.let { add(Pin(it.lat, it.lon, "P", Pawn.Amber.toArgb(), ring = true)) }
-            d.marks.filter { it.kind == MarkKind.PLACE }.forEach { add(Pin(it.lat, it.lon, it.label ?: "◎", Pawn.Speak.toArgb(), ring = false)) }
+            d.marks.filter { it.kind == MarkKind.PLACE }.forEach { add(Pin(it.lat, it.lon, it.label ?: "•", Pawn.Speak.toArgb(), ring = false)) }
         }
         fit(view, d)
         view.invalidate()
@@ -267,18 +265,15 @@ private fun Totals(r: Insights) {
             Big(hm(r.walkingMs), "on foot", Modifier.weight(1f))
             Big(hm(r.vehicleMs), "vehicle", Modifier.weight(1f))
         }
-        Text(
-            "${r.samples} samples · ${r.fixes} fixes · ${hm(r.loggedMs)} logged" + (r.home?.let { " · home found" } ?: ""),
-            color = Pawn.Muted, fontSize = 11.sp, fontFamily = PawnMono,
-        )
+        HudText("${r.samples} samples · ${r.fixes} fixes · ${hm(r.loggedMs)} logged" + (r.home?.let { " · home found" } ?: ""), color = Pawn.Muted, style = HudType.small)
     }
 }
 
 @Composable
 private fun Big(value: String, label: String, modifier: Modifier) {
     Column(modifier) {
-        Text(value, color = Pawn.Text, fontFamily = PawnMono, fontSize = 18.sp)
-        HudLabel(label, size = 9.sp)
+        HudText(value, style = HudType.lead)
+        HudLabel(label, style = HudType.micro)
     }
 }
 
@@ -301,7 +296,7 @@ private fun Pattern(r: Insights) {
         val days = DayOfWeek.entries.map { it.getDisplayName(TextStyle.NARROW, Locale.getDefault()) }
         Row {
             Column(Modifier.width(14.dp)) {
-                days.forEach { Text(it, color = Pawn.Muted, fontSize = 9.sp, fontFamily = PawnMono, modifier = Modifier.height(14.dp)) }
+                days.forEach { HudText(it, color = Pawn.Muted, modifier = Modifier.height(14.dp), style = HudType.micro) }
             }
             Canvas(Modifier.weight(1f).height(14.dp * 7)) {
                 val cw = size.width / 24f
@@ -317,16 +312,13 @@ private fun Pattern(r: Insights) {
         }
         Row(Modifier.padding(start = 14.dp)) {
             for (h in listOf("0", "6", "12", "18", "24")) {
-                Text(h, color = Pawn.Muted, fontSize = 9.sp, fontFamily = PawnMono, modifier = Modifier.weight(1f))
+                HudText(h, color = Pawn.Muted, modifier = Modifier.weight(1f), style = HudType.micro)
             }
         }
         val busiest = (0 until 7).flatMap { d -> (0 until 24).map { h -> Triple(d, h, m[d][h]) } }.maxByOrNull { it.third }
         if (busiest != null && busiest.third > 0) {
-            Text(
-                "peak: ${DayOfWeek.of(busiest.first + 1).getDisplayName(TextStyle.FULL, Locale.getDefault())} " +
-                    "${busiest.second}:00–${busiest.second + 1}:00",
-                color = Pawn.Muted, fontSize = 11.sp,
-            )
+            HudText("peak: ${DayOfWeek.of(busiest.first + 1).getDisplayName(TextStyle.FULL, Locale.getDefault())} " +
+                    "${busiest.second}:00–${busiest.second + 1}:00", color = Pawn.Muted, style = HudType.small)
         }
     }
 }
@@ -340,19 +332,19 @@ private fun Daily(r: Insights) {
         val maxS = days.maxOf { it.steps }.coerceAtLeast(1)
         Row {
             HudLabel("distance / day", color = Pawn.Speak, modifier = Modifier.weight(1f))
-            Text("max ${km(maxD)}", color = Pawn.Muted, fontSize = 11.sp, fontFamily = PawnMono)
+            HudText("max ${km(maxD)}", color = Pawn.Muted, style = HudType.small)
         }
         Bars(days.map { (it.distanceM / maxD).toFloat() }, Pawn.Speak)
         if (days.any { it.steps > 0 }) {
             Row(Modifier.padding(top = 6.dp)) {
                 HudLabel("steps / day", color = Pawn.Cyan, modifier = Modifier.weight(1f))
-                Text("max %,d".format(maxS), color = Pawn.Muted, fontSize = 11.sp, fontFamily = PawnMono)
+                HudText("max %,d".format(maxS), color = Pawn.Muted, style = HudType.small)
             }
             Bars(days.map { it.steps.toFloat() / maxS }, Pawn.Cyan)
         }
         Row {
-            Text(days.first().day.toString(), color = Pawn.Muted, fontSize = 9.sp, fontFamily = PawnMono, modifier = Modifier.weight(1f))
-            Text(days.last().day.toString(), color = Pawn.Muted, fontSize = 9.sp, fontFamily = PawnMono)
+            HudText(days.first().day.toString(), color = Pawn.Muted, modifier = Modifier.weight(1f), style = HudType.micro)
+            HudText(days.last().day.toString(), color = Pawn.Muted, style = HudType.micro)
         }
     }
 }
@@ -390,10 +382,7 @@ private fun MotionSplit(r: Insights) {
                 x += w
             }
         }
-        Text(
-            parts.joinToString("  ") { (ms, _, l) -> "$l ${(100 * ms / total)}%" },
-            color = Pawn.Muted, fontSize = 11.sp, fontFamily = PawnMono,
-        )
+        HudText(parts.joinToString("  ") { (ms, _, l) -> "$l ${(100 * ms / total)}%" }, color = Pawn.Muted, style = HudType.small)
     }
 }
 
@@ -406,22 +395,16 @@ private fun TopPlaces(r: Insights, names: Map<Int, String>, onPick: (Place) -> U
         for (p in r.places.take(5)) {
             Column(Modifier.fillMaxWidth().clickable { onPick(p) }.padding(vertical = 4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        (if (p === r.home) "⌂ " else "${p.id + 1}. ") + (names[p.id] ?: "%.4f, %.4f".format(Locale.ROOT, p.lat, p.lon)),
-                        color = Pawn.Text, fontSize = 13.sp, maxLines = 1, modifier = Modifier.weight(1f),
-                    )
-                    Text(hm(p.dwellMs), color = Pawn.Amber, fontFamily = PawnMono, fontSize = 12.sp)
+                    HudText((if (p === r.home) "⌂ " else "${p.id + 1}. ") + (names[p.id] ?: "%.4f, %.4f".format(Locale.ROOT, p.lat, p.lon)), maxLines = 1, modifier = Modifier.weight(1f))
+                    HudText(hm(p.dwellMs), color = Pawn.Amber, style = HudType.small)
                 }
                 Canvas(Modifier.fillMaxWidth().height(3.dp)) {
                     drawRect(Pawn.Amber.copy(alpha = 0.7f), Offset.Zero, Size(size.width * p.dwellMs / total, size.height))
                 }
-                Text(
-                    listOfNotNull(
+                HudText(listOfNotNull(
                         "${p.visits} visit" + if (p.visits == 1) "" else "s",
                         p.usualArrivalMin?.let { "usually arrive %d:%02d".format(it / 60, it % 60) },
-                    ).joinToString(" · "),
-                    color = Pawn.Muted, fontSize = 11.sp,
-                )
+                    ).joinToString(" · "), color = Pawn.Muted, style = HudType.small)
             }
         }
     }

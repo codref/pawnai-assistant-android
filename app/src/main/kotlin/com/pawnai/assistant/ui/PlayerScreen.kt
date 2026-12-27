@@ -22,11 +22,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -42,16 +37,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.pawnai.assistant.AppContainer
 import com.pawnai.assistant.playback.HistoryEntry
 import com.pawnai.assistant.sdk.LibraryEntry
 import com.pawnai.assistant.sdk.PlaybackSource
 import com.pawnai.assistant.sdk.PlaybackState
 import com.pawnai.assistant.sdk.Track
+import com.pawnai.assistant.ui.hud.HudButton
+import com.pawnai.assistant.ui.hud.HudCard
+import com.pawnai.assistant.ui.hud.HudChip
+import com.pawnai.assistant.ui.hud.HudLabel
+import com.pawnai.assistant.ui.hud.HudProgress
+import com.pawnai.assistant.ui.hud.HudSlider
+import com.pawnai.assistant.ui.hud.HudText
+import com.pawnai.assistant.ui.hud.HudType
+import com.pawnai.assistant.ui.hud.NeonTitle
+import com.pawnai.assistant.ui.hud.Pawn
+import com.pawnai.assistant.ui.hud.hudClock
+import com.pawnai.assistant.ui.hud.rememberBlink
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
@@ -144,11 +148,11 @@ fun PlayerScreen(app: AppContainer, onBack: () -> Unit) {
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            NeonTitle("PLAYER", 18.sp, modifier = Modifier.weight(1f))
-            TextButton(onClick = onBack) { Text("console ›", color = Pawn.Cyan, fontFamily = PawnMono, fontSize = 13.sp) }
+            NeonTitle("PLAYER", modifier = Modifier.weight(1f))
+            HudButton("console ›", quiet = true, onClick = onBack)
         }
         NowPlaying(app, st)
-        if (notice.isNotEmpty()) HudLabel(notice, color = Pawn.Amber, size = 11.sp, modifier = Modifier.padding(top = 6.dp))
+        if (notice.isNotEmpty()) HudLabel(notice, color = Pawn.Amber, modifier = Modifier.padding(top = 6.dp))
         Row(Modifier.padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val qn = if (st.source == PlaybackSource.MEDIA) " ${st.total}" else ""
             HudChip("LIBRARY", Pawn.Cyan, filled = tab == TAB_LIBRARY) {
@@ -166,7 +170,7 @@ fun PlayerScreen(app: AppContainer, onBack: () -> Unit) {
                     if (st.source != PlaybackSource.MEDIA || st.queue.isEmpty()) {
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                HudLabel("nothing queued · pick from the library, ask “metti la mia musica”, or replay", size = 11.sp)
+                                HudLabel("nothing queued · pick from the library, ask “metti la mia musica”, or replay")
                                 if (app.playback.history.lastQueue.isNotEmpty()) {
                                     HudButton("replay last queue (${app.playback.history.lastQueue.size})", enabled = busy.isEmpty()) {
                                         busy = "queue"
@@ -189,7 +193,7 @@ fun PlayerScreen(app: AppContainer, onBack: () -> Unit) {
                     }
                 }
                 TAB_HISTORY -> {
-                    if (history.isEmpty()) item { HudLabel("nothing played on this phone yet", size = 11.sp) }
+                    if (history.isEmpty()) item { HudLabel("nothing played on this phone yet") }
                     items(history, key = { it.key }) { e ->
                         HistoryRow(e, now = isNow(st, e), loading = busy == e.key, onPlay = { replay(e) }, onForget = { app.playback.history.remove(e.key) })
                     }
@@ -197,7 +201,7 @@ fun PlayerScreen(app: AppContainer, onBack: () -> Unit) {
                 else -> {
                     val presets = config.presets.entries.toList()
                     if (presets.isNotEmpty()) {
-                        item { HudLabel("presets", size = 10.sp) }
+                        item { HudLabel("presets", style = HudType.micro) }
                         items(presets, key = { "p:" + it.key }) { (name, id) ->
                             val known = history.firstOrNull { it.radio && it.id == id }
                             val e = known ?: HistoryEntry(HistoryEntry.KIND_RADIO, id, name.replaceFirstChar { it.uppercase() })
@@ -205,7 +209,7 @@ fun PlayerScreen(app: AppContainer, onBack: () -> Unit) {
                         }
                     }
                     val recents = history.filter { it.radio && it.id !in config.presets.values }
-                    item { HudLabel(if (recents.isEmpty()) "no recent stations · ask “metti radio deejay”" else "recent", size = 10.sp) }
+                    item { HudLabel(if (recents.isEmpty()) "no recent stations · ask “metti radio deejay”" else "recent", style = HudType.micro) }
                     items(recents, key = { "r:" + it.key }) { e ->
                         HistoryRow(e, now = isNow(st, e), loading = busy == e.key, onPlay = { replay(e) }, onForget = { app.playback.history.remove(e.key) })
                     }
@@ -239,9 +243,9 @@ private fun NowPlaying(app: AppContainer, st: PlaybackState) {
     }
     HudCard(accent) {
         if (!st.playing) {
-            HudLabel("idle", size = 11.sp)
-            Text("Nothing playing", color = Pawn.Text, fontSize = 18.sp, modifier = Modifier.padding(vertical = 4.dp))
-            HudLabel("library, history and radio below", size = 10.sp)
+            HudLabel("idle")
+            HudText("Nothing playing", modifier = Modifier.padding(vertical = 4.dp), style = HudType.lead)
+            HudLabel("library, history and radio below", style = HudType.micro)
             return@HudCard
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -254,18 +258,15 @@ private fun NowPlaying(app: AppContainer, st: PlaybackState) {
                     st.ducked -> "ducked"
                     else -> if (radio) "live" else "playing"
                 }
-                HudLabel(
-                    (if (radio) "radio" else "library") +
-                        (if (!radio && st.total > 1) " · ${st.index + 1}/${st.total}" else "") + " · " + status,
-                    color = if (radio && !st.paused) Pawn.Amber.copy(alpha = rememberBlink()) else Pawn.Muted, size = 10.sp,
-                )
-                Text(st.title.ifEmpty { "…" }, color = Pawn.Text, fontSize = 18.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                HudLabel((if (radio) "radio" else "library") +
+                        (if (!radio && st.total > 1) " · ${st.index + 1}/${st.total}" else "") + " · " + status, color = if (radio && !st.paused) Pawn.Amber.copy(alpha = rememberBlink()) else Pawn.Muted, style = HudType.micro)
+                HudText(st.title.ifEmpty { "…" }, maxLines = 2, style = HudType.lead)
                 val sub = if (radio) listOf(st.nowPlaying, st.subtext).firstOrNull { it.isNotBlank() }.orEmpty()
                 else listOf(st.artist, st.collection).filter { it.isNotBlank() }.joinToString(" · ")
-                if (sub.isNotBlank()) Text(sub, color = Pawn.Muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (sub.isNotBlank()) HudText(sub, color = Pawn.Muted, maxLines = 2)
             }
         }
-        if (st.error.isNotBlank()) Text(st.error, color = Pawn.Fault, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+        if (st.error.isNotBlank()) HudText(st.error, color = Pawn.Fault, modifier = Modifier.padding(top = 4.dp), style = HudType.small)
         if (st.canSeek && st.durationS > 0) Scrubber(st) { s -> scope.launch { app.playback.seekTo(s) } }
         Row(
             Modifier.fillMaxWidth().padding(top = 6.dp),
@@ -291,15 +292,10 @@ private fun Scrubber(st: PlaybackState, onSeek: (Double) -> Unit) {
     val dur = st.durationS.toFloat()
     val pos = dragging ?: st.positionS.toFloat().coerceIn(0f, dur)
     Column(Modifier.padding(top = 8.dp)) {
-        Slider(
-            value = pos, valueRange = 0f..dur,
-            onValueChange = { dragging = it },
-            onValueChangeFinished = { dragging?.let { onSeek(it.toDouble()) }; dragging = null },
-            colors = SliderDefaults.colors(thumbColor = Pawn.Cyan, activeTrackColor = Pawn.Cyan, inactiveTrackColor = Pawn.CyanDim),
-        )
+        HudSlider(value = pos, valueRange = 0f..dur, onValueChange = { dragging = it }, onDone = { dragging?.let { onSeek(it.toDouble()) }; dragging = null })
         Row(Modifier.fillMaxWidth()) {
-            HudLabel(hudClock(pos.toDouble()), size = 10.sp, modifier = Modifier.weight(1f))
-            HudLabel("−" + hudClock((dur - pos).toDouble()), size = 10.sp)
+            HudLabel(hudClock(pos.toDouble()), modifier = Modifier.weight(1f), style = HudType.micro)
+            HudLabel("−" + hudClock((dur - pos).toDouble()), style = HudType.micro)
         }
     }
 }
@@ -313,7 +309,7 @@ private fun Transport(label: String, color: Color = Pawn.Cyan, big: Boolean = fa
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, color = color, fontSize = if (big) 22.sp else 15.sp, fontFamily = PawnMono)
+        HudText(label, color = color, style = if (big) HudType.display else HudType.lead)
     }
 }
 
@@ -330,11 +326,11 @@ private fun QueueRow(
             .padding(start = 10.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(if (current) "▶" else "·", color = Pawn.Cyan, fontFamily = PawnMono, modifier = Modifier.width(18.dp))
+        HudText(if (current) "▶" else "·", color = Pawn.Cyan, modifier = Modifier.width(18.dp))
         Column(Modifier.weight(1f)) {
-            Text(title.ifEmpty { "…" }, color = if (current) Pawn.Cyan else Pawn.Text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            HudText(title.ifEmpty { "…" }, color = if (current) Pawn.Cyan else Pawn.Text, maxLines = 1)
             val line = listOfNotNull(sub.takeIf { it.isNotBlank() }, seconds?.takeIf { it > 0 }?.let(::hudClock)).joinToString(" · ")
-            if (line.isNotBlank()) Text(line, color = Pawn.Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (line.isNotBlank()) HudText(line, color = Pawn.Muted, maxLines = 1, style = HudType.small)
         }
         RowIcon("▲", enabled = !first, onClick = onUp)
         RowIcon("▼", enabled = !last, onClick = onDown)
@@ -356,7 +352,7 @@ private fun HistoryRow(e: HistoryEntry, now: Boolean, loading: Boolean, onPlay: 
         Artwork(e.logo, e.title, accent, small = true)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(e.title.ifEmpty { e.id }, color = Pawn.Text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            HudText(e.title.ifEmpty { e.id }, maxLines = 1)
             val hint = when {
                 loading -> "starting…"
                 now -> "playing now"
@@ -365,13 +361,9 @@ private fun HistoryRow(e: HistoryEntry, now: Boolean, loading: Boolean, onPlay: 
                     "resume from ${hudClock(e.positionS)} / ${hudClock(e.durationS)}"
                 else -> listOf(e.artist, e.collection).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "library" }
             }
-            Text(hint, color = if (loading) Pawn.Amber else Pawn.Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            HudText(hint, color = if (loading) Pawn.Amber else Pawn.Muted, maxLines = 1, style = HudType.small)
             if (!e.radio && e.durationS > 0 && e.positionS > 0) {
-                LinearProgressIndicator(
-                    progress = { (e.positionS / e.durationS).toFloat().coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth().padding(top = 3.dp, end = 8.dp).height(2.dp),
-                    color = Pawn.Cyan, trackColor = Pawn.CyanDim,
-                )
+                HudProgress(progress = { (e.positionS / e.durationS).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().padding(top = 3.dp, end = 8.dp).height(2.dp), color = Pawn.Cyan)
             }
         }
         if (onForget != null) RowIcon("✕", color = Pawn.Muted, onClick = onForget)
@@ -383,7 +375,7 @@ internal fun RowIcon(text: String, color: Color = Pawn.Cyan, enabled: Boolean = 
     Box(
         Modifier.size(40.dp).clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Text(text, color = color.copy(alpha = if (enabled) 1f else 0.25f), fontSize = 14.sp) }
+    ) { HudText(text, color = color.copy(alpha = if (enabled) 1f else 0.25f)) }
 }
 
 /** A station logo when there is one, else the title's initials on a tinted tile. */
@@ -400,7 +392,7 @@ private fun Artwork(url: String, title: String, accent: Color, small: Boolean = 
             Image(b.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(side).padding(2.dp))
         } else {
             val initials = title.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }.ifEmpty { "♪" }
-            Text(initials, color = accent, fontFamily = PawnMono, fontSize = if (small) 13.sp else 22.sp)
+            HudText(initials, color = accent, style = if (small) HudType.body else HudType.display)
         }
     }
 }

@@ -1,18 +1,17 @@
 package com.pawnai.assistant.skills.pawn
 
+import com.pawnai.assistant.sdk.HttpFailure
+import com.pawnai.assistant.sdk.PawnHttp
 import com.pawnai.assistant.sdk.Sse
-import kotlinx.serialization.json.Json
+import com.pawnai.assistant.sdk.str
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.io.BufferedReader
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
 
 /** Where pawn-server lives. Provided by the app (settings, Keystore-encrypted token). */
 interface PawnServerSettings {
@@ -34,7 +33,13 @@ data class VoiceSession(
 )
 
 /** `POST /v1/assistants/drops`: what to say, and whether the same text was already dropped. */
-data class DropReceipt(val speak: String, val id: String? = null, val duplicate: Boolean = false)
+data class DropReceipt(
+    val speak: String,
+    val id: String? = null,
+    val duplicate: Boolean = false,
+    /** When a reminder will ring (ISO time); null for a plain note. */
+    val remindAt: String? = null,
+)
 
 class PawnServerException(message: String, cause: Throwable? = null, val code: Int? = null) : IOException(message, cause)
 
@@ -65,14 +70,15 @@ data class SessionTranscript(val session: String, val duration: Double, val turn
 
 /**
  * Client for pawn-server `POST /v1/pawn/voice` (Server-Sent Events: progress / answer / error / done),
- * the same protocol as the Linux assistant's plugin. Plain HttpURLConnection: runs on Android and in
- * JVM unit tests alike. Blocking; call from an IO dispatcher.
+ * the same protocol as the Linux assistant's plugin. Blocking; call from an IO dispatcher.
  */
 class PawnServerClient(
     private val baseUrl: String,
     private val token: String = "",
     private val timeoutMs: Int = 90_000,
 ) {
+    private val http = PawnHttp(baseUrl)
+
     fun voice(
         conversation: String,
         message: String,
@@ -86,32 +92,10 @@ class PawnServerClient(
             put("conversation", conversation); put("message", message); put("access", access); put("lang", lang)
             if (!deviceId.isNullOrBlank()) put("device_id", deviceId)
             if (!model.isNullOrBlank()) put("model", model)
-        }.toString().toByteArray()
-        val conn = try {
-            (URL(baseUrl.trimEnd('/') + "/v1/pawn/voice").openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                doOutput = true
-                connectTimeout = 5000
-                readTimeout = timeoutMs
-                setRequestProperty("Content-Type", "application/json")
-                setRequestProperty("Accept", "text/event-stream")
-                setRequestProperty("User-Agent", "pawn-assistant-android/0.1")
-                if (token.isNotBlank()) setRequestProperty("Authorization", "Bearer $token")
-                outputStream.use { it.write(body) }
-            }
-        } catch (e: IOException) {
-            throw PawnServerException("unreachable: ${e.message}", e)
         }
-        try {
-            val code = try { conn.responseCode } catch (e: IOException) { throw PawnServerException("unreachable: ${e.message}", e) }
-            if (code !in 200..299) throw PawnServerException("HTTP $code", code = code)
-            return conn.inputStream.bufferedReader().use { reader -> readVoiceStream(reader, access, onProgress) }
-        } catch (e: PawnServerException) {
-            throw e
-        } catch (e: IOException) {
-            throw PawnServerException("connection lost: ${e.message}", e)
-        } finally {
-            conn.disconnect()
+        return mapped {
+            http.open("POST", "/v1/pawn/voice", token, body, timeoutMs, accept = "text/event-stream")
+                .use { readVoiceStream(it.reader, access, onProgress) }
         }
     }
 
@@ -125,11 +109,13 @@ class PawnServerClient(
 
     /**
      * Save one quick drop (`POST /v1/assistants/drops`): no model turn, works in locked access.
+     * With [whenSaid] (a time phrase as said, "" = pick one) it is a reminder.
      * Throws [PawnServerException] with the HTTP code (422 empty, 401 bad token, 503 no vault).
      */
-    fun drop(text: String, deviceId: String? = null, lang: String = "it"): DropReceipt {
+    fun drop(text: String, deviceId: String? = null, lang: String = "it", whenSaid: String? = null): DropReceipt {
         val o = json("POST", "/v1/assistants/drops", buildJsonObject {
             put("text", text); put("lang", lang)
+            if (whenSaid != null) put("when", whenSaid)
             if (!deviceId.isNullOrBlank()) put("device_id", deviceId)
         })
         return parseDrop(o)
@@ -143,8 +129,7 @@ class PawnServerClient(
 
     /** Newest voice conversation not held by [excludeDevice], or null. */
     fun activeThread(excludeDevice: String?): VoiceThread? {
-        val q = if (excludeDevice.isNullOrBlank()) "" else "?exclude_device=" + java.net.URLEncoder.encode(excludeDevice, "UTF-8")
-        val o = json("GET", "/v1/pawn/voice/active$q", null)
+        val o = json("GET", "/v1/pawn/voice/active" + PawnHttp.query("exclude_device" to excludeDevice), null)
         val t = o["thread"] as? JsonObject ?: return null
         val conv = t.str("conversation") ?: return null
         return VoiceThread(conv, t.str("device_name"), t.str("last_answer"))
@@ -152,60 +137,38 @@ class PawnServerClient(
 
     /** Take [conversation] over on [deviceId]; access restarts as chat on the server side. */
     fun claim(conversation: String, deviceId: String): VoiceThread {
-        val path = "/v1/pawn/voice/" + java.net.URLEncoder.encode(conversation, "UTF-8").replace("%3A", ":") + "/claim"
+        val path = "/v1/pawn/voice/" + PawnHttp.enc(conversation).replace("%3A", ":") + "/claim"
         val o = json("POST", path, buildJsonObject { put("device_id", deviceId) })
         return VoiceThread(o.str("conversation") ?: conversation, o.str("device_name"), o.str("last_answer"), o.str("from_device"))
     }
 
     /** The session's transcript so far; null while nothing of it has been transcribed (404). */
     fun transcript(session: String): SessionTranscript? = try {
-        parseTranscript(json("GET", "/v1/sessions/" + pathSegment(session) + "/transcript", null), session)
+        parseTranscript(json("GET", "/v1/sessions/" + PawnHttp.enc(session) + "/transcript", null), session)
     } catch (e: PawnServerException) {
         if (e.code == 404) null else throw e
     }
 
     /** True when the server already has a session with this name (a new take under it would add to it). */
     fun sessionExists(session: String): Boolean = try {
-        json("GET", "/v1/sessions/" + pathSegment(session), null); true
+        json("GET", "/v1/sessions/" + PawnHttp.enc(session), null); true
     } catch (e: PawnServerException) {
         if (e.code == 404) false else throw e
     }
 
-    private fun json(method: String, path: String, body: JsonObject?): JsonObject {
-        val conn = try {
-            (URL(baseUrl.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
-                requestMethod = method
-                connectTimeout = 5000
-                readTimeout = 15_000
-                setRequestProperty("Accept", "application/json")
-                setRequestProperty("User-Agent", "pawn-assistant-android/0.1")
-                if (token.isNotBlank()) setRequestProperty("Authorization", "Bearer $token")
-                if (body != null) {
-                    doOutput = true
-                    setRequestProperty("Content-Type", "application/json")
-                    outputStream.use { it.write(body.toString().toByteArray()) }
-                }
-            }
-        } catch (e: IOException) {
-            throw PawnServerException("unreachable: ${e.message}", e)
-        }
-        try {
-            val code = try { conn.responseCode } catch (e: IOException) { throw PawnServerException("unreachable: ${e.message}", e) }
-            if (code !in 200..299) throw PawnServerException("HTTP $code", code = code)
-            val text = conn.inputStream.bufferedReader().use { it.readText() }
-            return runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: JsonObject(emptyMap())
-        } catch (e: PawnServerException) {
-            throw e
-        } catch (e: IOException) {
-            throw PawnServerException("connection lost: ${e.message}", e)
-        } finally {
-            conn.disconnect()
-        }
+    private fun json(method: String, path: String, body: JsonObject?): JsonObject = mapped { http.json(method, path, token, body) }
+
+    private inline fun <T> mapped(block: () -> T): T = try {
+        block()
+    } catch (e: PawnServerException) {
+        throw e
+    } catch (e: HttpFailure) {
+        throw PawnServerException(e.message.orEmpty(), e, e.code)
+    } catch (e: IOException) {
+        throw PawnServerException("connection lost: ${e.message}", e)
     }
 
     companion object {
-        private fun pathSegment(s: String) = java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20")
-
         /** A `/v1/sessions/{id}/transcript` body: turns in order, text joined from their segments. */
         fun parseTranscript(o: JsonObject, session: String): SessionTranscript {
             val names = (o["speakers"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
@@ -228,6 +191,7 @@ class PawnServerClient(
                 speak = o.str("speak").orEmpty().trim(),
                 id = receipt?.str("id"),
                 duplicate = receipt?.str("duplicate") == "true",
+                remindAt = receipt?.str("remind_at"),
             )
         }
 
@@ -263,7 +227,3 @@ class PawnServerClient(
         }
     }
 }
-
-private fun JsonObject.str(key: String) = (this[key] as? JsonPrimitive)?.takeUnless { it is kotlinx.serialization.json.JsonNull }?.contentOrNull
-
-/** Minimal SSE parser (comments skipped, multi-line data joined), as in the Linux client. */

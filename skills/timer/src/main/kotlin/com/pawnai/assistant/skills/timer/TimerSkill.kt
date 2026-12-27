@@ -45,7 +45,7 @@ class TimerSkill : Skill {
                 "timer [di|da|per] {duration}",
                 "timer {name} [di|da|per] {duration}",
                 "(fammi|mi fai) un timer [di|da] {duration}",
-                "(avvisami|chiamami|svegliami) (tra|fra) {duration}",
+                "(avvisami|chiamami|svegliami|ricordami) (tra|fra) {duration}",
                 "un timer di {duration}",
             )
             phrases(

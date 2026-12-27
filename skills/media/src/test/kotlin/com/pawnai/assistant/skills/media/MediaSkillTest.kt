@@ -178,7 +178,7 @@ class MediaSkillTest {
         assertThat(root.collections.map { it.name }).containsExactly("Kind of Blue", "Security papers")
         assertThat(root.collections[0].count).isEqualTo(3)
         assertThat(root.collections[0].color).isEqualTo("#3de7ff")
-        assertThat(root.shelves.map { it.id }).containsExactly("listen", "music")
+        assertThat(root.shelves.map { it.id }).containsExactly("listen", "music", "podcasts")
         assertThat(root.resume.single().track.startS).isEqualTo(312.4)
         assertThat(root.resume.single().ready).isTrue()
         val page = MediaWire.page(o["items"]!!.jsonObject, abs)

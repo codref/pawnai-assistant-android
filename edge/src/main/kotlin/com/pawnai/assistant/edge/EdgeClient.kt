@@ -1,28 +1,26 @@
 package com.pawnai.assistant.edge
 
+import com.pawnai.assistant.sdk.HttpFailure
+import com.pawnai.assistant.sdk.PawnHttp
 import com.pawnai.assistant.sdk.Sse
+import com.pawnai.assistant.sdk.bool
+import com.pawnai.assistant.sdk.num
+import com.pawnai.assistant.sdk.str
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.io.BufferedReader
-import java.io.ByteArrayOutputStream
 import java.io.IOException
-import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
-import java.net.URL
-import java.util.UUID
 
 /**
  * A failed edge call. [unreachable]: the server (or this endpoint, on an older server: 404/405/501)
@@ -71,7 +69,7 @@ class EdgeClient(
     /** Round trip to `GET /health` in ms. */
     fun health(): Long {
         val t0 = System.nanoTime()
-        send("GET", "/health", null, timeouts.jsonMs, auth = false).use { }
+        mapped { http.open("GET", "/health").close() }
         return (System.nanoTime() - t0) / 1_000_000
     }
 
@@ -157,7 +155,7 @@ class EdgeClient(
             if (stop.isNotEmpty()) put("stop", buildJsonArray { stop.forEach { add(JsonPrimitive(it)) } })
             if (!model.isNullOrBlank()) put("model", model)
         }
-        request("POST", "/v1/pawn/edge/phrase", body, timeouts.phraseFirstTokenMs, accept = "text/event-stream").use { r ->
+        mapped { http.open("POST", "/v1/pawn/edge/phrase", token, body, timeouts.phraseFirstTokenMs, accept = "text/event-stream") }.use { r ->
             try {
                 readPhrase(r.reader) { emit(it) }
             } catch (e: SocketTimeoutException) {
@@ -175,21 +173,14 @@ class EdgeClient(
         languages: List<String> = emptyList(),
         prompts: Map<String, String> = emptyMap(),
     ): EdgeAsr {
-        val boundary = "pawn-" + UUID.randomUUID().toString().replace("-", "")
-        val out = ByteArrayOutputStream()
-        fun field(name: String, value: String) {
-            out.write("--$boundary\r\nContent-Disposition: form-data; name=\"$name\"\r\n\r\n$value\r\n".toByteArray())
+        val fields = buildMap {
+            if (!language.isNullOrBlank()) put("language", language)
+            if (!prompt.isNullOrBlank()) put("prompt", prompt)
+            if (!model.isNullOrBlank()) put("model", model)
+            if (languages.isNotEmpty()) put("languages", languages.joinToString(","))
+            if (prompts.isNotEmpty()) put("prompts", JsonObject(prompts.mapValues { JsonPrimitive(it.value) }).toString())
         }
-        if (!language.isNullOrBlank()) field("language", language)
-        if (!prompt.isNullOrBlank()) field("prompt", prompt)
-        if (!model.isNullOrBlank()) field("model", model)
-        if (languages.isNotEmpty()) field("languages", languages.joinToString(","))
-        if (prompts.isNotEmpty()) field("prompts", JsonObject(prompts.mapValues { JsonPrimitive(it.value) }).toString())
-        out.write("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"utt.wav\"\r\nContent-Type: audio/wav\r\n\r\n".toByteArray())
-        out.write(wav)
-        out.write("\r\n--$boundary--\r\n".toByteArray())
-        val o = send("POST", "/v1/pawn/edge/asr", out.toByteArray(), timeouts.asrMs, contentType = "multipart/form-data; boundary=$boundary")
-            .use { parseObject(it.reader.readText(), "/v1/pawn/edge/asr") }
+        val o = mapped { http.upload("/v1/pawn/edge/asr", token, fields, "utt.wav", wav, "audio/wav", timeouts.asrMs) }
         return EdgeAsr(
             text = o.str("text").orEmpty().trim(),
             ms = o.num("ms"),
@@ -201,57 +192,22 @@ class EdgeClient(
 
     // -- plumbing -----------------------------------------------------------------------------
 
-    private class Response(val conn: HttpURLConnection, val reader: BufferedReader) : AutoCloseable {
-        override fun close() { runCatching { reader.close() }; conn.disconnect() }
-    }
+    private val http = PawnHttp(baseUrl, connectMs = timeouts.connectMs, readMs = timeouts.jsonMs)
 
     private fun json(method: String, path: String, body: JsonObject?, readMs: Int): JsonObject =
-        request(method, path, body, readMs).use { parseObject(it.reader.readText(), path) }
+        mapped { http.json(method, path, token, body, readMs) }
 
-    private fun request(method: String, path: String, body: JsonObject?, readMs: Int, auth: Boolean = true, accept: String = "application/json") =
-        send(method, path, body?.toString()?.toByteArray(), readMs, auth, accept, if (body != null) "application/json" else null)
-
-    private fun send(
-        method: String, path: String, body: ByteArray?, readMs: Int,
-        auth: Boolean = true, accept: String = "application/json", contentType: String? = null,
-    ): Response {
-        if (!configured) throw EdgeException("no server configured", unreachable = true)
-        val conn = try {
-            (URL(baseUrl.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
-                requestMethod = method
-                connectTimeout = timeouts.connectMs
-                readTimeout = readMs
-                setRequestProperty("Accept", accept)
-                setRequestProperty("User-Agent", USER_AGENT)
-                if (auth && token.isNotBlank()) setRequestProperty("Authorization", "Bearer $token")
-                if (body != null) {
-                    doOutput = true
-                    contentType?.let { setRequestProperty("Content-Type", it) }
-                    outputStream.use { it.write(body) }
-                }
-            }
-        } catch (e: SocketTimeoutException) {
-            throw EdgeException("timeout: ${e.message}", cause = e)
-        } catch (e: IOException) {
-            throw EdgeException("unreachable: ${e.message}", unreachable = true, cause = e)
+    private inline fun <T> mapped(block: () -> T): T = try {
+        block()
+    } catch (e: HttpFailure) {
+        throw when (e.kind) {
+            HttpFailure.Kind.STATUS -> EdgeException("HTTP ${e.code}: ${e.detail ?: "no detail"}", unreachable = e.code in OLD_SERVER, status = e.code, cause = e)
+            HttpFailure.Kind.UNREACHABLE -> EdgeException(e.message.orEmpty(), unreachable = true, cause = e)
+            else -> EdgeException(e.message.orEmpty(), cause = e)
         }
-        val code = try {
-            conn.responseCode
-        } catch (e: SocketTimeoutException) {
-            conn.disconnect(); throw EdgeException("timeout: ${e.message}", cause = e)
-        } catch (e: IOException) {
-            conn.disconnect(); throw EdgeException("unreachable: ${e.message}", unreachable = true, cause = e)
-        }
-        if (code !in 200..299) {
-            val detail = runCatching { conn.errorStream?.bufferedReader()?.use { it.readText() } }.getOrNull()
-            conn.disconnect()
-            throw EdgeException("HTTP $code: ${errorDetail(detail)}", unreachable = code in OLD_SERVER, status = code)
-        }
-        return Response(conn, conn.inputStream.bufferedReader())
     }
 
     companion object {
-        const val USER_AGENT = "pawn-assistant-android/0.1"
         /** The server cuts there too. */
         const val MAX_INTENT_TEXT = 500
         /** An older pawn-server without the edge endpoints: treat as unreachable. */
@@ -273,24 +229,5 @@ class EdgeClient(
             }
             if (!any) throw EdgeException("${model ?: "the model"} returned no text")
         }
-
-        /** The `detail` of an error body: its `message` (or the text) when it is a JSON object. */
-        fun errorDetail(body: String?): String {
-            if (body.isNullOrBlank()) return "no detail"
-            val o = runCatching { Json.parseToJsonElement(body) as? JsonObject }.getOrNull() ?: return body.take(200)
-            return when (val d = o["detail"]) {
-                is JsonObject -> d.str("message") ?: d.toString()
-                is JsonPrimitive -> d.contentOrNull ?: body
-                else -> o.str("message") ?: body.take(200)
-            }
-        }
-
-        private fun parseObject(text: String, path: String): JsonObject =
-            runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: throw EdgeException("bad JSON from $path")
-
-        internal fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
-
-        private fun JsonObject.bool(key: String): Boolean? = (this[key] as? JsonPrimitive)?.booleanOrNull
-        internal fun JsonObject.num(key: String): Double? = (this[key] as? JsonPrimitive)?.doubleOrNull
     }
 }

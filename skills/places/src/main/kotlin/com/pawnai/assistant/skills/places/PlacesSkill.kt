@@ -58,11 +58,11 @@ class PlacesSkill(private val sensors: SensorControl? = null) : Skill {
             phrase = false
             phrases(
                 Lang.IT,
-                "dove ho parcheggiato", "dove ho lasciato la (macchina|auto|moto)",
+                "[ricordami|dimmi] dove ho parcheggiato", "[ricordami|dimmi] dove ho lasciato la (macchina|auto|moto)",
                 "dov'e la [mia] (macchina|auto|moto)", "dove si trova la [mia] (macchina|auto|moto)",
                 "dove sta la [mia] (macchina|auto|moto)", "portami alla [mia] (macchina|auto|moto)",
             )
-            phrases(Lang.EN, "where did i park", "where is my car", "where's my car", "where did i leave the car", "take me to my car")
+            phrases(Lang.EN, "where did i park", "(remind|tell) me where i parked", "where is my car", "where's my car", "where did i leave the car", "take me to my car")
         },
         intent("places.mark") {
             description = "The user wants the current position remembered as a named place"

@@ -222,10 +222,17 @@ interface Skill {
      * raw patterns and before templates; slot values are final (not parsed again).
      */
     fun fastMatch(text: String, lang: Lang): FastMatch? = null
+
+    /**
+     * [fastMatch] on the utterance as heard (case and punctuation kept), tried before everything else:
+     * for dictated text ("nota: …", "ricordami di …"). A [FastMatch.weak] hit waits until no exact
+     * phrase of any skill matched ("segna il parcheggio" is places, "segna il latte" is a note).
+     */
+    fun rawMatch(utterance: String, lang: Lang): FastMatch? = null
 }
 
-/** A [Skill.fastMatch] hit: one of the skill's intent ids and its slot values. */
-data class FastMatch(val intentId: String, val slots: Map<String, Any> = emptyMap())
+/** A [Skill.fastMatch] or [Skill.rawMatch] hit: one of the skill's intent ids and its slot values. */
+data class FastMatch(val intentId: String, val slots: Map<String, Any> = emptyMap(), val weak: Boolean = false)
 
 /** Ids the router treats specially. */
 object BuiltinIntents {

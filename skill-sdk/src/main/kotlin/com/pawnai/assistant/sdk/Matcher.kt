@@ -15,8 +15,10 @@ data class Match(
 }
 
 /**
- * Deterministic fast path. Raw patterns ([IntentSpec.raw], on the utterance as heard) are tried
- * first, then each skill's [Skill.fastMatch] in registration order; then exact template matches win; the most specific template (most literal text) wins ties. Slot-free templates also match fuzzily (STT typos: "che ore sonno").
+ * Deterministic fast path, in order: the utterance as heard ([Skill.rawMatch], [IntentSpec.raw]);
+ * each skill's [Skill.fastMatch] in registration order; exact templates, the most specific (most
+ * literal text) first; weak [Skill.rawMatch] hits; and slot-free templates matched fuzzily (STT
+ * typos: "che ore sonno").
  * Utterances are only matched against templates of their own [Lang.canonical] language.
  */
 class IntentMatcher(private val skills: List<Skill>, private val fuzzyThreshold: Double = 0.85) {
@@ -56,9 +58,9 @@ class IntentMatcher(private val skills: List<Skill>, private val fuzzyThreshold:
         return null
     }
 
-    private fun matchCode(text: String, lang: Lang, only: Set<String>?): Match? {
+    private fun matchCode(only: Set<String>?, find: (Skill) -> FastMatch?): Match? {
         for (skill in skills) {
-            val hit = skill.fastMatch(text, lang) ?: continue
+            val hit = find(skill) ?: continue
             if (only != null && hit.intentId !in only) continue
             val intent = skill.intents.firstOrNull { it.id == hit.intentId } ?: continue
             return Match(skill.manifest.id, intent, hit.slots, fuzzy = false, template = "code:${skill.manifest.id}")
@@ -68,10 +70,11 @@ class IntentMatcher(private val skills: List<Skill>, private val fuzzyThreshold:
 
     /** [only] restricts matching to these intent ids (used while a skill holds the floor). */
     fun match(utterance: String, lang: Lang, only: Set<String>? = null): Match? {
+        matchCode(only) { it.rawMatch(utterance, lang)?.takeIf { hit -> !hit.weak } }?.let { return it }
         matchRaw(utterance, lang, only)?.let { return it }
         val text = Text.stripFillers(Text.normalize(utterance), lang)
         if (text.isEmpty()) return null
-        matchCode(text, lang, only)?.let { return it }
+        matchCode(only) { it.fastMatch(text, lang) }?.let { return it }
         val entries = byLang.getValue(lang.canonical).filter { only == null || it.intent.id in only }
         val input = "$text "
 
@@ -92,6 +95,7 @@ class IntentMatcher(private val skills: List<Skill>, private val fuzzyThreshold:
             }
         }
         best?.let { return it.first }
+        matchCode(only) { it.rawMatch(utterance, lang) }?.let { return it }
 
         var fuzzy: Pair<Match, Double>? = null
         for (e in entries) for (v in e.template.variants) {

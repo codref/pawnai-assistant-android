@@ -56,7 +56,7 @@ class NoteSkillTest {
 
     @Test fun dropPostsTheTextAndSaysTheServerReply() = runTest {
         val r = NoteSkill().handle(call("chiama Anna"), ctx())
-        assertThat((r.speech as Speech.Text).text).isEqualTo("Annotato.")
+        assertThat((r.speech as Speech.Text).text).isEqualTo("Annotato: chiama Anna.")
         assertThat(r.floor).isEqualTo(Floor.Keep)
         assertThat(r.card).isEqualTo(Card.Message("Nota", "chiama Anna"))
         val (auth, body) = drops.single()
@@ -68,7 +68,7 @@ class NoteSkillTest {
     @Test fun dropSendsTheDeviceIdAndSaysAlreadyNoted() = runTest {
         reply = """{"receipt":{"id":"d1","status":"new","duplicate":true},"speak":"Already noted."}"""
         val r = NoteSkill().handle(call("buy milk", Lang.EN), ctx(settings("phone-1"), Lang.EN))
-        assertThat((r.speech as Speech.Text).text).isEqualTo("Already noted.")
+        assertThat((r.speech as Speech.Text).text).isEqualTo("Already noted: buy milk.")
         assertThat(drops.single().second).contains("\"device_id\":\"phone-1\"").contains("\"lang\":\"en\"")
     }
 
@@ -80,6 +80,37 @@ class NoteSkillTest {
         val none = NoteSkill().handle(call("x"), ctx(s = null))
         assertThat((none.speech as Speech.Text).text).contains("non è configurato")
         assertThat(none.floor).isEqualTo(Floor.Keep)
+    }
+
+    @Test fun reminderSendsTheTimeAndSaysWhen() = runTest {
+        reply = """{"receipt":{"id":"d2","duplicate":false,"remind_at":"2026-12-28T09:00:00+01:00"},"speak":"Ok, te lo ricordo domani alle 9:00."}"""
+        val said = "ricordami di chiamare Anna domani alle 9"
+        val r = NoteSkill().handle(Invocation("note", "note.remind", mapOf("text" to "Ricordami di chiamare"), Lang.IT, said, Invocation.Source.TOOL_CALL), ctx())
+        assertThat((r.speech as Speech.Text).text).isEqualTo("Ok, te lo ricordo domani alle 9:00.")
+        assertThat(drops.single().second).contains("\"text\":\"chiamare Anna\"").contains("\"when\":\"domani alle 9\"")
+        reply = """{"receipt":{"id":"d2","duplicate":false},"speak":"Annotato."}"""
+        val old = NoteSkill().handle(Invocation("note", "note.remind", mapOf("text" to "chiamare Anna"), Lang.IT, "x", Invocation.Source.TOOL_CALL), ctx())
+        assertThat((old.speech as Speech.Text).text).contains("non ha impostato il promemoria")
+        assertThat(drops.last().second).contains("\"when\":\"\"")
+    }
+
+    @Test fun parsesRemindersAndNotesLikeLinux() {
+        fun r(s: String) = NoteParser.reminder(s)?.let { it.text to it.whenSaid }
+        assertThat(r("ricordami tra qualche ora di chiamare Anna")).isEqualTo("chiamare Anna" to "tra qualche ora")
+        assertThat(r("Ricordami di chiamare Anna domani alle 9.")).isEqualTo("chiamare Anna" to "domani alle 9")
+        assertThat(r("remind me tomorrow at 9 to send the invoice")).isEqualTo("send the invoice" to "tomorrow at 9")
+        assertThat(r("ricordami che lunedì prossimo scade il contratto")).isEqualTo("lunedì prossimo scade il contratto" to "lunedì prossimo")
+        assertThat(r("ricordami di pagare la bolletta, grazie")).isEqualTo("pagare la bolletta" to null)
+        assertThat(r("ricordami tra dieci minuti")).isNull()
+        assertThat(r("ricordami perché siamo qui")).isNull()
+        assertThat(r("ricordami il latte")).isNull()
+        fun n(s: String) = NoteParser.drop(s)?.let { it.text to it.whenSaid }
+        assertThat(n("nota: chiamare Anna domani")).isEqualTo("chiamare Anna domani" to "domani")
+        assertThat(n("segnati alle 9 riunione")).isEqualTo("alle 9 riunione" to "alle 9")
+        assertThat(n("annota domani piove")).isEqualTo("domani piove" to null)
+        assertThat(n("segna questo punto come casa")).isNull()
+        assertThat(n("note che cosa hai detto")).isNull()
+        assertThat(NoteParser.readback("!task " + (1..14).joinToString(" "))).isEqualTo((1..12).joinToString(" ") + "…")
     }
 
     @Test fun parsesTheReceipt() {

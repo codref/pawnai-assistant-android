@@ -3,16 +3,24 @@ package com.pawnai.assistant
 import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
 import com.pawnai.assistant.access.PhoneAccess
 import com.pawnai.assistant.audio.AudioRoutes
 import com.pawnai.assistant.audio.SessionPrefs
 import com.pawnai.assistant.bridge.AssistantLink
 import com.pawnai.assistant.bridge.BridgeSettings
+import com.pawnai.assistant.bridge.DeviceSession
 import com.pawnai.assistant.bridge.PhoneBridge
 import com.pawnai.assistant.llm.BrainSettings
 import com.pawnai.assistant.phonebridge.PhoneBridgeClient
 import com.pawnai.assistant.platform.AndroidTimerService
 import com.pawnai.assistant.playback.AndroidMediaLibrary
+import com.pawnai.assistant.playback.AudioStore
+import com.pawnai.assistant.playback.Covers
+import com.pawnai.assistant.playback.Downloads
+import com.pawnai.assistant.playback.Likes
+import com.pawnai.assistant.playback.MediaLinks
 import com.pawnai.assistant.playback.PlaybackHub
 import com.pawnai.assistant.playback.PlaybackSettings
 import com.pawnai.assistant.recording.AmbientHost
@@ -35,6 +43,7 @@ import kotlinx.coroutines.SupervisorJob
  * widget update does not start the whole assistant. Reach it from any Context with [pawn]. It is
  * itself a Context (the application's), so what it builds can use it as one.
  */
+@OptIn(UnstableApi::class)
 class AppContainer(application: Application) : ContextWrapper(application) {
     private val context: Context get() = applicationContext
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -53,6 +62,11 @@ class AppContainer(application: Application) : ContextWrapper(application) {
     val session by lazy { AssistantSession(context, brain, scope) }
     val playbackSettings by lazy { PlaybackSettings(context) }
     val library by lazy { AndroidMediaLibrary(this) }
+    val links by lazy { MediaLinks(device) }
+    val audioStore by lazy { AudioStore(context, links, playbackSettings.current.cacheMb) }
+    val downloads by lazy { Downloads(this) }
+    val covers by lazy { Covers(context) }
+    val likes by lazy { Likes(context, device) }
     val playback by lazy { PlaybackHub(this) }
     val recorderSettings by lazy { RecorderSettings(context) }
     val recorder by lazy { RecorderHost(this) }
@@ -63,6 +77,7 @@ class AppContainer(application: Application) : ContextWrapper(application) {
     // Phone bridge: opt-in context for pawn-server.
     val bridgeSettings by lazy { BridgeSettings(context) }
     val bridgeClient by lazy { PhoneBridgeClient({ server.url }) }
+    val device by lazy { DeviceSession(bridgeSettings, bridgeClient) }
     val bridge by lazy { PhoneBridge(context, bridgeSettings, bridgeClient, server) }
     // The same registration as one of the user's voice assistants: presence, wake clips, wake model.
     val link by lazy { AssistantLink(context, bridgeSettings, bridgeClient, scope) }

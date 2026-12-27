@@ -1,6 +1,8 @@
 package com.pawnai.assistant.playback
 
 import android.content.Context
+import com.pawnai.assistant.player.Crossfade
+import com.pawnai.assistant.player.Equaliser
 import com.pawnai.assistant.skills.radio.RadioStore
 import com.pawnai.assistant.skills.radio.Station
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,6 +24,18 @@ data class PlaybackConfig(
     val defaultStation: String = "",
     /** Location or language words to prefer among TuneIn hits ("italy, italian"). */
     val prefer: List<String> = listOf("italy", "italian"),
+    /** Podcasts and narrations; music always plays at 1. */
+    val speed: Float = 1f,
+    /** Seconds one song melts into the next; 0 = off. */
+    val crossfadeS: Int = 0,
+    val equaliser: Boolean = false,
+    /** Gain per band of the equaliser, dB. */
+    val gains: List<Float> = Equaliser.fit(emptyList()),
+    /** Quiet parts up, loud parts down. */
+    val levelVolume: Boolean = false,
+    val downloadOnWifiOnly: Boolean = true,
+    /** Room for what was played lately, MB (from the next start of the app). */
+    val cacheMb: Int = 512,
 )
 
 /** Settings → Playback, and the radio's memory (last station). Prefs file "playback". */
@@ -48,6 +62,13 @@ class PlaybackSettings(context: Context) : RadioStore {
     }
 
     fun setVolume(v: Int) = save(current.copy(volume = v.coerceIn(0, 100)))
+    fun setSpeed(v: Float) = save(current.copy(speed = v.coerceIn(0.5f, 3f)))
+    fun setCrossfade(seconds: Int) = save(current.copy(crossfadeS = seconds.coerceIn(0, Crossfade.MAX_S)))
+    fun setEqualiser(on: Boolean) = save(current.copy(equaliser = on))
+    fun setGains(gains: List<Float>) = save(current.copy(gains = Equaliser.fit(gains)))
+    fun setLevelVolume(on: Boolean) = save(current.copy(levelVolume = on))
+    fun setDownloadOnWifiOnly(on: Boolean) = save(current.copy(downloadOnWifiOnly = on))
+    fun setCacheMb(mb: Int) = save(current.copy(cacheMb = mb))
     fun setDefaultStation(s: String) = save(current.copy(defaultStation = s.trim()))
     fun setPrefer(text: String) = save(current.copy(prefer = text.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }))
     /** "deejay = s114685" per line. */
@@ -59,6 +80,13 @@ class PlaybackSettings(context: Context) : RadioStore {
             .putString(KEY_PRESETS, formatPresets(c.presets))
             .putString(KEY_DEFAULT, c.defaultStation)
             .putString(KEY_PREFER, c.prefer.joinToString(", "))
+            .putFloat(KEY_SPEED, c.speed)
+            .putInt(KEY_CROSSFADE, c.crossfadeS)
+            .putBoolean(KEY_EQ, c.equaliser)
+            .putString(KEY_GAINS, c.gains.joinToString(","))
+            .putBoolean(KEY_LEVEL, c.levelVolume)
+            .putBoolean(KEY_WIFI, c.downloadOnWifiOnly)
+            .putInt(KEY_CACHE, c.cacheMb)
             .apply()
         _config.value = c
     }
@@ -68,6 +96,13 @@ class PlaybackSettings(context: Context) : RadioStore {
         presets = parsePresets(prefs.getString(KEY_PRESETS, "").orEmpty()),
         defaultStation = prefs.getString(KEY_DEFAULT, "").orEmpty(),
         prefer = prefs.getString(KEY_PREFER, null)?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: PlaybackConfig().prefer,
+        speed = prefs.getFloat(KEY_SPEED, 1f),
+        crossfadeS = prefs.getInt(KEY_CROSSFADE, 0),
+        equaliser = prefs.getBoolean(KEY_EQ, false),
+        gains = Equaliser.fit(prefs.getString(KEY_GAINS, "").orEmpty().split(',').mapNotNull { it.toFloatOrNull() }),
+        levelVolume = prefs.getBoolean(KEY_LEVEL, false),
+        downloadOnWifiOnly = prefs.getBoolean(KEY_WIFI, true),
+        cacheMb = prefs.getInt(KEY_CACHE, 512),
     )
 
     private fun JsonObject.str(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull
@@ -78,6 +113,13 @@ class PlaybackSettings(context: Context) : RadioStore {
         private const val KEY_DEFAULT = "default_station"
         private const val KEY_PREFER = "prefer"
         private const val KEY_LAST = "last_station"
+        private const val KEY_SPEED = "speed"
+        private const val KEY_CROSSFADE = "crossfade_s"
+        private const val KEY_EQ = "equaliser"
+        private const val KEY_GAINS = "equaliser_gains"
+        private const val KEY_LEVEL = "level_volume"
+        private const val KEY_WIFI = "download_wifi_only"
+        private const val KEY_CACHE = "cache_mb"
 
         fun parsePresets(text: String): Map<String, String> = text.lines().mapNotNull { line ->
             val name = line.substringBefore('=', "").trim()

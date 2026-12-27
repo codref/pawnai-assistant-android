@@ -112,7 +112,7 @@ class DeviceToolRunner(private val context: Context, private val settings: Bridg
         val queue = MediaWire.queue(command.args["queue"], app.bridgeClient::mediaUrl)
         if (queue.isEmpty()) error("empty queue")
         val mode = command.arg("mode")?.takeIf { it == "append" } ?: "replace"
-        app.playback.playQueue(queue, append = mode == "append")
+        app.playback.takeFromServer(queue, append = mode == "append")
         command.arg("say")?.trim()?.takeIf { it.isNotEmpty() }?.let { say ->
             app.scope.launch { runCatching { app.playback.duckedWhile { speak(say) } } }
         }
@@ -123,9 +123,10 @@ class DeviceToolRunner(private val context: Context, private val settings: Bridg
         val player = context.pawn.playback
         val op = command.arg("op").orEmpty()
         if (op == "resume" && !player.state.value.playing) {
-            // Nothing loaded here (app restarted, player stopped elsewhere): resume where the server
-            // says the user was, as the local "riprendi" does.
+            // Nothing loaded here (app restarted, player stopped): the queue as we left it, else where the
+            // server says the user was, as the local "riprendi" does.
             val app = context.pawn
+            if (player.playHere()) return buildJsonObject { put("op", op); put("queued", app.playback.deck.value.queue.entries.size) }
             val got = app.library.resolve(emptyMap(), guessLang(""))
             if (got.queue.isEmpty()) error("nothing to resume")
             player.playQueue(got.queue)

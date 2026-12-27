@@ -116,6 +116,6 @@ class PhoneAccess(context: Context) : PawnAccess {
         private const val IDLE_MS = UNLOCK_MINUTES * 60_000L
         private const val TAG = "PawnAccess"
         private const val CHANNEL = "unlock"
-        private const val NOTIFICATION_ID = 7
+        private const val NOTIFICATION_ID = 9 // 7 is hands-free
     }
 }

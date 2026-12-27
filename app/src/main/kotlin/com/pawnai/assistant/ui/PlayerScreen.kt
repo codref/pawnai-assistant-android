@@ -170,13 +170,7 @@ fun PlayerScreen(app: AppContainer, onBack: () -> Unit) {
                     if (st.source != PlaybackSource.MEDIA || st.queue.isEmpty()) {
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                HudLabel("nothing queued · pick from the library, ask “metti la mia musica”, or replay")
-                                if (app.playback.history.lastQueue.isNotEmpty()) {
-                                    HudButton("replay last queue (${app.playback.history.lastQueue.size})", enabled = busy.isEmpty()) {
-                                        busy = "queue"
-                                        scope.launch { app.playback.replayLastQueue()?.let { notice = it }; busy = "" }
-                                    }
-                                }
+                                HudLabel("nothing queued · pick from the library or ask “metti la mia musica”")
                             }
                         }
                     } else {

@@ -38,6 +38,7 @@ include(":edge")
 include(":recorder")
 include(":sensors")
 include(":phone-bridge")
+include(":player")
 include(":app")
 
 // PawnQueue (S3-backed job queue) from the sibling pawnai-sqs checkout, as pawnai-recorder uses it.

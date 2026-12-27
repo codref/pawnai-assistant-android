@@ -187,6 +187,18 @@ class MediaSkillTest {
         assertThat(page.items[0].track.url).isEqualTo("https://pawn.lan:8000/v1/media/a1b2c3d4e5f6?exp=1796000000&sig=0f3c")
         assertThat(page.items[2].track.url).isEmpty()
         assertThat(page.items[2].track.itemId).isEqualTo("d4e5f6a1b2c3")
+        assertThat(page.items[0].track.album).isEqualTo("Kind of Blue")
+        assertThat(page.items[0].track.coverUrl).startsWith("https://pawn.lan:8000/v1/media/a1b2c3d4e5f6/cover?")
+
+        assertThat(root.playlists.single().name).isEqualTo("Focus")
+        val episode = MediaWire.page(o["episodes"]!!.jsonObject, abs).items.single().track
+        assertThat(episode.podcast).isEqualTo("Deep Dives")
+        assertThat(episode.chapters.map { it.startS }).containsExactly(0.0, 412.0)
+        assertThat(MediaWire.groups(o["groups"]!!.jsonObject, abs).map { it.sub }).containsExactly("Miles Davis", "Nina Simone")
+        val playlist = MediaWire.playlist(o["playlist"]!!.jsonObject, abs)!!
+        assertThat(playlist.entries.map { it.entryId }).containsExactly("0a1b2c3d4e5f", "1b2c3d4e5f0a")
+        assertThat(playlist.entries[1].item.track.title).isEqualTo("Freddie Freeloader")
+        assertThat(playlist.liked).isFalse()
     }
 
     /** pawnai contracts/voice/media_stream.sse: `media_play` / `media_control` commands as pushed. */

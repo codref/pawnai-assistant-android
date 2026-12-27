@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Name of the notification channel Media3 creates for downloads. -->
+    <string name="downloads_channel" translatable="false">Downloads</string>
+</resources>

@@ -36,7 +36,13 @@ class BridgeSettings(context: Context) {
     val state: StateFlow<BridgeState> = _state.asStateFlow()
 
     val current get() = _state.value
-    val deviceToken: String get() = prefs.getString(KEY_TOKEN, null)?.let { runCatching { crypto.decrypt(it) }.getOrNull() }.orEmpty()
+    val deviceToken: String get() {
+        val sealed = prefs.getString(KEY_TOKEN, null) ?: return ""
+        opened?.let { (from, token) -> if (from == sealed) return token }
+        return runCatching { crypto.decrypt(sealed) }.getOrNull().orEmpty().also { if (it.isNotEmpty()) opened = sealed to it }
+    }
+    /** The last token opened: the Keystore takes tens of milliseconds, and the player asks often. */
+    @Volatile private var opened: Pair<String, String>? = null
 
     /** What the server last got in PUT (categories, endpoint, capabilities); re-sent when it changes. */
     var syncedSignature: String

@@ -15,7 +15,26 @@ data class Track(
     val seconds: Double? = null,
     /** Resume point in seconds (narrations remember where you stopped). */
     val startS: Double = 0.0,
+    val album: String = "",
+    /** The show, for a podcast episode; empty for everything else. */
+    val podcast: String = "",
+    /** Signed link to the artwork; empty = none (the app draws one). */
+    val coverUrl: String = "",
+    val chapters: List<Chapter> = emptyList(),
 )
+
+data class Chapter(val startS: Double, val title: String)
+
+enum class RepeatMode(val wire: String) {
+    OFF("off"), ALL("all"), ONE("one");
+
+    /** The next one a repeat button shows. */
+    val next: RepeatMode get() = entries[(ordinal + 1) % entries.size]
+
+    companion object {
+        fun of(wire: String?) = entries.firstOrNull { it.wire == wire } ?: OFF
+    }
+}
 
 enum class PlaybackSource { NONE, MEDIA, RADIO }
 
@@ -47,6 +66,12 @@ data class PlaybackState(
     val waiting: Boolean = false,
     /** Seconds buffered ahead of the start of the item. */
     val bufferedS: Double = 0.0,
+    /** Library: the sound comes from this other device ("Chrome · Linux"); empty = from here. */
+    val remote: String = "",
+    val shuffle: Boolean = false,
+    val repeat: RepeatMode = RepeatMode.OFF,
+    /** Playing speed: podcasts and narrations only, music is always 1. */
+    val speed: Float = 1f,
 ) {
     val playing get() = source != PlaybackSource.NONE
     /** Live radio cannot be scrubbed or skipped. */
@@ -73,6 +98,20 @@ interface PlaybackControl {
     /** Jump to [seconds] into the current item. */
     suspend fun seekTo(seconds: Double)
     suspend fun stop()
+
+    /** There is a queue to go on with, even when nothing is loaded ([PlaybackState.playing] is false). */
+    val canResume: Boolean get() = state.value.playing
+    suspend fun setShuffle(on: Boolean) {}
+    suspend fun setRepeat(mode: RepeatMode) {}
+    suspend fun setSpeed(speed: Float) {}
+    /** Stop by itself in [minutes]; 0 = never mind. */
+    suspend fun sleepIn(minutes: Int) {}
+    /** Stop by itself at the end of the track, or of its current [chapter]. */
+    suspend fun sleepAtEnd(chapter: Boolean = false) {}
+    /** Put the current item among the liked ones, or take it out. False when nothing from the library is on. */
+    suspend fun like(on: Boolean): Boolean = false
+    /** Bring here what another device is playing. False when there is nothing to bring. */
+    suspend fun playHere(): Boolean = false
 
     /** Library queue: play item [index] from its start (or its resume point). */
     suspend fun skipTo(index: Int) {}
@@ -128,10 +167,30 @@ data class LibraryEntry(
     val narrationStatus: String = "",
 )
 
-/** A library collection: the playlists of Pawn (one per item, ordered in the portal). */
-data class LibraryCollection(val name: String, val color: String = "", val count: Int = 0, val seconds: Double = 0.0)
+/** A library collection: a folder of Pawn (an item is in one at most, ordered in the portal). */
+data class LibraryCollection(val name: String, val color: String = "", val count: Int = 0, val seconds: Double = 0.0, val coverUrl: String = "")
 
-/** `listen` (article narrations) or `music` (uploaded audio). */
+/** An album, an artist or a podcast show, made up from the items. */
+data class LibraryGroup(val id: String, val name: String, val sub: String = "", val count: Int = 0, val seconds: Double = 0.0, val coverUrl: String = "")
+
+data class Playlist(
+    val id: String,
+    val name: String,
+    val color: String = "",
+    val count: Int = 0,
+    val seconds: Double = 0.0,
+    val coverUrl: String = "",
+    /** The one the heart button fills. */
+    val liked: Boolean = false,
+    val itemIds: List<String> = emptyList(),
+    /** Only when one playlist was asked for. */
+    val entries: List<PlaylistEntry> = emptyList(),
+)
+
+/** The same item may be in a playlist twice: [entryId] tells them apart. */
+data class PlaylistEntry(val entryId: String, val item: LibraryEntry)
+
+/** `listen` (article narrations), `music` (uploaded audio) or `podcasts`. */
 data class LibraryShelf(val id: String, val count: Int = 0, val seconds: Double = 0.0)
 
 data class LibraryOverview(
@@ -139,6 +198,7 @@ data class LibraryOverview(
     val shelves: List<LibraryShelf> = emptyList(),
     /** Started and not finished, latest first. */
     val resume: List<LibraryEntry> = emptyList(),
+    val playlists: List<Playlist> = emptyList(),
 )
 
 data class LibraryPage(val items: List<LibraryEntry> = emptyList(), val total: Int = 0)

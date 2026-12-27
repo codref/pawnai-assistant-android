@@ -5,40 +5,89 @@ import com.pawnai.assistant.AppContainer
 import com.pawnai.assistant.pawn
 import com.pawnai.assistant.sdk.Lang
 import com.pawnai.assistant.sdk.LibraryEntry
+import com.pawnai.assistant.sdk.LibraryGroup
 import com.pawnai.assistant.sdk.LibraryOverview
 import com.pawnai.assistant.sdk.LibraryPage
 import com.pawnai.assistant.sdk.MediaLibrary
 import com.pawnai.assistant.sdk.MediaResolved
+import com.pawnai.assistant.sdk.PawnHttp
 import com.pawnai.assistant.sdk.PlaybackSource
+import com.pawnai.assistant.sdk.Playlist
 import com.pawnai.assistant.sdk.Track
 import com.pawnai.assistant.skills.media.MediaWire
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /** pawn-server's library through the phone-bridge registration (the device token). */
 class AndroidMediaLibrary(private val app: AppContainer) : MediaLibrary {
-    override fun linked() = app.bridgeSettings.current.registered && app.bridgeClient.configured
+    private val device get() = app.device
 
-    override suspend fun resolve(target: Map<String, Any>, lang: Lang): MediaResolved = withContext(Dispatchers.IO) {
-        val s = app.bridgeSettings.current
-        val body = JsonObject(target.mapValues { (_, v) -> if (v is Boolean) JsonPrimitive(v) else JsonPrimitive(v.toString()) })
-        val o = app.bridgeClient.mediaResolve(s.deviceId, app.bridgeSettings.deviceToken, body, lang.code)
-        MediaWire.resolved(o, app.bridgeClient::mediaUrl).also { if (it.pending && it.queue.isEmpty()) awaitNarration(target["item_id"]?.toString()) }
+    override fun linked() = device.linked
+
+    override suspend fun resolve(target: Map<String, Any>, lang: Lang): MediaResolved {
+        val o = device.post("/media/resolve", buildJsonObject {
+            put("target", JsonObject(target.mapValues { (_, v) -> if (v is Boolean) JsonPrimitive(v) else JsonPrimitive(v.toString()) }))
+            put("lang", lang.code)
+            put("narrate", true)
+            put("share", false) // the player puts it in the shared queue itself
+        })
+        return MediaWire.resolved(o, device::absolute).also { if (it.pending && it.queue.isEmpty()) awaitNarration(target["item_id"]?.toString()) }
     }
 
-    override suspend fun overview(): LibraryOverview? = browse("overview") {
-        MediaWire.overview(app.bridgeClient.mediaLibrary(it, app.bridgeSettings.deviceToken), app.bridgeClient::mediaUrl)
+    override suspend fun overview(): LibraryOverview? = browse("overview") { MediaWire.overview(device.get("/media/library"), device::absolute) }
+
+    override suspend fun items(collection: String, shelf: String, query: String, offset: Int, limit: Int): LibraryPage? =
+        page("collection" to collection, "shelf" to shelf, "q" to query, "offset" to offset, "limit" to limit)
+
+    /** One album, artist or show ([by] = album, artist, show; [group] = [LibraryGroup.id]). */
+    suspend fun group(by: String, group: String, offset: Int = 0, limit: Int = PAGE): LibraryPage? =
+        page("by" to by, "group" to group, "offset" to offset, "limit" to limit)
+
+    /** A shelf in the order the user chose (saved, title, artist, played). */
+    suspend fun shelf(shelf: String, sort: String, offset: Int = 0, limit: Int = PAGE): LibraryPage? =
+        page("shelf" to shelf, "sort" to sort, "offset" to offset, "limit" to limit)
+
+    private suspend fun page(vararg query: Pair<String, Any?>): LibraryPage? = browse("items") {
+        MediaWire.page(device.get("/media/items" + PawnHttp.query(*query)), device::absolute)
     }
 
-    override suspend fun items(collection: String, shelf: String, query: String, offset: Int, limit: Int): LibraryPage? = browse("items") {
-        val o = app.bridgeClient.mediaItems(it, app.bridgeSettings.deviceToken, collection, shelf, query, offset, limit)
-        MediaWire.page(o, app.bridgeClient::mediaUrl)
+    suspend fun groups(by: String): List<LibraryGroup>? = browse("groups") {
+        MediaWire.groups(device.get("/media/groups" + PawnHttp.query("by" to by)), device::absolute)
     }
+
+    // ── playlists: a failure is thrown, so the screen can say that nothing was changed ──
+
+    suspend fun playlists(): List<Playlist>? = browse("playlists") { MediaWire.playlists(device.get("/media/playlists"), device::absolute) }
+    suspend fun playlist(id: String): Playlist? = browse("playlist") { MediaWire.playlist(device.get(path(id)), device::absolute) }
+
+    suspend fun createPlaylist(name: String, itemIds: List<String> = emptyList()): Playlist? =
+        MediaWire.playlist(device.post("/media/playlists", buildJsonObject { put("name", name); put("item_ids", ids(itemIds)) }), device::absolute)
+
+    suspend fun renamePlaylist(id: String, name: String): Playlist? =
+        MediaWire.playlist(device.call("PATCH", path(id), buildJsonObject { put("name", name) }), device::absolute)
+
+    suspend fun deletePlaylist(id: String) { device.call("DELETE", path(id)) }
+
+    suspend fun addToPlaylist(id: String, itemIds: List<String>): Playlist? =
+        MediaWire.playlist(device.post(path(id) + "/entries", buildJsonObject { put("item_ids", ids(itemIds)) }), device::absolute)
+
+    suspend fun removeFromPlaylist(id: String, entryIds: List<String>): Playlist? =
+        MediaWire.playlist(device.post(path(id) + "/entries/remove", buildJsonObject { put("entry_ids", ids(entryIds)) }), device::absolute)
+
+    /** Put [entryId] after the entry [after]; "" = first. */
+    suspend fun moveInPlaylist(id: String, entryId: String, after: String): Playlist? =
+        MediaWire.playlist(device.call("PATCH", path(id) + "/entries/" + PawnHttp.enc(entryId), buildJsonObject { put("after", after) }), device::absolute)
+
+    private fun path(id: String) = "/media/playlists/" + PawnHttp.enc(id)
+    private fun ids(list: List<String>) = JsonArray(list.map(::JsonPrimitive))
 
     /**
      * The tracks to queue for [entries]: ready ones as they are; the rest are articles not narrated
@@ -56,12 +105,14 @@ class AndroidMediaLibrary(private val app: AppContainer) : MediaLibrary {
         return ready to pending
     }
 
-    private suspend fun <T> browse(what: String, block: (String) -> T): T? {
+    /** Null when unlinked or unreachable. */
+    private suspend fun <T> browse(what: String, ask: suspend () -> T): T? {
         if (!linked()) return null
-        return withContext(Dispatchers.IO) {
-            runCatching { block(app.bridgeSettings.current.deviceId) }
-                .onFailure { Log.w(TAG, "library $what: ${it.message}") }
-                .getOrNull()
+        return try {
+            ask()
+        } catch (e: IOException) {
+            Log.w(TAG, "library $what: ${e.message}")
+            null
         }
     }
 
@@ -87,6 +138,7 @@ class AndroidMediaLibrary(private val app: AppContainer) : MediaLibrary {
     private companion object {
         const val TAG = "PawnLibrary"
         @Volatile var poll: Job? = null
+        const val PAGE = 100
         const val POLL_MS = 10_000L
         const val POLL_FOR_MS = 5 * 60_000L
     }

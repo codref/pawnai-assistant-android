@@ -30,6 +30,7 @@ data class HistoryEntry(
     val positionS: Double = 0.0,
     val durationS: Double = 0.0,
     val playedAt: Long = 0L,
+    val album: String = "",
 ) {
     val radio get() = kind == KIND_RADIO
     val key get() = "$kind:$id"
@@ -45,11 +46,6 @@ class PlayHistory(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("playback_history", Context.MODE_PRIVATE)
     private val _entries = MutableStateFlow(decode(prefs.getString(KEY_ENTRIES, null)))
     val entries: StateFlow<List<HistoryEntry>> = _entries.asStateFlow()
-
-    /** Item ids of the last library queue, in order (replay the whole queue). */
-    var lastQueue: List<String>
-        get() = prefs.getString(KEY_QUEUE, "").orEmpty().split(',').filter { it.isNotBlank() }
-        set(ids) { prefs.edit().putString(KEY_QUEUE, ids.joinToString(",")).apply() }
 
     /** Put [entry] on top, replacing the same item or station; position and length keep their last known values. */
     @Synchronized
@@ -80,7 +76,6 @@ class PlayHistory(context: Context) {
     companion object {
         const val MAX = 50
         private const val KEY_ENTRIES = "entries"
-        private const val KEY_QUEUE = "last_queue"
 
         fun merge(list: List<HistoryEntry>, entry: HistoryEntry): List<HistoryEntry> {
             val old = list.firstOrNull { it.key == entry.key }
@@ -97,6 +92,7 @@ class PlayHistory(context: Context) {
                 add(buildJsonObject {
                     put("k", e.kind); put("id", e.id); put("t", e.title); put("a", e.artist); put("c", e.collection)
                     put("l", e.logo); put("p", e.positionS); put("d", e.durationS); put("at", e.playedAt)
+                    if (e.album.isNotEmpty()) put("al", e.album)
                 })
             }
         }.toString()
@@ -111,6 +107,7 @@ class PlayHistory(context: Context) {
                     positionS = (o["p"] as? JsonPrimitive)?.doubleOrNull ?: 0.0,
                     durationS = (o["d"] as? JsonPrimitive)?.doubleOrNull ?: 0.0,
                     playedAt = (o["at"] as? JsonPrimitive)?.longOrNull ?: 0L,
+                    album = o.s("al").orEmpty(),
                 )
             }
         }.getOrDefault(emptyList())

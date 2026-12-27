@@ -148,21 +148,16 @@ class PhoneBridgeClientTest {
             .isInstanceOfSatisfying(PhoneBridgeException::class.java) { assertThat(it.code).isNull(); assertThat(it.transient).isTrue() }
     }
 
-    @Test fun mediaResolveAndProgressUseTheDeviceToken() {
-        reply = """{"say":"Riproduco.","queue":[{"item_id":"a1","title":"So What","url":"/v1/media/a1?sig=x"}]}"""
-        val o = client.mediaResolve("abc", "dev-tok", buildJsonObject { put("shelf", "music") }, "it")
+    @Test fun aDeviceRouteUsesTheDeviceToken() {
+        reply = """{"say":"Riproduco."}"""
+        val o = client.call("POST", PhoneBridgeClient.devicePath("abc") + "/media/resolve", "dev-tok", buildJsonObject { put("lang", "it") })
         assertThat(requests.last().path).isEqualTo("/v1/devices/abc/media/resolve")
         assertThat(requests.last().auth).isEqualTo("Bearer dev-tok")
-        assertThat(body()["target"]!!.jsonObject["shelf"]!!.jsonPrimitive.content).isEqualTo("music")
-        assertThat(body()["narrate"]!!.jsonPrimitive.content).isEqualTo("true")
+        assertThat(body()["lang"]!!.jsonPrimitive.content).isEqualTo("it")
         assertThat(o["say"]!!.jsonPrimitive.content).isEqualTo("Riproduco.")
+    }
 
-        reply = "{}"
-        client.mediaProgress("abc", "dev-tok", "a1", -2.0, "paused", seconds = 562.0, title = "So What")
-        assertThat(requests.last().path).isEqualTo("/v1/devices/abc/media/progress")
-        assertThat(body()["position_s"]!!.jsonPrimitive.content).isEqualTo("0.0")
-        assertThat(body()["state"]!!.jsonPrimitive.content).isEqualTo("paused")
-
+    @Test fun mediaLinksBecomeAbsolute() {
         assertThat(client.mediaUrl("/v1/media/a1?sig=x")).isEqualTo("http://127.0.0.1:${server.address.port}/v1/media/a1?sig=x")
         assertThat(client.mediaUrl("https://cdn/x.mp3")).isEqualTo("https://cdn/x.mp3")
     }

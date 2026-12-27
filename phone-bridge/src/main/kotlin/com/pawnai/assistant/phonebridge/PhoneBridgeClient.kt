@@ -118,39 +118,6 @@ class PhoneBridgeClient(
     fun downloadWakeModel(deviceId: String, deviceToken: String, version: String): ByteArray =
         mapped { http.bytes("GET", "/v1/assistants/wake/models/" + PawnHttp.enc(version) + "?device_id=" + PawnHttp.enc(deviceId), deviceToken) }
 
-    /**
-     * What to play for [target] (`{shelf|latest|collection|query, kind?}`, pawnai docs/LIBRARY.md):
-     * `{say, queue, pending, items, what}`. Queue URLs are server-relative: see [mediaUrl].
-     */
-    fun mediaResolve(deviceId: String, deviceToken: String, target: JsonObject, lang: String, narrate: Boolean = true): JsonObject =
-        call("POST", devicePath(deviceId) + "/media/resolve", deviceToken, buildJsonObject {
-            put("target", target); put("lang", lang); put("narrate", narrate)
-        })
-
-    /** Browse root (read-only): `{collections, shelves, resume}`. */
-    fun mediaLibrary(deviceId: String, deviceToken: String): JsonObject =
-        call("GET", devicePath(deviceId) + "/media/library", deviceToken, null)
-
-    /** One page of playable items: a collection, a shelf (`listen` | `music`), a search, or all audio. */
-    fun mediaItems(
-        deviceId: String, deviceToken: String,
-        collection: String = "", shelf: String = "", q: String = "", offset: Int = 0, limit: Int = 50,
-    ): JsonObject {
-        val query = PawnHttp.query("collection" to collection, "shelf" to shelf, "q" to q, "offset" to offset, "limit" to limit)
-        return call("GET", devicePath(deviceId) + "/media/items" + query, deviceToken, null)
-    }
-
-    /** Where the user is in a library item; [state] is playing | paused | stopped | finished. */
-    fun mediaProgress(deviceId: String, deviceToken: String, itemId: String, positionS: Double, state: String, seconds: Double? = null, title: String = "") {
-        call("POST", devicePath(deviceId) + "/media/progress", deviceToken, buildJsonObject {
-            put("item_id", itemId)
-            put("position_s", positionS.coerceAtLeast(0.0))
-            put("state", state)
-            if (seconds != null && seconds > 0) put("seconds", seconds)
-            if (title.isNotEmpty()) put("title", title.take(300))
-        })
-    }
-
     /** Server-relative `/v1/media/…` links → absolute on this server (signed: no auth header needed). */
     fun mediaUrl(url: String): String = http.absolute(url)
 

@@ -89,7 +89,7 @@ class MediaSkill(
                 player.pause(); SkillResult.say(ctx.t("In pausa.", "Paused."))
             }
             "media.resume" -> when {
-                st.playing -> { player.resume(); SkillResult.say(ctx.t("Riprendo.", "Resuming.")) }
+                st.playing || player.canResume -> { player.resume(); SkillResult.say(ctx.t("Riprendo.", "Resuming.")) }
                 // Nothing loaded: resume where the server says we were.
                 else -> play(call.copy(slots = emptyMap()), ctx, player)
             }

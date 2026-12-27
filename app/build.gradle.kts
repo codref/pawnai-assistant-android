@@ -66,6 +66,7 @@ dependencies {
     implementation(project(":recorder"))
     implementation(project(":sensors"))
     implementation(project(":phone-bridge"))
+    implementation(project(":player"))
 
     implementation(libs.coroutines.android)
     implementation(libs.onnxruntime.android)
@@ -77,6 +78,8 @@ dependencies {
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.exoplayer.hls)
     implementation(libs.media3.session)
+    implementation(libs.coil.compose)
+    implementation(libs.coil.network.okhttp)
     implementation(libs.osmdroid.android)
     implementation(libs.unifiedpush.connector)
     implementation(libs.androidx.activity.compose)

@@ -41,6 +41,16 @@ class MainActivity : ComponentActivity(), MainActions {
         if (savedInstanceState == null) handleIntent(intent)
     }
 
+    override fun onStart() {
+        super.onStart()
+        app.playback.watch(true)
+    }
+
+    override fun onStop() {
+        app.playback.watch(false)
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         model.isAssistant = getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_ASSISTANT)

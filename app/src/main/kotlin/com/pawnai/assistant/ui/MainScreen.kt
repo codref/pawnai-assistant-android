@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -18,6 +19,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -39,6 +41,13 @@ import com.pawnai.assistant.ui.nav.Dest
 import com.pawnai.assistant.ui.nav.NavHost
 import com.pawnai.assistant.ui.nav.SettingsPage
 import com.pawnai.assistant.ui.pawn.PawnDeck
+import com.pawnai.assistant.ui.player.HistoryPage
+import com.pawnai.assistant.ui.player.ListMenu
+import com.pawnai.assistant.ui.player.ListPage
+import com.pawnai.assistant.ui.player.MiniPlayer
+import com.pawnai.assistant.ui.player.NowPlaying
+import com.pawnai.assistant.ui.player.PlayerPage
+import com.pawnai.assistant.ui.player.SearchPage
 import com.pawnai.assistant.ui.settings.AmbientSettingsScreen
 import com.pawnai.assistant.ui.settings.AudioSettingsScreen
 import com.pawnai.assistant.ui.settings.BrainSetupScreen
@@ -73,19 +82,26 @@ fun MainScreen(model: MainModel, actions: MainActions) {
     val nav = model.nav
     val pager = rememberPagerState(initialPage = PAGE_CONSOLE) { 3 }
     LaunchedEffect(model.openPlayer) {
-        if (model.openPlayer > 0) { nav.home(); pager.scrollToPage(PAGE_PLAYER) }
+        if (model.openPlayer > 0) { nav.home(); pager.scrollToPage(PAGE_PLAYER); model.nowPlaying = !model.app.playback.deck.value.empty }
     }
-    Column(Modifier.fillMaxSize().background(Pawn.Void).safeDrawingPadding()) {
-        NavHost(nav, Modifier.fillMaxSize()) { dest ->
-            if (dest == Dest.Home) HomePages(model, actions, pager)
-            else HudScreen(dest.title, onBack = nav::back) { Page(dest, model, actions) }
+    val mini = @Composable { MiniPlayer(model.player, onOpen = { model.nowPlaying = true }) }
+    Box(Modifier.fillMaxSize().background(Pawn.Void)) {
+        NavHost(nav, Modifier.fillMaxSize().safeDrawingPadding()) { dest ->
+            if (dest == Dest.Home) HomePages(model, actions, pager, mini)
+            else Column(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f)) {
+                    HudScreen(dest.title, onBack = nav::back, actions = { if (dest is Dest.Music) ListMenu(model.player, dest.source, nav) }) { Page(dest, model, actions) }
+                }
+                mini()
+            }
         }
+        NowPlaying(model.player, model.nowPlaying, nav, onClose = { model.nowPlaying = false })
     }
 }
 
 /** The voice Console in the middle; swipe right for the Player, left for the Pawn deck over the same turns. */
 @Composable
-private fun HomePages(model: MainModel, actions: MainActions, pager: PagerState) {
+private fun HomePages(model: MainModel, actions: MainActions, pager: PagerState, mini: @Composable () -> Unit) = Column(Modifier.fillMaxSize()) {
     val app = model.app
     val scope = rememberCoroutineScope()
     val turns by app.brain.turns.collectAsState()
@@ -114,14 +130,21 @@ private fun HomePages(model: MainModel, actions: MainActions, pager: PagerState)
         val settled by remember(page) { derivedStateOf { pager.settledPage == page && !pager.isScrollInProgress } }
         CompositionLocalProvider(LocalMotion provides (LocalMotion.current && (settled || page == pager.targetPage))) {
             when (page) {
-                PAGE_PLAYER -> PlayerScreen(app, onBack = { go(PAGE_CONSOLE) })
-                PAGE_CONSOLE -> Console(model, actions, onPlayer = { go(PAGE_PLAYER) }, onDeck = { go(PAGE_DECK) })
+                PAGE_PLAYER -> Column {
+                    PlayerPage(model.player, model.nav, active = settled, modifier = Modifier.weight(1f))
+                    mini()
+                }
+                PAGE_CONSOLE -> Column {
+                    Box(Modifier.weight(1f)) { Console(model, actions, onDeck = { go(PAGE_DECK) }) }
+                    mini()
+                }
                 else -> PawnDeck(
                     app = app, deck = model.deck, host = model.deckHost, turns = turns, active = settled,
                     lang = language.current,
                     speak = model.speakReplies, onSpeak = model::speakReplies,
                     onBack = { go(PAGE_CONSOLE) },
                     onTimerClick = { model.nav.open(Dest.Timer(it)) },
+                    abovePrompt = mini,
                 )
             }
         }
@@ -129,7 +152,7 @@ private fun HomePages(model: MainModel, actions: MainActions, pager: PagerState)
 }
 
 @Composable
-private fun Console(model: MainModel, actions: MainActions, onPlayer: () -> Unit, onDeck: () -> Unit) {
+private fun Console(model: MainModel, actions: MainActions, onDeck: () -> Unit) {
     val app = model.app
     val nav = model.nav
     val context = LocalContext.current
@@ -153,7 +176,6 @@ private fun Console(model: MainModel, actions: MainActions, onPlayer: () -> Unit
     val on = remember(model, actions) {
         object : ConsoleActions {
             override fun open(dest: Dest) = nav.open(dest)
-            override fun openPlayer() = onPlayer()
             override fun setAssistant() = actions.openAssistantSettings()
             override fun handsFree(on: Boolean) = actions.toggleHandsFree(on)
             override fun ambient(on: Boolean) = actions.toggleAmbient(on)
@@ -193,6 +215,9 @@ private fun Page(dest: Dest, model: MainModel, actions: MainActions) {
         is Dest.Transcript -> TranscriptScreen(app, dest.session)
         Dest.Takes -> TakeHistoryScreen(app, onTranscript = { nav.open(Dest.Transcript(it)) })
         Dest.Places -> InsightsScreen(app, onSettings = { nav.open(Dest.Setting(SettingsPage.SENSORS)) })
+        is Dest.Music -> ListPage(model.player, dest.source, nav)
+        Dest.Search -> SearchPage(model.player, nav)
+        Dest.History -> HistoryPage(model.player)
         Dest.Settings -> SettingsHome(app, model.isAssistant) { nav.open(Dest.Setting(it)) }
         is Dest.Setting -> Settings(dest.page, model, actions)
     }

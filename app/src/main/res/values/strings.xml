@@ -2,4 +2,5 @@
 <resources>
     <!-- Name of the notification channel Media3 creates for downloads. -->
     <string name="downloads_channel" translatable="false">Downloads</string>
+    <string name="widget_description" translatable="false">What is playing, with its controls, and a button to talk to Pawn</string>
 </resources>

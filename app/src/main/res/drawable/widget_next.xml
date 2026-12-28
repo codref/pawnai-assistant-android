@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HudIcons.Next, for the widget (RemoteViews cannot draw a Compose icon). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M5 5L15 12L5 19ZM17 5H19.5V19H17Z" android:fillColor="#FF3DE7FF" />
+</vector>

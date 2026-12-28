@@ -113,6 +113,7 @@ fun PawnDeck(
     onSpeak: (Boolean) -> Unit,
     onBack: () -> Unit,
     onTimerClick: ((String) -> Unit)? = null,
+    abovePrompt: @Composable () -> Unit = {},
 ) {
     var input by remember { mutableStateOf(TextFieldValue("")) }
     val scope = rememberCoroutineScope()
@@ -220,6 +221,7 @@ fun PawnDeck(
                 }
             }
         }
+        abovePrompt()
         Spacer(Modifier.height(6.dp))
         if (deck.selecting) PickBar(
             count = deck.picked.size,

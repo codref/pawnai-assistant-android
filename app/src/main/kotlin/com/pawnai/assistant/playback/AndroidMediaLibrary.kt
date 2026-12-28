@@ -15,6 +15,7 @@ import com.pawnai.assistant.sdk.PlaybackSource
 import com.pawnai.assistant.sdk.Playlist
 import com.pawnai.assistant.sdk.Track
 import com.pawnai.assistant.skills.media.MediaWire
+import com.pawnai.assistant.skills.media.Spoken
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -61,6 +62,19 @@ class AndroidMediaLibrary(private val app: AppContainer) : MediaLibrary {
 
     suspend fun groups(by: String): List<LibraryGroup>? = browse("groups") {
         MediaWire.groups(device.get("/media/groups" + PawnHttp.query("by" to by)), device::absolute)
+    }
+
+    override suspend fun episodes(show: String): List<Track> {
+        val known = groups("show").orEmpty()
+        val at = Spoken.closest(show, known.map { it.name }) ?: return emptyList()
+        return group("show", known[at].id)?.items.orEmpty().filter { it.ready }.map { it.track }
+    }
+
+    override suspend fun addTo(playlist: String, itemId: String): String? {
+        val known = MediaWire.playlists(device.get("/media/playlists"), device::absolute)
+        val at = Spoken.closest(playlist, known.map { it.name }) ?: return null
+        addToPlaylist(known[at].id, listOf(itemId))
+        return known[at].name
     }
 
     // ── playlists: a failure is thrown, so the screen can say that nothing was changed ──

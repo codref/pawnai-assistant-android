@@ -34,6 +34,7 @@ import com.pawnai.assistant.settings.ServerHealth
 import com.pawnai.assistant.settings.ServerSettings
 import com.pawnai.assistant.voice.VoiceEngines
 import com.pawnai.assistant.voice.VoiceSettings
+import com.pawnai.assistant.widget.PlayerWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -67,7 +68,7 @@ class AppContainer(application: Application) : ContextWrapper(application) {
     val downloads by lazy { Downloads(this) }
     val covers by lazy { Covers(context) }
     val likes by lazy { Likes(context, device) }
-    val playback by lazy { PlaybackHub(this) }
+    val playback by lazy { PlaybackHub(this).also { PlayerWidget.follow(this) } }
     val recorderSettings by lazy { RecorderSettings(context) }
     val recorder by lazy { RecorderHost(this) }
     val ambient by lazy { AmbientHost(this) }

@@ -3,6 +3,7 @@ package com.pawnai.assistant.testkit
 import com.pawnai.assistant.sdk.PlaybackControl
 import com.pawnai.assistant.sdk.PlaybackSource
 import com.pawnai.assistant.sdk.PlaybackState
+import com.pawnai.assistant.sdk.RepeatMode
 import com.pawnai.assistant.sdk.Track
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -72,6 +73,28 @@ class FakePlayback : PlaybackControl {
 
     override suspend fun seekBy(seconds: Int) { seeks += seconds }
     override suspend fun seekTo(seconds: Double) { _state.value = _state.value.copy(positionS = seconds) }
+
+    val likes = mutableSetOf<String>()
+    /** Minutes, or -1 = at the end of the track, -2 = of the chapter; null = no timer. */
+    var sleep: Int? = null
+    /** What another device plays, for [playHere]. */
+    var elsewhere: List<Track> = emptyList()
+
+    override suspend fun setShuffle(on: Boolean) { _state.value = _state.value.copy(shuffle = on) }
+    override suspend fun setRepeat(mode: RepeatMode) { _state.value = _state.value.copy(repeat = mode) }
+    override suspend fun setSpeed(speed: Float) { _state.value = _state.value.copy(speed = speed) }
+    override suspend fun sleepIn(minutes: Int) { sleep = minutes.takeIf { it > 0 } }
+    override suspend fun sleepAtEnd(chapter: Boolean) { sleep = if (chapter) -2 else -1 }
+    override suspend fun like(on: Boolean): Boolean {
+        val id = queue.getOrNull(_state.value.index)?.itemId ?: return false
+        if (on) likes += id else likes -= id
+        return true
+    }
+    override suspend fun playHere(): Boolean {
+        if (elsewhere.isEmpty()) return false
+        playQueue(elsewhere)
+        return true
+    }
 
     override suspend fun stop() {
         queue.clear(); radioUrls = emptyList()

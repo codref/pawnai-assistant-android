@@ -183,6 +183,17 @@
             </intent-filter>
         </service>
         <receiver
+            android:name=".widget.PlayerWidget"
+            android:exported="false"
+            android:label="Pawn player">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/player_widget" />
+        </receiver>
+        <receiver
             android:name=".platform.TimerAlarmReceiver"
             android:exported="false" />
         <receiver

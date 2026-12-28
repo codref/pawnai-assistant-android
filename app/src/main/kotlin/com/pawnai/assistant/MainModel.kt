@@ -10,10 +10,12 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.pawnai.assistant.handsfree.HandsFree
 import com.pawnai.assistant.sdk.Lang
+import com.pawnai.assistant.sdk.intent
 import com.pawnai.assistant.skills.pawn.PawnServerClient
 import com.pawnai.assistant.ui.nav.Navigator
 import com.pawnai.assistant.ui.pawn.DeckHost
 import com.pawnai.assistant.ui.pawn.DeckState
+import com.pawnai.assistant.ui.player.PlayerModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
@@ -28,6 +30,7 @@ class MainModel(application: Application) : AndroidViewModel(application) {
     val nav = Navigator()
     val console = ConsoleController(application, app.brain)
     val deck = DeckState()
+    val player = PlayerModel(app, viewModelScope)
 
     private val prefs = application.getSharedPreferences("console", Context.MODE_PRIVATE)
 
@@ -40,6 +43,8 @@ class MainModel(application: Application) : AndroidViewModel(application) {
     var newTake by mutableStateOf(false)
     /** Bumped by an intent asking for the Player page (the media notification's tap). */
     var openPlayer by mutableIntStateOf(0)
+    /** The whole player is open over the page. */
+    var nowPlaying by mutableStateOf(false)
     var serverTest by mutableStateOf("")
 
     /** The core swiped down to compact (false) or up to the stage (true); null = automatic. */

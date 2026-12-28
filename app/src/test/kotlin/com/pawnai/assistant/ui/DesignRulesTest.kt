@@ -22,8 +22,6 @@ class DesignRulesTest {
         val root = listOf("src/main/kotlin", "app/src/main/kotlin").map(::File).first { it.isDirectory }
         val broken = root.walk()
             .filter { it.extension == "kt" && "/ui/hud/" !in it.path }
-            // Replaced by ui/player.
-            .filterNot { it.name in setOf("LibraryTab.kt", "PlayerScreen.kt", "NowPlayingBar.kt") }
             .filter { f -> f.useLines { l -> l.any { it.startsWith("import androidx.compose.ui") } } }
             .flatMap { f ->
                 f.readLines().mapIndexedNotNull { i, line ->

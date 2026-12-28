@@ -39,10 +39,10 @@ import androidx.compose.ui.unit.dp
 fun Modifier.neonGlow(color: Color, shape: Shape = RectangleShape, spread: Dp = 6.dp): Modifier = drawWithCache {
     val outline = shape.createOutline(size, layoutDirection, this)
     val s = spread.toPx()
+    val steps = (spread.value * 0.9f).toInt().coerceIn(3, 10)
     onDrawBehind {
-        drawOutline(outline, color.copy(alpha = color.alpha * 0.07f), style = Stroke(s * 2))
-        drawOutline(outline, color.copy(alpha = color.alpha * 0.12f), style = Stroke(s))
-        drawOutline(outline, color.copy(alpha = color.alpha * 0.25f), style = Stroke(s / 2.5f))
+        // Thin steps on a big glow, so it fades instead of showing its rings.
+        for (i in steps downTo 1) drawOutline(outline, color.copy(alpha = color.alpha * 0.42f / steps * (1.35f - i / steps.toFloat() * 0.7f)), style = Stroke(s * 2 * i / steps))
     }
 }
 

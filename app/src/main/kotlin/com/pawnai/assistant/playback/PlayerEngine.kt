@@ -161,8 +161,8 @@ class PlayerEngine(private val app: AppContainer, private val events: Events) {
         .setMediaId(e.itemId)
         .setMediaMetadata(
             MediaMetadata.Builder()
-                .setTitle(e.title)
-                .setDisplayTitle(e.title)
+                .setTitle(e.name)
+                .setDisplayTitle(e.name)
                 .setArtist(e.artist.ifEmpty { e.collection.ifEmpty { null } })
                 .setAlbumTitle(e.album.ifEmpty { e.collection.ifEmpty { null } })
                 .setArtworkUri(cover(e))

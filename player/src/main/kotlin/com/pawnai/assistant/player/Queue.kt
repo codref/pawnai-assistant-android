@@ -10,6 +10,7 @@ import com.pawnai.assistant.sdk.num
 import com.pawnai.assistant.sdk.obj
 import com.pawnai.assistant.sdk.str
 import com.pawnai.assistant.sdk.strings
+import com.pawnai.assistant.sdk.tidyTitle
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -39,6 +40,8 @@ data class QueueEntry(
     /** Podcasts and narrations continue where they stopped; music starts from the top. */
     val resumes: Boolean get() = kind != "audio" || podcast
     val music: Boolean get() = !resumes
+    /** [title] as the user should see it. */
+    val name: String get() = if (music) tidyTitle(title) else title
     /** What a drawn cover is worked out from: the same as in the portal. */
     val coverSeed: String get() = "${album.ifEmpty { title }}|$artist"
 

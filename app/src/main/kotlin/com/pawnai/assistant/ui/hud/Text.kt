@@ -63,12 +63,12 @@ fun SectionHeader(text: String, modifier: Modifier = Modifier) = HudText("// " +
  * changes: slices of the text jump sideways, with a hot ghost behind.
  */
 @Composable
-fun NeonTitle(text: String, modifier: Modifier = Modifier, style: TextStyle = HudType.title, color: Color = Pawn.Cyan, maxLines: Int = 1) {
+fun NeonTitle(text: String, modifier: Modifier = Modifier, style: TextStyle = HudType.title, color: Color = Pawn.Cyan, maxLines: Int = 1, textAlign: TextAlign = TextAlign.Unspecified) {
     val motion = LocalMotion.current
     val t = remember { Animatable(1f) }
     LaunchedEffect(text) { if (motion) { t.snapTo(0f); t.animateTo(1f, tween(340, easing = LinearEasing)) } }
     val glow = remember(style, color) { style.copy(shadow = Shadow(color.copy(alpha = 0.75f), blurRadius = 16f)) }
-    HudText(text, modifier.semantics { heading() }.glitch(t::value), color, glow, maxLines)
+    HudText(text, modifier.semantics { heading() }.glitch(t::value), color, glow, maxLines, textAlign = textAlign)
 }
 
 /** Horizontal tearing driven by [progress] 0..1; at 1 it draws the content untouched. */

@@ -2,11 +2,20 @@ package com.pawnai.assistant
 
 import android.content.Context
 import android.content.Intent
+import android.widget.FrameLayout
+import android.widget.RemoteViews
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.pawnai.assistant.spike.BargeInProbe
 import com.pawnai.assistant.spike.EchoProbe
 import com.pawnai.assistant.spike.LlmProbe
@@ -17,6 +26,7 @@ import com.pawnai.assistant.spike.SuspendingTts
 import com.pawnai.assistant.spike.VadFileProbe
 import com.pawnai.assistant.spike.WakeBatteryService
 import com.pawnai.assistant.spike.WakeFileProbe
+import com.pawnai.assistant.widget.PlayerWidget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -27,7 +37,7 @@ object Probes {
     @Composable
     fun Screen(header: @Composable () -> Unit) {
         val context = LocalContext.current
-        SpikeScreen(running, { run(context, it, null) }, header)
+        SpikeScreen(running, { run(context, it, null) }) { header(); WidgetPreviews(context.pawn) }
     }
 
     fun run(context: Context, which: String, intent: Intent?) {
@@ -61,5 +71,14 @@ object Probes {
                 running = false
             }
         }
+    }
+}
+
+/** The home-screen widget in its three sizes, without touching the home screen. */
+@Composable
+private fun WidgetPreviews(app: AppContainer) {
+    val views by produceState(emptyList<Triple<Int, Int, RemoteViews>>()) { value = PlayerWidget.previews(app) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for ((w, h, v) in views) AndroidView({ v.apply(it, FrameLayout(it)) }, Modifier.size(w.dp, h.dp))
     }
 }

@@ -1,20 +1,26 @@
 package com.pawnai.assistant.skills.media
 
 import com.pawnai.assistant.sdk.ConversationHandOff
+import com.pawnai.assistant.sdk.Durations
 import com.pawnai.assistant.sdk.FastMatch
 import com.pawnai.assistant.sdk.Floor
 import com.pawnai.assistant.sdk.Invocation
 import com.pawnai.assistant.sdk.Lang
 import com.pawnai.assistant.sdk.MediaLibrary
+import com.pawnai.assistant.sdk.MediaResolved
 import com.pawnai.assistant.sdk.Numbers
 import com.pawnai.assistant.sdk.PlaybackControl
 import com.pawnai.assistant.sdk.PlaybackSource
+import com.pawnai.assistant.sdk.RepeatMode
 import com.pawnai.assistant.sdk.Skill
 import com.pawnai.assistant.sdk.SkillContext
 import com.pawnai.assistant.sdk.SkillManifest
 import com.pawnai.assistant.sdk.SkillResult
 import com.pawnai.assistant.sdk.SlotType
 import com.pawnai.assistant.sdk.intent
+import com.pawnai.assistant.sdk.name
+import com.pawnai.assistant.sdk.tidyTitle
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -41,16 +47,17 @@ class MediaSkill(
             examples("riproduci la collezione rock", "fammi ascoltare l'ultimo articolo", "play my music")
             description = "The user wants to listen to something from their Pawn library: the latest saved article, " +
                 "a collection/playlist/album, their own music, the listen queue, or an article about a topic"
-            slot("what", SlotType.Choice(WHAT.associateWith { emptyList() }), "latest | music | listen | unread | collection | query", required = false)
+            slot("what", SlotType.Choice(WHAT.associateWith { emptyList() }), "latest | music | listen | unread | collection | podcast (a show by name) | query", required = false)
             slot("name", SlotType.FreeText(), "Collection name or article topic", required = false)
             slot("kind", SlotType.Choice(mapOf("article" to emptyList(), "audio" to emptyList())), "article or audio", required = false)
+            slot("shuffle", YES_NO, "yes = in random order", required = false)
             phrase = false
         },
         intent("media.queue") {
             examples("metti in coda la collezione rock", "add my latest article to the queue")
             description = "The user wants to add something from their Pawn library to what is playing: at the end of " +
                 "the queue, or right after the current item"
-            slot("what", SlotType.Choice(WHAT.associateWith { emptyList() }), "latest | music | listen | unread | collection | query", required = false)
+            slot("what", SlotType.Choice(WHAT.associateWith { emptyList() }), "latest | music | listen | unread | collection | podcast (a show by name) | query", required = false)
             slot("name", SlotType.FreeText(), "Collection name, title or article topic", required = false)
             slot("kind", SlotType.Choice(mapOf("article" to emptyList(), "audio" to emptyList())), "article or audio", required = false)
             slot("at", SlotType.Choice(mapOf("end" to emptyList(), "next" to emptyList())), "end of the queue (default) or next", required = false)
@@ -68,11 +75,39 @@ class MediaSkill(
         },
         intent("media.stop") { description = "The user wants to stop library playback"; phrase = false; examples("ferma la riproduzione", "stop playback") },
         intent("media.now") { description = "The user asks what is playing"; phrase = false; examples("cosa c'è in riproduzione", "what's playing") },
+        intent("media.shuffle") {
+            examples("metti in ordine casuale", "turn off shuffle"); description = "The user wants what is playing in random order, or back in order"; phrase = false
+            slot("on", YES_NO, "yes = random order, no = in order")
+        },
+        intent("media.repeat") {
+            examples("ripeti questa canzone", "repeat the playlist"); description = "The user wants the current track, or the whole queue, to play again and again, or no more"; phrase = false
+            slot("mode", SlotType.Choice(listOf("one", "all", "off").associateWith { emptyList() }), "one = this track, all = the queue, off")
+        },
+        intent("media.like") {
+            examples("mi piace questa canzone", "remove this from my favourites"); description = "The user likes what is playing (add it to the favourites) or no longer does"; phrase = false
+            slot("on", YES_NO, "yes = like, no = take it out")
+        },
+        intent("media.speed") {
+            examples("velocità uno e mezzo", "play it faster"); description = "The user wants a podcast or an article read faster, slower or at a given speed"; phrase = false
+            slot("speed", SlotType.FreeText(), "The speed: 0.5 to 3, 1 is normal", required = false)
+            slot("change", SlotType.Choice(listOf("faster", "slower").associateWith { emptyList() }), "faster or slower, when no number is given", required = false)
+        },
+        intent("media.sleep") {
+            examples("spegni la musica tra venti minuti", "stop after this episode"); description = "The user wants the music, radio or podcast to stop by itself later (a sleep timer)"; phrase = false
+            slot("minutes", SlotType.Integer(min = 1, max = 600), "In how many minutes", required = false)
+            slot("at", SlotType.Choice(listOf("track", "chapter", "off").associateWith { emptyList() }), "at the end of the track or the chapter; off = cancel the timer", required = false)
+        },
+        intent("media.here") { examples("riproduci qui", "play it here"); description = "The user wants what another device is playing to go on, on this phone"; phrase = false },
+        intent("media.add") {
+            examples("aggiungi questa canzone alla playlist relax", "add this to my gym playlist"); description = "The user wants what is playing added to one of their playlists"; phrase = false
+            slot("playlist", SlotType.FreeText(), "The playlist's name")
+        },
     )
 
     override fun fastMatch(text: String, lang: Lang): FastMatch? {
         // "basta ascoltare" also switches hands-free off (Android only): ours only while something plays.
         if (text in MediaRules.SHARED_WITH_HANDSFREE && !active()) return null
+        PlayerRules.match(text, lang)?.let { if (!it.needsMusic || playback?.state?.value?.playing == true) return it.match }
         return MediaRules.match(text, lang)
     }
 
@@ -105,8 +140,76 @@ class MediaSkill(
                 player.stop(); SkillResult.say(ctx.t("Fermato.", "Stopped."))
             }
             "media.now" -> SkillResult.say(now(ctx, player))
+            "media.here" -> if (player.playHere()) SkillResult.Silent else SkillResult.say(ctx.t("Non c'è niente da portare qui.", "There is nothing to bring here."))
+            in NEEDS_MUSIC -> if (!st.playing) SkillResult.say(nothing) else SkillResult.say(control(call, ctx, player))
             else -> SkillResult.Silent
         }
+    }
+
+    /** Shuffle, repeat, like, speed, sleep timer, playlist: what to answer when it is done. */
+    private suspend fun control(call: Invocation, ctx: SkillContext, player: PlaybackControl): String {
+        val st = player.state.value
+        val library = st.source == PlaybackSource.MEDIA
+        val yes = call.slots["on"]?.toString() != "no"
+        val onlyLibrary = ctx.t("Con la radio non si può.", "The radio can't do that.")
+        if (!library && call.intentId != "media.sleep") return onlyLibrary
+        return when (call.intentId) {
+            "media.sleep" -> {
+                val minutes = call.slot<Int>("minutes")
+                val at = call.slots["at"]?.toString()
+                when {
+                    at == "off" -> { player.sleepIn(0); ctx.t("Timer di spegnimento tolto.", "Sleep timer off.") }
+                    at != null && library -> {
+                        player.sleepAtEnd(chapter = at == "chapter")
+                        if (at == "chapter") ctx.t("Mi fermo alla fine del capitolo.", "I'll stop at the end of the chapter.") else ctx.t("Mi fermo alla fine di questo.", "I'll stop after this one.")
+                    }
+                    at != null -> onlyLibrary
+                    minutes == null || minutes <= 0 -> ctx.t("Tra quanto?", "In how long?")
+                    else -> { player.sleepIn(minutes); ctx.t("Mi fermo tra ${Durations.speak(minutes * 60, ctx.lang)}.", "I'll stop in ${Durations.speak(minutes * 60, ctx.lang)}.") }
+                }
+            }
+            "media.shuffle" -> { player.setShuffle(yes); if (yes) ctx.t("Ordine casuale.", "Shuffling.") else ctx.t("In ordine.", "Back in order.") }
+            "media.repeat" -> {
+                val mode = RepeatMode.of(call.slots["mode"]?.toString())
+                player.setRepeat(mode)
+                when (mode) {
+                    RepeatMode.ONE -> ctx.t("Ripeto questo.", "Repeating this one.")
+                    RepeatMode.ALL -> ctx.t("Ripeto tutto.", "Repeating everything.")
+                    RepeatMode.OFF -> ctx.t("Non ripeto più.", "Repeat is off.")
+                }
+            }
+            "media.like" -> when {
+                !player.like(yes) -> ctx.t("Non riesco a raggiungere Pawn.", "I can't reach Pawn.")
+                yes -> ctx.t("Aggiunto ai preferiti.", "Added to your favourites.")
+                else -> ctx.t("Tolto dai preferiti.", "Removed from your favourites.")
+            }
+            "media.speed" -> speed(call, ctx, player)
+            "media.add" -> {
+                val name = call.slots["playlist"]?.toString()?.trim().orEmpty()
+                val item = st.queue.getOrNull(st.index)?.itemId
+                if (name.isEmpty() || item == null) ctx.t("In quale playlist?", "Which playlist?") else try {
+                    val to = ctx.services.get<MediaLibrary>()?.addTo(name, item)
+                    if (to != null) ctx.t("Aggiunto a $to.", "Added to $to.") else ctx.t("Non c'è una playlist $name.", "There's no playlist called $name.")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    ctx.t("Non riesco a raggiungere Pawn.", "I can't reach Pawn.")
+                }
+            }
+            else -> ""
+        }
+    }
+
+    private suspend fun speed(call: Invocation, ctx: SkillContext, player: PlaybackControl): String {
+        val st = player.state.value
+        val on = st.queue.getOrNull(st.index)
+        if (on != null && on.kind == "audio" && on.podcast.isEmpty()) return ctx.t("La musica va sempre alla sua velocità.", "Music always plays at its own speed.")
+        val to = call.slots["speed"]?.toString()?.let { it.toFloatOrNull() ?: PlayerRules.speed(it)?.toFloat() }
+            ?: when (call.slots["change"]?.toString()) { "faster" -> st.speed + 0.25f; "slower" -> st.speed - 0.25f; else -> return ctx.t("A che velocità?", "At what speed?") }
+        val v = to.coerceIn(0.5f, 3f)
+        player.setSpeed(v)
+        val said = "%.2f".format(Locale.ROOT, v).trimEnd('0').trimEnd('.')
+        return if (v == 1f) ctx.t("Velocità normale.", "Normal speed.") else ctx.t("Velocità ${said.replace('.', ',')}.", "Speed $said.")
     }
 
     private enum class Queue { NONE, END, NEXT }
@@ -118,7 +221,10 @@ class MediaSkill(
             return SkillResult.say(ctx.t("Questo assistente non è collegato a Pawn.", "This assistant isn't linked to Pawn."))
         }
         val got = try {
-            library.resolve(MediaRules.target(call.slots - "at"), ctx.lang)
+            val show = call.slots["name"]?.toString().takeIf { call.slots["what"] == "podcast" }
+            val episodes = show?.let { library.episodes(it) }.orEmpty()
+            if (episodes.isNotEmpty()) MediaResolved(ctx.t("Riproduco ${episodes[0].podcast}: ${episodes[0].name}.", "Playing ${episodes[0].podcast}: ${episodes[0].name}."), episodes, false)
+            else library.resolve(MediaRules.target(call.slots - "at"), ctx.lang)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -133,7 +239,7 @@ class MediaSkill(
             }
             if (!adding) return SkillResult.say(got.say)
             val n = got.queue.size
-            val first = got.queue.first().title
+            val first = got.queue.first().name
             return SkillResult.say(
                 when {
                     queue == Queue.NEXT && n == 1 -> ctx.t("Dopo questo: $first.", "Up next: $first.")
@@ -152,6 +258,7 @@ class MediaSkill(
 
     private fun now(ctx: SkillContext, player: PlaybackControl): String {
         val st = player.state.value
+        val title = tidyTitle(st.title)
         return when (st.source) {
             PlaybackSource.NONE -> ctx.t("Non c'è niente in riproduzione.", "Nothing is playing.")
             PlaybackSource.RADIO -> if (st.nowPlaying.isNotBlank()) {
@@ -160,11 +267,11 @@ class MediaSkill(
                 ctx.t("Stai ascoltando ${st.title}.", "You're listening to ${st.title}.")
             }
             PlaybackSource.MEDIA -> if (st.artist.isNotBlank()) {
-                ctx.t("${st.title}, di ${st.artist}.", "${st.title}, by ${st.artist}.")
+                ctx.t("$title, di ${st.artist}.", "$title, by ${st.artist}.")
             } else {
                 val left = st.remaining
                 val tail = if (left > 0) ctx.t(" Poi altri $left.", " $left more after this.") else ""
-                ctx.t("Stai ascoltando ${st.title}.", "You're listening to ${st.title}.") + tail
+                ctx.t("Stai ascoltando $title.", "You're listening to $title.") + tail
             }
         }
     }
@@ -187,7 +294,9 @@ class MediaSkill(
     }
 
     companion object {
-        val WHAT = listOf("latest", "music", "listen", "unread", "collection", "query")
+        val WHAT = listOf("latest", "music", "listen", "unread", "collection", "podcast", "query")
+        private val YES_NO = SlotType.Choice(listOf("yes", "no").associateWith { emptyList() })
+        private val NEEDS_MUSIC = setOf("media.shuffle", "media.repeat", "media.like", "media.speed", "media.sleep", "media.add")
     }
 }
 
@@ -210,6 +319,12 @@ object MediaRules {
     private val QUERY_RE = Regex(
         "^(?:mio\\s+|my\\s+)?(?:articolo|article|narrazione|narration|podcast)\\s+" +
             "(?:su|sul|sulla|sugli|sulle|di|del|della|about|on)\\s+(?<q>.+)$",
+    )
+    private val SHUFFLE_PLAY_RE = Regex("^(?:shuffle|mescola)\\s+$ART(?<rest>.+)$")
+    private val SHUFFLED_RE = Regex("^(?<rest>.+?)\\s+(?:in ordine casuale|in modo casuale|a caso|in shuffle|shuffled|on shuffle|in random order)$")
+    /** "il podcast X", "l ultima puntata di X", "the latest episode of X". */
+    private val SHOW_RE = Regex(
+        "^(?:mio\\s+|my\\s+)?(?:podcast|(?:(?:ultim[oa]|latest|last|newest)\\s+)(?:puntata|episodio|episode)\\s+(?:del\\s+podcast\\s+|di\\s+|del\\s+|della\\s+|of\\s+))\\s*(?<name>.+)$",
     )
     // "stress fracture della mia libreria", "dalla libreria stress fracture", "X from my library".
     private const val FROM = "(?:dalla|della|nella|dall|dell|da|di|from|in|on)\\s+(?:la\\s+|the\\s+)?"
@@ -270,6 +385,7 @@ object MediaRules {
                 return FastMatch("media.seek", mapOf("seconds" to sign * seconds))
             }
         }
+        SHUFFLE_PLAY_RE.matchEntire(text)?.let { m -> slotsFor(m.groups["rest"]!!.value.trim())?.let { return FastMatch("media.play", it + ("shuffle" to "yes")) } }
         PLAY_RE.matchEntire(text)?.let { m ->
             slotsFor(m.groups["rest"]!!.value.trim())?.let { return FastMatch("media.play", it) }
         }
@@ -312,7 +428,9 @@ object MediaRules {
             return mapOf("what" to "latest", "kind" to kind)
         }
         COLLECTION_RE.matchEntire(rest)?.let { return mapOf("what" to "collection", "name" to it.groups["name"]!!.value.trim()) }
+        SHUFFLED_RE.matchEntire(rest)?.let { m -> slotsFor(m.groups["rest"]!!.value.trim())?.let { return it + ("shuffle" to "yes") } }
         QUERY_RE.matchEntire(rest)?.let { return mapOf("what" to "query", "name" to it.groups["q"]!!.value.trim(), "kind" to "article") }
+        SHOW_RE.matchEntire(rest)?.let { return mapOf("what" to "podcast", "name" to it.groups["name"]!!.value.trim()) }
         // A title said with "the library": always ours, so the player (not the conversation) answers.
         val title = (TITLE_THEN_LIBRARY_RE.matchEntire(rest) ?: LIBRARY_THEN_TITLE_RE.matchEntire(rest))
             ?.groups?.get("q")?.value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
@@ -336,6 +454,7 @@ object MediaRules {
             name.isNotEmpty() -> target["query"] = name
         }
         if (kind == "article" || kind == "audio") target["kind"] = kind
+        if (slots["shuffle"] == "yes") target["shuffle"] = true
         return target
     }
 }

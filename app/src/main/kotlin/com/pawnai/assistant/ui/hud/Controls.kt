@@ -424,7 +424,7 @@ fun HudDot(color: Color, modifier: Modifier = Modifier, size: Dp = 8.dp) = Box(m
 
 /** A one-line field that hands its text over on the keyboard's done key. */
 @Composable
-fun HudLine(value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier, icon: ImageVector? = null, onDone: () -> Unit) = HudField(
-    value, onChange, modifier, placeholder = placeholder, singleLine = true, icon = icon,
+fun HudLine(value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier, icon: ImageVector? = null, focus: FocusRequester? = null, onDone: () -> Unit) = HudField(
+    value, onChange, modifier, placeholder = placeholder, singleLine = true, icon = icon, focus = focus,
     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { onDone() }),
 )

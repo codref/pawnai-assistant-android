@@ -23,6 +23,22 @@ data class Track(
     val chapters: List<Chapter> = emptyList(),
 )
 
+/**
+ * A title fit to be read, on the screen or aloud: files uploaded without tags are called
+ * "04 - 99-Days-In-The-Rain".
+ */
+fun tidyTitle(title: String): String {
+    val bare = LEADING_NUMBER.replace(title.trim(), "").trim()
+    if (bare.isEmpty()) return title
+    val glued = ' ' !in bare && bare.count { it == '-' || it == '_' } >= 1 && bare.any(Char::isLetter)
+    return if (glued) bare.replace('_', ' ').replace('-', ' ').trim() else bare
+}
+
+private val LEADING_NUMBER = Regex("^\\d{1,3}\\s*(?:[-–—_]|\\.\\s)\\s*(?=\\S)")
+
+/** [Track.title] as the user should see and hear it. */
+val Track.name: String get() = if (kind == "audio" && podcast.isEmpty()) tidyTitle(title) else title
+
 data class Chapter(val startS: Double, val title: String)
 
 enum class RepeatMode(val wire: String) {
@@ -140,6 +156,12 @@ interface MediaLibrary {
      * server cannot be reached or rejects the request.
      */
     suspend fun resolve(target: Map<String, Any>, lang: Lang): MediaResolved
+
+    /** The episodes of the podcast the user calls [show], newest first; empty when there is no such show. */
+    suspend fun episodes(show: String): List<Track> = emptyList()
+
+    /** Put [itemId] in the playlist the user calls [playlist]: its real name, or null when there is none. Throws when unreachable. */
+    suspend fun addTo(playlist: String, itemId: String): String? = null
 
     /** Collections, shelves and what was left half-way. Null when unlinked or unreachable. */
     suspend fun overview(): LibraryOverview? = null

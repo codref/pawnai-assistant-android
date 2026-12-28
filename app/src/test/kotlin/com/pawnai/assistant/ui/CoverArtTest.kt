@@ -11,6 +11,11 @@ class CoverArtTest {
         assertEquals(CoverArt(CoverArt.INKS[a], CoverArt.INKS[b], sunY, sunR, bars, glyph), CoverArt.of(seed))
     }
 
+    @Test fun `the letter is a letter when there is one`() {
+        assertEquals("R", CoverArt.of("04 - Red|Nobody").glyph)
+        assertEquals("1", CoverArt.of("1984|Orwell").glyph)
+    }
+
     @Test fun `matches the portal`() {
         check("Discovery Daft Punk", 542742398, 6, 1, 40, 21, listOf(21, 12, 10, 9, 14, 20, 5, 25, 14), "D")
         check("Città vuota Mina", 92364133, 5, 7, 49, 24, listOf(20, 4, 4, 19, 7, 10, 6, 22, 15), "C")

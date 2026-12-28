@@ -2,6 +2,7 @@ package com.pawnai.assistant.ui.nav
 
 import androidx.compose.runtime.mutableStateListOf
 import com.pawnai.assistant.ui.hud.Pawn
+import com.pawnai.assistant.ui.player.Source
 
 /** The settings pages, in the order the settings list shows them. */
 enum class SettingsPage(val title: String) {
@@ -30,6 +31,13 @@ sealed interface Dest {
     data class Transcript(val session: String) : Dest { override val title get() = "Transcript" }
     data object Takes : Dest { override val title = "Recordings" }
     data object Places : Dest { override val title = "Places" }
+    /** A list of the library: an album, a playlist, a show… */
+    data class Music(val source: Source) : Dest {
+        override val title get() = source.kind
+        override val key get() = "music:" + source.key
+    }
+    data object Search : Dest { override val title = "Search" }
+    data object History : Dest { override val title = "Played here" }
     data object Settings : Dest { override val title = "Settings" }
     data class Setting(val page: SettingsPage) : Dest { override val title get() = page.title }
 }
@@ -44,7 +52,7 @@ class Navigator {
 
     /** Go to [dest]; one that is already open comes back to the front instead of stacking up. */
     fun open(dest: Dest) {
-        val at = stack.indexOf(dest)
+        val at = stack.indexOfFirst { it.key == dest.key }
         if (at >= 0) while (stack.size > at + 1) stack.removeAt(stack.lastIndex) else stack.add(dest)
     }
 

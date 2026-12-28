@@ -78,7 +78,6 @@ data class ConsoleState(
 /** Everything the console can ask for. */
 interface ConsoleActions {
     fun open(dest: Dest)
-    fun openPlayer()
     fun setAssistant()
     fun handsFree(on: Boolean)
     fun ambient(on: Boolean)
@@ -157,7 +156,6 @@ fun ConsoleScreen(app: AppContainer, state: ConsoleState, on: ConsoleActions) {
             RecordingCard(app, onTranscript = { on.open(Dest.Transcript(it)) })
             AmbientCard(app)
             SensorCard(app, onOpen = { on.open(Dest.Places) })
-            NowPlayingBar(app, onOpen = on::openPlayer)
         }
         if (!state.isAssistant) {
             HudButton("Set Pawn as the phone's assistant (long-press home / power)", color = Pawn.Amber, quiet = true, onClick = on::setAssistant)

@@ -68,7 +68,7 @@ data class CoverArt(val a: Color, val b: Color, val sunY: Int, val sunR: Int, va
             val b = (a + 2 + take(INKS.size - 3)) % INKS.size
             return CoverArt(
                 a = INKS[a], b = INKS[b], sunY = 34 + take(16), sunR = 14 + take(12), bars = List(9) { 4 + take(22) },
-                glyph = (text.firstOrNull { it.isLetterOrDigit() }?.toString() ?: "♪").uppercase(),
+                glyph = text.substringBefore('|').let { t -> t.firstOrNull(Char::isLetter) ?: t.firstOrNull(Char::isDigit) ?: '♪' }.uppercase(),
             )
         }
     }

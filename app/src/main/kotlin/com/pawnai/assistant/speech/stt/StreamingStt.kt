@@ -32,6 +32,9 @@ class StreamingStt(private val context: Context) {
     private val _partial = MutableStateFlow("")
     val partial: StateFlow<String> = _partial
 
+    /** The recognizer has closed this stream by itself (it does after a pause of its own): what is written now is lost. */
+    val closed: Boolean get() = done.isCompleted
+
     val available get() = SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
 
     suspend fun begin(lang: Lang) = withContext(Dispatchers.Main) {

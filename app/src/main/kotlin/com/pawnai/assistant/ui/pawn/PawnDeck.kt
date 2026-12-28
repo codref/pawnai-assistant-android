@@ -61,6 +61,8 @@ import com.pawnai.assistant.sdk.Card
 import com.pawnai.assistant.sdk.Lang
 import com.pawnai.assistant.sdk.LanguageControl
 import com.pawnai.assistant.sdk.TimerService
+import com.pawnai.assistant.skills.pawn.Listening
+import com.pawnai.assistant.skills.pawn.PawnSessionInfo
 import com.pawnai.assistant.ui.BlockView
 import com.pawnai.assistant.ui.CountdownHud
 import com.pawnai.assistant.ui.TurnMeta
@@ -205,7 +207,7 @@ fun PawnDeck(
         Modifier.fillMaxSize().background(Pawn.Void).imePadding().scanlines(0.02f)
             .padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
-        SessionBar(info.conversation, info.model, info.live, access, speak, onSpeak, onBack, onSessions = { deck.sheetOpen = true })
+        SessionBar(info, it, access, speak, onSpeak, onBack, onSessions = { deck.sheetOpen = true })
         if (deck.pins.isNotEmpty()) PinStrip(deck)
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (log.isEmpty() && deck.pending == null) EmptyDeck(it)
@@ -267,7 +269,7 @@ private val clock = SimpleDateFormat("HH:mm", Locale.ROOT)
 
 @Composable
 private fun SessionBar(
-    conversation: String?, model: String?, live: Boolean, access: AccessState,
+    info: PawnSessionInfo, it: Boolean, access: AccessState,
     speak: Boolean, onSpeak: (Boolean) -> Unit, onBack: () -> Unit, onSessions: () -> Unit,
 ) {
     Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -275,10 +277,15 @@ private fun SessionBar(
         Column(Modifier.weight(1f)) {
             NeonTitle("PAWN//DECK")
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable(onClick = onSessions)) {
+                val live = info.live || info.listening != Listening.OFF
                 val dot = if (live) rememberBlink(1400) else 1f
                 Box(Modifier.size(6.dp).alpha(dot).background(if (live) Pawn.Speak else Pawn.Muted, HudSmallShape))
                 Spacer(Modifier.width(6.dp))
-                HudText((conversation?.let { c -> "#" + c.substringAfter(':').takeLast(6) } ?: "no session") + " · " + (model ?: "default"), color = Pawn.Muted, maxLines = 1, style = HudType.micro)
+                when (info.listening) {
+                    Listening.TAKING_IN -> HudText(if (it) "ti ascolto…" else "listening…", color = Pawn.Speak, maxLines = 1, style = HudType.micro)
+                    Listening.ASKING -> HudText(if (it) "è tutto?" else "is that all?", color = Pawn.Amber, maxLines = 1, style = HudType.micro)
+                    Listening.OFF -> HudText((info.conversation?.let { c -> "#" + c.substringAfter(':').takeLast(6) } ?: "no session") + " · " + (info.model ?: "default"), color = Pawn.Muted, maxLines = 1, style = HudType.micro)
+                }
             }
         }
         val (accColor, accLabel) = when (access) {
@@ -309,7 +316,7 @@ private fun LogTurn(t: TurnEntry, deck: DeckState, timers: TimerService?, onTime
     val haptic = LocalHapticFeedback.current
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.Top) {
-            HudIcon(HudIcons.Chevron, null, Modifier.padding(top = 3.dp), size = 14.dp)
+            if (t.utterance.isNotEmpty()) HudIcon(HudIcons.Chevron, null, Modifier.padding(top = 3.dp), size = 14.dp)
             Spacer(Modifier.width(6.dp))
             HudText(t.utterance, modifier = Modifier.weight(1f))
             HudText(clock.format(Date(t.atMillis)), color = Pawn.Muted, style = HudType.micro)

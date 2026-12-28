@@ -34,3 +34,8 @@ it | leggi il resto | pawn.read
 it | ok leggi quello sullo schermo per favore | pawn.read
 en | read it all | pawn.read
 en | read me the details | pawn.read
+it | ti racconto una cosa | pawn.listen
+it | allora, ascoltami | pawn.listen
+it | stammi a sentire un attimo | pawn.listen
+en | let me tell you something | pawn.listen
+en | hear me out | pawn.listen

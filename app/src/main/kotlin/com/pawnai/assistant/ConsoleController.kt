@@ -27,7 +27,7 @@ class ConsoleController(context: Context, private val brain: AssistantBrain) {
     /** [speak] = also read the reply out; otherwise it is only recorded as a turn card. */
     suspend fun submit(utterance: String, lang: Lang, speak: Boolean = true) {
         val start = System.nanoTime()
-        val turn = brain.handle(utterance, lang) { if (speak) speaker.speak(it, lang) }
+        val turn = brain.handle(utterance, lang, typed = true) { if (speak) speaker.speak(it, lang) }
         finish(utterance, turn, lang, speak, start)
     }
 

@@ -274,7 +274,7 @@ fun TurnCard(
             .hudFrame(Pawn.CyanDim, arm = 8.dp)
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
-        Row {
+        if (t.utterance.isNotEmpty()) Row { // empty: Pawn spoke first ("È tutto?")
             HudIcon(HudIcons.Chevron, null, Modifier.padding(top = 3.dp), size = 14.dp)
             Spacer(Modifier.width(6.dp))
             HudText(t.utterance)

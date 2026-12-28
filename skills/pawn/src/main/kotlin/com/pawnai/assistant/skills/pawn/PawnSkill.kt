@@ -2,6 +2,7 @@ package com.pawnai.assistant.skills.pawn
 
 import com.pawnai.assistant.sdk.Card
 import com.pawnai.assistant.sdk.CircuitBreaker
+import com.pawnai.assistant.sdk.FastMatch
 import com.pawnai.assistant.sdk.Floor
 import com.pawnai.assistant.sdk.Invocation
 import com.pawnai.assistant.sdk.Lang
@@ -38,6 +39,10 @@ import kotlinx.coroutines.withContext
  * conversation until the server rolls it over (idle hours) or the user says "nuova conversazione".
  * Unregistered phones keep a local `voice:<uuid>` the same way.
  *
+ * "Ti racconto una cosa" is listen mode ([Listening]): the skill only takes in what is said, however
+ * long and with whatever pauses. A longer pause asks "È tutto?"; yes, or no answer, sends everything as
+ * one turn; "no", or simply going on, keeps listening; "lascia perdere" drops it.
+ *
  * Quick drops ("nota: …") are [NoteSkill]: same server, but never a conversation turn.
  *
  * As a reply-chain backend ([tryConverse]) an unreachable server answers null and trips a circuit
@@ -70,7 +75,15 @@ class PawnSkill(
     private val _info = MutableStateFlow(PawnSessionInfo())
     /** The conversation as the Pawn deck's session bar shows it. */
     val info: StateFlow<PawnSessionInfo> = _info.asStateFlow()
-    private fun publish() { _info.value = PawnSessionInfo(conversation, serverModel, conversation != null && !stale) }
+    private fun publish() { _info.value = PawnSessionInfo(conversation, serverModel, conversation != null && !stale, listening) }
+
+    /** Listen mode, and what was told so far. */
+    var listening: Listening = Listening.OFF
+        private set(v) { field = v; publish() }
+    private val told = mutableListOf<String>()
+    /** Something was told and not sent yet. */
+    val holdsStory: Boolean get() = listening != Listening.OFF && told.isNotEmpty()
+    val story: String get() = told.joinToString(" ") { it.trim() }.trim()
     val breaker = CircuitBreaker()
     /** The last answer's screen-only detail (markdown), for "leggimelo tutto". */
     var lastDisplay: String? = null
@@ -83,10 +96,22 @@ class PawnSkill(
     }
 
     override val intents = listOf(
+        intent("pawn.listen") {
+            phrase = false
+            description = "The user wants to tell pawn something long without being interrupted"
+            exposeToLlm = false
+            slot("content", SlotType.FreeText(MAX_CONTENT), "What was already told, in the same breath", required = false)
+            phrases(
+                Lang.IT, "ti racconto una cosa", "ti devo (dire|raccontare) una cosa", "ascoltami", "stammi a sentire",
+                "fammi (parlare|spiegare|raccontare)",
+            )
+            phrases(Lang.EN, "let me (tell you [something]|explain|talk)", "listen to me", "hear me out")
+        },
         intent("pawn.start") {
             phrase = false
             description = "Start a spoken conversation with the pawn agent"
             exposeToLlm = false
+            slot("content", SlotType.FreeText(MAX_CONTENT), "What was already said, in the same breath", required = false)
             phrases(
                 Lang.IT, "parliamo [un po]", "chiacchieriamo", "voglio parlare [con te|con pawn]",
                 "(inizia|iniziamo|avvia|apri|facciamo|cominciamo) [una|la] (conversazione|chiacchierata)",
@@ -171,7 +196,9 @@ class PawnSkill(
      * Release the conversation: the next turn asks the server again, which resumes the same session
      * while it is recent. Nothing is forgotten, and full access stays as it is (it expires when idle).
      */
-    fun release() { stale = true; failures = 0 }
+    fun release() { stale = true; failures = 0; forgetStory() }
+
+    private fun forgetStory() { told.clear(); listening = Listening.OFF }
     /** Kept for callers of the old API: a release (the session is rolling now). */
     fun reset() = release()
 
@@ -185,7 +212,15 @@ class PawnSkill(
             "pawn.start" -> {
                 if (settings(ctx) == null) return notConfigured(ctx)
                 failures = 0
+                call.slot<String>("content")?.let { said -> return converse(said, ctx) }
                 SkillResult(Speech.Text(if (it) "Dimmi." else "I'm listening."), floor = Floor.Hold(FOLLOW_UP_MS))
+            }
+            "pawn.listen" -> {
+                if (settings(ctx) == null) return notConfigured(ctx)
+                failures = 0
+                told.clear()
+                call.slot<String>("content")?.let { said -> told += said } // the story began with the phrase
+                keepListening(if (it) "Ti ascolto." else "I'm listening.")
             }
             "pawn.new" -> startNew(ctx)
             "pawn.end" -> {
@@ -217,6 +252,68 @@ class PawnSkill(
             else -> SkillResult.Silent
         }
     }
+
+    // ---- listen mode: text below is normalised (lowercase, no accents: "è" → "e")
+
+    override fun fastMatch(text: String, lang: Lang): FastMatch? =
+        FastMatch("pawn.listen").takeIf { listening == Listening.OFF && words(text) <= MAX_START_WORDS && LISTEN.containsMatchIn(text) && !ALWAYS.containsMatchIn(text) }
+
+    override fun opener(text: String, utterance: String, lang: Lang): FastMatch? = when {
+        LISTEN_OPENS.containsMatchIn(text) -> FastMatch("pawn.listen", mapOf("content" to utterance))
+        START_OPENS.containsMatchIn(text) -> FastMatch("pawn.start", mapOf("content" to utterance))
+        else -> null
+    }
+
+    private fun keepListening(say: String? = null): SkillResult {
+        listening = Listening.TAKING_IN
+        return SkillResult(say?.let { Speech.Text(it) }, floor = Floor.Hold(LISTEN_PAUSE_MS))
+    }
+
+    override suspend fun take(utterance: String, ctx: SkillContext): SkillResult? {
+        val it = ctx.lang.canonical == Lang.IT
+        val text = Text.stripFillers(Text.normalize(utterance), ctx.lang)
+        val short = words(text) <= MAX_ANSWER_WORDS
+        if (listening == Listening.OFF) return null
+        if (short && DROP.containsMatchIn(text)) {
+            forgetStory()
+            return SkillResult(Speech.Text(if (it) "Ok, lascio perdere." else "Okay, forget it."), floor = Floor.Hold(FOLLOW_UP_MS))
+        }
+        if (listening == Listening.TAKING_IN) {
+            if (short && DONE.containsMatchIn(text)) return sendStory(ctx)
+            told += utterance
+            return keepListening()
+        }
+        // "È tutto?" is open. The answer is judged on how it starts; the rest of it is more of the story.
+        YES.find(text)?.let { m -> rest(m)?.let { r -> told += r }; return sendStory(ctx) }
+        MORE.find(text)?.let { m ->
+            val rest = rest(m)?.also { r -> told += r }
+            return keepListening(if (rest != null) null else if (it) "Ok, continua." else "Okay, go on.")
+        }
+        return null // maybe a command ("che ore sono"); if not, it comes back through tryConverse
+    }
+
+    private fun rest(m: MatchResult): String? = m.groups["rest"]?.value?.trim()?.takeIf { r -> words(r) >= 2 }
+
+    override suspend fun silence(ctx: SkillContext): SkillResult? = when {
+        !holdsStory -> { forgetStory(); null } // "ti racconto…" and then nothing
+        listening == Listening.TAKING_IN -> {
+            listening = Listening.ASKING
+            SkillResult(Speech.Text(if (ctx.lang.canonical == Lang.IT) "È tutto?" else "Is that all?"), floor = Floor.Hold(LISTEN_ANSWER_MS))
+        }
+        else -> sendStory(ctx)
+    }
+
+    /** Everything told, as one turn. An unanswered story says so ([converse]), never nothing. */
+    suspend fun sendStory(ctx: SkillContext): SkillResult {
+        val text = story
+        forgetStory()
+        if (text.isEmpty()) {
+            return SkillResult(Speech.Text(if (ctx.lang.canonical == Lang.IT) "Non ho niente da mandare." else "There's nothing to send."), floor = Floor.Hold(FOLLOW_UP_MS))
+        }
+        return converse(text, ctx)
+    }
+
+    private fun words(text: String) = if (text.isBlank()) 0 else text.split(' ').size
 
     /** "Leggimelo tutto": speak the last answer's screen detail; the conversation stays open. */
     private fun read(ctx: SkillContext): SkillResult {
@@ -282,6 +379,10 @@ class PawnSkill(
     /** One server turn; null when pawn-server can't answer (the breaker then skips it for a while). */
     override suspend fun tryConverse(text: String, ctx: SkillContext): SkillResult? {
         val s = settings(ctx) ?: return null
+        if (listening != Listening.OFF) { // "È tutto?" was not answered: they simply went on
+            told += text
+            return keepListening()
+        }
         if (breaker.open(s.url) != null) { failures++; return null }
         val it = ctx.lang == Lang.IT
         val answer = try {
@@ -369,6 +470,10 @@ class PawnSkill(
     }
 
     override suspend fun cancel(ctx: SkillContext): SkillResult? {
+        if (listening != Listening.OFF) {
+            forgetStory()
+            return SkillResult.say(if (ctx.lang.canonical == Lang.IT) "Ok, lascio perdere." else "Okay, forget it.")
+        }
         if (conversation == null || stale) return null
         release()
         return SkillResult.say(if (ctx.lang == Lang.IT) "Ok, chiudo la conversazione." else "Okay, closing the conversation.")
@@ -390,11 +495,46 @@ class PawnSkill(
         const val UNLOCK_WAIT_MS = 30_000L
         const val DOWN_UNREACHABLE_MS = 60_000L
         const val DOWN_ERROR_MS = 20_000L
+
+        /** Listen mode: the pause that asks "È tutto?", and how long that waits before sending. */
+        const val LISTEN_PAUSE_MS = 4000L
+        const val LISTEN_ANSWER_MS = 10_000L
+        private const val MAX_CONTENT = 20_000
+        /** The start phrase is the whole request, not a word inside a sentence. */
+        private const val MAX_START_WORDS = 6
+        private const val MAX_ANSWER_WORDS = 5
+
+        private const val LEAD = "^(?:(?:ok|okay|allora|senti|dai|ehi|hey|ciao|pawn|bene|va bene|ascolta) )*"
+        private const val TELL = "(?:ti (?:racconto|devo (?:dire|raccontare))|ascoltami|stammi a sentire|fammi (?:parlare|spiegare|raccontare)" +
+            "|let me (?:tell you|explain|talk)|listen to me|hear me out)"
+        /** "Ascoltami sempre" is hands-free. */
+        private val ALWAYS = Regex("\\b(?:sempre|always)\\b")
+        private val LISTEN = Regex("\\b$TELL\\b")
+        private val LISTEN_OPENS = Regex("$LEAD$TELL\\b")
+        private val START_OPENS = Regex(
+            LEAD + "(?:parliamo|chiacchieriamo|conversiamo" +
+                "|(?:(?:vorrei|voglio|volevo) )?(?:inizia\\w*|avvia\\w*|comincia\\w*|facciamo|fare|apri|start|begin|open|have)" +
+                " (?:una |la |a |the )?(?:conversazione|chiacchierata|conversation|chat)" +
+                "|let s (?:talk|chat)|(?:vorrei|voglio|volevo) (?:parlare|conversare|parlarti))\\b",
+        )
+        private const val FINISHED = "(?:questo )?e tutto|ho finito|finito|fatto|basta cosi|that s (?:all|it)|i m done|done"
+        private val DONE = Regex("^(?:(?:ecco|ok|okay|allora|bene|pawn|si) )*(?:$FINISHED|basta|stop|over)(?: (?:pawn|grazie|thanks))*$")
+        private val YES = Regex(
+            "^(?:(?:ok|okay|allora|pawn) )*(?:si|yes|yeah|yep|esatto|certo|va bene|vai|manda|invia|$FINISHED|send it|go ahead)\\b ?(?<rest>.*)$",
+        )
+        private val MORE = Regex("^(?:(?:ok|allora|pawn) )*(?:no|non ancora|aspetta|un attimo|not yet|wait|hold on)\\b ?(?<rest>.*)$")
+        private val DROP = Regex(
+            "^(?:(?:ok|allora|no|pawn) )*(?:lascia (?:perdere|stare)|annulla|cancella|dimentica|butta via" +
+                "|never ?mind|forget it|scrap (?:it|that)|cancel|throw it away)(?: (?:tutto|everything|all))?$",
+        )
     }
 }
 
+/** Listen mode: taking in a story, or having asked "È tutto?". */
+enum class Listening { OFF, TAKING_IN, ASKING }
+
 /** The current conversation: its server key, the model that answered last, and whether it is held now. */
-data class PawnSessionInfo(val conversation: String? = null, val model: String? = null, val live: Boolean = false)
+data class PawnSessionInfo(val conversation: String? = null, val model: String? = null, val live: Boolean = false, val listening: Listening = Listening.OFF)
 
 /** Session operations the server supports, so the app can grey out the rest. */
 data class PawnCapabilities(val list: Boolean, val fork: Boolean, val delete: Boolean)

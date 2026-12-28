@@ -45,7 +45,7 @@ import kotlinx.coroutines.launch
 
 fun statusLine(session: SessionState): String = when (session) {
     SessionState.Idle -> "idle"
-    is SessionState.Listening -> (if (session.followUp) "follow-up · " else "") + if (session.hearing) "hearing…" else "listening…"
+    is SessionState.Listening -> if (session.telling) (if (session.hearing) "go on, i'm listening…" else "take your time…") else (if (session.followUp) "follow-up · " else "") + if (session.hearing) "hearing…" else "listening…"
     is SessionState.Thinking -> "thinking…"
     is SessionState.Speaking -> "speaking · talk to interrupt"
     SessionState.Paused -> "paused · on a call"
@@ -73,7 +73,7 @@ fun PawnCore(
 ) {
     val target = when (session) {
         SessionState.Idle -> Pawn.Cyan
-        is SessionState.Listening -> if (session.hearing) Pawn.Amber else Pawn.Cyan
+        is SessionState.Listening -> if (session.telling) Pawn.Speak else if (session.hearing) Pawn.Amber else Pawn.Cyan
         is SessionState.Thinking -> Pawn.Think
         is SessionState.Speaking -> Pawn.Speak
         SessionState.Paused -> Pawn.CyanDim

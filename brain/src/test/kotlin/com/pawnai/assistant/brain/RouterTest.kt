@@ -57,14 +57,14 @@ class RouterTest {
     private val ctx = FakeSkillContext()
 
     /** Every shipped skill, as the app registers them. Add new skills here. */
-    private fun allSkills(): List<Skill> = listOf(
+    internal fun allSkills(): List<Skill> = listOf(
         CoreSkill(), ClockSkill(), TimerSkill(), HandsFreeSkill(),
         PhoneSkill(), PawnSkill(),
         NoteSkill(), LanguageSkill(),
         MediaSkill(), RadioSkill(),
         RecordingSkill(), PlacesSkill(),
     )
-    private val fixtureFiles = listOf("core", "clock", "timer", "handsfree", "phone", "pawn", "note", "language", "media", "radio", "recording", "places")
+    internal val fixtureFiles = listOf("core", "clock", "timer", "handsfree", "phone", "pawn", "note", "language", "media", "radio", "recording", "places")
 
     @Test fun allFixturesTogetherHaveNoCrossSkillConflicts() =
         Fixtures.assertFastPath(allSkills(), fixtureFiles.flatMap { Fixtures.resource("fixtures/$it.fixtures") })

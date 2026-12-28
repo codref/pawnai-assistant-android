@@ -44,6 +44,7 @@ class TurnLog(private val file: File, private val maxBytes: Long = 512 * 1024) {
             put("lang", lang.code)
             put("text", utterance)
             put("route", turn.route.name.lowercase())
+            if (turn.rule.isNotEmpty()) put("rule", turn.rule)
             turn.invocation?.let { put("intent", it.intentId) }
             turn.backend?.let { put("backend", it) }
             if (turn.localFirst.isNotEmpty()) put("local_first", JsonArray(turn.localFirst.map(::JsonPrimitive)))

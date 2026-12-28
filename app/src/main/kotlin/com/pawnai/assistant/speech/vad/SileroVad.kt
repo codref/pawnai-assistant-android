@@ -22,13 +22,13 @@ class SileroVad(context: Context) : Closeable {
 
     fun reset() { h.fill(0f); c.fill(0f) }
 
-    /** Speech probability of the loudest-scoring 640-sample frame in [samples]. */
-    fun prob(samples: ShortArray, n: Int = samples.size): Float {
+    /** Speech probability of the loudest-scoring 640-sample frame in [samples], heard with [gain] (see [VoiceLevel]). */
+    fun prob(samples: ShortArray, n: Int = samples.size, gain: Float = 1f): Float {
         val t0 = System.nanoTime()
         var best = 0f
         var off = 0
         while (off + FRAME <= n) {
-            for (i in 0 until FRAME) frame[i] = samples[off + i] / 32767f
+            for (i in 0 until FRAME) frame[i] = (samples[off + i] * gain / 32767f).coerceIn(-1f, 1f)
             OnnxTensor.createTensor(env, FloatBuffer.wrap(frame), longArrayOf(1, FRAME.toLong())).use { x ->
                 OnnxTensor.createTensor(env, FloatBuffer.wrap(h), longArrayOf(2, 1, 64)).use { ht ->
                     OnnxTensor.createTensor(env, FloatBuffer.wrap(c), longArrayOf(2, 1, 64)).use { ct ->

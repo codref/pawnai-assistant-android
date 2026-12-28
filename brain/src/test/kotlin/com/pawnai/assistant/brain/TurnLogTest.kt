@@ -26,7 +26,7 @@ class TurnLogTest {
         val file = tmp.root.resolve("logs/intent.jsonl")
         TurnLog(file).add("fammi quella cosa del timer", Lang.IT, turn, 7)
         assertThat(file.readText()).isEqualTo(
-            """{"at":7,"lang":"it","text":"fammi quella cosa del timer","route":"unknown",""" +
+            """{"at":7,"lang":"it","text":"fammi quella cosa del timer","route":"unknown","rule":"nobody",""" +
                 """"skipped":["local: not installed","remote: timer.set: missing duration"]}""" + "\n",
         )
     }

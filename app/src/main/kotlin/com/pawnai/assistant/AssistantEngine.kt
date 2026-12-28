@@ -36,6 +36,7 @@ import com.pawnai.assistant.skills.core.CoreSkill
 import com.pawnai.assistant.skills.handsfree.HandsFreeSkill
 import com.pawnai.assistant.skills.language.LanguageSkill
 import com.pawnai.assistant.skills.media.MediaSkill
+import com.pawnai.assistant.skills.pawn.Listening
 import com.pawnai.assistant.skills.pawn.NoteSkill
 import com.pawnai.assistant.skills.pawn.PawnAccess
 import com.pawnai.assistant.skills.pawn.PawnServerSettings
@@ -144,6 +145,17 @@ class AssistantBrain(context: Context) {
 
     val floorHolder: String? get() = router.floorHolder
     val floorListenMs: Long get() = router.floorListenMs
+    /** Pawn is taking in a story ("ti racconto una cosa"): it listens and says nothing. */
+    val telling: Boolean get() = pawn.listening == Listening.TAKING_IN
+    /** What was told so far and not sent yet. */
+    val told: String get() = pawn.story
+
+    /** Nobody spoke for as long as the floor was held. Null = the floor holder has nothing to say about it. */
+    suspend fun silence(lang: Lang): Turn? = mutex.withLock {
+        router.chain = chain()
+        router.silence(context(lang) {})?.also { logTurn("", lang, it) }
+    }?.also(::pullServerCommands)
+
     /** Nobody spoke in the follow-up window: the floor closes; full access stays until idle; the pawn session rolls on. */
     fun floorTimedOut() {
         if (router.floorHolder == "pawn") pawn.release()
@@ -189,12 +201,14 @@ class AssistantBrain(context: Context) {
     fun replyLang(turn: Turn, lang: Lang): Lang =
         if (turn.invocation?.intentId == LANGUAGE_SET) app.language.prior() else lang
 
-    suspend fun handle(utterance: String, lang: Lang, announce: (String) -> Unit = {}): Turn =
+    /** [typed]: from the console. Nobody pauses between typed lines, so a typed story is sent as it is. */
+    suspend fun handle(utterance: String, lang: Lang, typed: Boolean = false, announce: (String) -> Unit = {}): Turn =
         mutex.withLock {
             app.access.touch() // any use of the assistant pushes full access's idle expiry back
             router.chain = chain()
-            val turn = router.handle(utterance, context(lang, announce))
+            var turn = router.handle(utterance, context(lang, announce))
             logTurn(utterance, lang, turn)
+            while (typed && pawn.holdsStory) turn = router.silence(context(lang, announce)) ?: break
             phrased(turn, utterance, lang)
         }.also(::pullServerCommands)
 
@@ -261,4 +275,4 @@ class AssistantBrain(context: Context) {
 private const val LANGUAGE_SET = "language.set"
 
 /** Skills whose answers can come from Pawn's agent (which may queue commands for this phone). */
-private val SERVER_SKILLS = setOf("pawn", "media")
+private val SERVER_SKILLS = setOf("pawn", "media", "note")

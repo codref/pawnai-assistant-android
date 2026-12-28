@@ -121,6 +121,8 @@ data class Turn(
     val skipped: List<String> = emptyList(),
     /** What the local-first pass did: the cue it saw or not, and what each selector said. For [TurnLog]. */
     val localFirst: List<String> = emptyList(),
+    /** Which rule decided, for [TurnLog]: "short-command", "long-content", "opener+content", "dictated", "telling"… */
+    val rule: String = "",
 )
 
 /**
@@ -139,6 +141,12 @@ data class Turn(
  * sounds like, a local skill's [com.pawnai.assistant.sdk.SkillManifest.cues] ("metti un taimer");
  * without a cue only the [ReplyBackend.quick] ones, and none mid-conversation, so talk stays fast.
  *
+ * Length decides the role: up to [maxCommandWords] words an utterance can be a command; longer than
+ * that it is something being told, and a command phrase inside it means nothing ("ho messo un timer ma
+ * poi il server si è fermato…"). Long speech goes to whoever holds the floor, else to the conversation.
+ * Two exceptions, both explicit: dictation ("nota: …") and a command at its very start that takes the
+ * rest along ([Skill.opener]). Tool selectors may answer it in words, never with a command.
+ *
  * Questions: a command a model understood but for one required slot is asked about ("Per quanto
  * tempo?", [Route.ASK]), and so is one with [com.pawnai.assistant.sdk.IntentSpec.confirm]. The next
  * utterance, within [ANSWER_MS], is the answer ([Route.ANSWER]) unless it is a command of its own or
@@ -150,6 +158,8 @@ class Router(
     val registry: SkillRegistry,
     /** Mutable: the app rebuilds it when the Brain settings change. */
     var chain: List<ReplyBackend> = emptyList(),
+    /** Longer than this is content, not a command (12, as on the Linux assistant). 0 = no limit. */
+    private val maxCommandWords: Int = MAX_COMMAND_WORDS,
 ) {
     var floorHolder: String? = null
         private set
@@ -160,10 +170,70 @@ class Router(
     suspend fun handle(utterance: String, ctx: SkillContext): Turn {
         asked.clear()
         tried.clear()
-        val turn = (if (utterance.isBlank()) null else answer(utterance, ctx)) ?: route(utterance, ctx)
+        val turn = when {
+            utterance.isBlank() -> route(utterance, ctx)
+            else -> taken(utterance, ctx) ?: if (isLong(utterance, ctx.lang)) content(utterance, ctx) else answer(utterance, ctx) ?: route(utterance, ctx)
+        }
         turn.invocation?.let { lastCommand = it.intentId to ctx.clock.millis() }
-        return turn.copy(localFirst = tried.toList())
+        return turn.copy(localFirst = tried.toList(), rule = turn.rule.ifEmpty { RULES.getValue(turn.route) })
     }
+
+    fun isLong(utterance: String, lang: Lang): Boolean =
+        maxCommandWords > 0 && Text.stripFillers(Text.normalize(utterance), lang).split(' ').size > maxCommandWords
+
+    /** The floor holder's first say ([Skill.take]). */
+    private suspend fun taken(utterance: String, ctx: SkillContext): Turn? {
+        val holder = floorHolder?.let(registry::skill) ?: return null
+        val result = holder.take(utterance, ctx) ?: return null
+        pending = null
+        return apply(Route.FLOOR_CONVERSE, holder, null, result).copy(rule = "telling")
+    }
+
+    /**
+     * Nobody spoke while the floor was held: its holder may have something to say about that ("È tutto?").
+     * Null = nothing; the audio loop closes the window.
+     */
+    suspend fun silence(ctx: SkillContext): Turn? {
+        val holder = floorHolder?.let(registry::skill) ?: return null
+        val result = holder.silence(ctx) ?: return null
+        return apply(Route.FLOOR_CONVERSE, holder, null, result).copy(rule = "silence")
+    }
+
+    /** A long utterance: something being told (see the class doc). */
+    private suspend fun content(utterance: String, ctx: SkillContext): Turn {
+        val lang = ctx.lang
+        pending = null // this is not its answer
+        val local = if (floorHolder != null) Route.FLOOR_LOCAL else Route.FAST_PATH
+        registry.matcher.matchDictated(utterance, lang)?.let { return run(local, it.toInvocation(lang, utterance), ctx).copy(rule = "dictated") }
+        registry.matcher.matchOpener(utterance, lang)?.let { m ->
+            val route = if (m.skillId == floorHolder) Route.FLOOR_INTENT else local
+            return run(route, m.toInvocation(lang, utterance), ctx).copy(rule = "opener+content")
+        }
+        val skipped = mutableListOf<String>()
+        val holder = floorHolder?.let(registry::skill)
+        holder?.tryConverse(utterance, ctx)?.let { return apply(Route.FLOOR_CONVERSE, holder, null, it).copy(rule = LONG) }
+        if (holder != null) skipped += "${chain.firstOrNull { it.skillId == holder.manifest.id }?.id ?: holder.manifest.id}: unreachable"
+        // The conversation first, whatever the order: this is talk. A model on the phone may still answer it.
+        val rest = chain.filter { holder == null || it.skillId != holder.manifest.id }.sortedBy { it.skillId == null }
+        for (backend in rest) {
+            backend.unavailable(ctx)?.let { why -> skipped += "${backend.id}: $why"; continue }
+            val turn = when (val reply = backend.reply(utterance, ctx, registry, now(ctx))) {
+                is Reply.Words -> Turn(Route.LLM_REPLY, null, null, SkillResult.say(reply.text))
+                is Reply.Converse -> registry.skill(reply.skillId)?.let { apply(Route.FALLBACK, it, null, reply.result) }
+                is Reply.Declined -> { skipped += "${backend.id}: ${reply.why}"; null }
+                is Reply.Call -> { skipped += "${backend.id}: picked ${reply.invocation.intentId} from long speech"; null }
+                is Reply.Ask -> { skipped += "${backend.id}: ${reply.why}"; null }
+            }
+            if (turn != null) return turn.copy(backend = backend.id, skipped = skipped, rule = LONG)
+        }
+        // Nobody took it: whoever should have says why.
+        val talker = holder ?: rest.firstNotNullOfOrNull { it.skillId }?.let(registry::skill)
+        val turn = if (talker != null) apply(Route.FLOOR_CONVERSE, talker, null, talker.converse(utterance, ctx)) else unknown(lang)
+        return turn.copy(skipped = skipped, rule = LONG)
+    }
+
+    private fun unknown(lang: Lang) =
+        Turn(Route.UNKNOWN, null, null, SkillResult.say(if (lang.canonical == Lang.IT) "Scusa, non ho capito." else "Sorry, I didn't get that."))
 
     /** A question put to the user: the [slot] of [call] that is missing, or (null) whether to run it. */
     private class Pending(val call: Invocation, val slot: SlotSpec?, val backend: String, val untilMillis: Long)
@@ -240,8 +310,7 @@ class Router(
         firstUp?.skillId?.let { conv -> localFirst(utterance, ctx, conv, talking = false)?.let { return it } }
         chain(utterance, ctx, exclude = null, skipped)?.let { return it }
 
-        val msg = if (lang == Lang.IT) "Scusa, non ho capito." else "Sorry, I didn't get that."
-        return Turn(Route.UNKNOWN, null, null, SkillResult.say(msg), skipped = skipped)
+        return unknown(lang).copy(skipped = skipped)
     }
 
     /**
@@ -259,7 +328,7 @@ class Router(
             val reply = backend.reply(utterance, ctx, registry, now(ctx))
             fun local(call: Invocation) =
                 call.skillId !in remoteSkills && call.skillId != conversational && registry.skill(call.skillId) != null
-            if (reply is Reply.Call && local(reply.invocation)) return runPicked(reply.invocation, backend.id, ctx)
+            if (reply is Reply.Call && local(reply.invocation)) return runPicked(reply.invocation, backend.id, ctx).copy(rule = "cued-model")
             if (reply is Reply.Ask && local(reply.invocation)) {
                 tried += "${backend.id}: ${reply.why}"
                 return ask(reply.invocation, reply.slot, reply.slot.ask, backend.id, ctx)
@@ -372,6 +441,15 @@ class Router(
     }
 
     private companion object {
+        const val MAX_COMMAND_WORDS = 12
+        const val LONG = "long-content"
+        /** The rule behind each route, when nothing more specific decided. */
+        val RULES = mapOf(
+            Route.EMPTY to "nothing-said", Route.FAST_PATH to "short-command", Route.FUZZY to "misheard-command",
+            Route.FLOOR_INTENT to "floor-own", Route.FLOOR_LOCAL to "aside", Route.FLOOR_CONVERSE to "floor",
+            Route.TOOL_CALL to "model", Route.LLM_REPLY to "chain", Route.FALLBACK to "chain",
+            Route.ASK to "question", Route.ANSWER to "answer", Route.UNKNOWN to "nobody", Route.COMMAND to "picked",
+        )
         /** How long a question waits for its answer. */
         const val ANSWER_MS = 30_000L
         /** How long the last command says something about the next one. */

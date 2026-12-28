@@ -201,6 +201,23 @@ interface Skill {
      */
     suspend fun tryConverse(text: String, ctx: SkillContext): SkillResult? = converse(text, ctx)
 
+    /**
+     * First say on [utterance] while this skill holds the floor, before any command is looked for: for
+     * a skill that is only taking things in ("ti racconto una cosa"), or that has just asked something
+     * whose answer sounds like a command ("ho finito"). Null = route it as usual.
+     */
+    suspend fun take(utterance: String, ctx: SkillContext): SkillResult? = null
+
+    /** Nobody spoke for as long as the floor was held. Null = let it go. */
+    suspend fun silence(ctx: SkillContext): SkillResult? = null
+
+    /**
+     * A long utterance is content, never a command, unless a skill says it opens with one: "facciamo una
+     * conversazione, vorrei capire…". The hit's slots carry all of [utterance], so nothing said is lost.
+     * [text] is normalised like template input. Match only at its start.
+     */
+    fun opener(text: String, utterance: String, lang: Lang): FastMatch? = null
+
     /** Generic "stop" while this skill is active. Null = nothing to stop. */
     suspend fun cancel(ctx: SkillContext): SkillResult? = null
 

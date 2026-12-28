@@ -68,6 +68,16 @@ class IntentMatcher(private val skills: List<Skill>, private val fuzzyThreshold:
         return null
     }
 
+    /** Only what was dictated as such ("nota: …", "ricordami di …"): the one kind of command that may be long. */
+    fun matchDictated(utterance: String, lang: Lang): Match? =
+        matchCode(null) { it.rawMatch(utterance, lang) } ?: matchRaw(utterance, lang, null)
+
+    /** A long utterance that opens with a command and goes on ([Skill.opener]). */
+    fun matchOpener(utterance: String, lang: Lang): Match? {
+        val text = Text.stripFillers(Text.normalize(utterance), lang)
+        return matchCode(null) { it.opener(text, utterance, lang) }
+    }
+
     /** [only] restricts matching to these intent ids (used while a skill holds the floor). */
     fun match(utterance: String, lang: Lang, only: Set<String>? = null): Match? {
         matchCode(only) { it.rawMatch(utterance, lang)?.takeIf { hit -> !hit.weak } }?.let { return it }

@@ -197,6 +197,9 @@
             android:name=".platform.TimerAlarmReceiver"
             android:exported="false" />
         <receiver
+            android:name=".alerts.AlertReceiver"
+            android:exported="false" />
+        <receiver
             android:name=".platform.TimerBootReceiver"
             android:exported="true">
             <intent-filter>

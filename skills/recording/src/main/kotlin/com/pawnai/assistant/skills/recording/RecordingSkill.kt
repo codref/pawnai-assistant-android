@@ -14,6 +14,7 @@ import com.pawnai.assistant.sdk.SkillResult
 import com.pawnai.assistant.sdk.SlotType
 import com.pawnai.assistant.sdk.TakeOptions
 import com.pawnai.assistant.sdk.intent
+import com.pawnai.assistant.sdk.t
 import kotlin.math.roundToInt
 
 /**
@@ -261,5 +262,3 @@ class RecordingSkill(
         }
     }
 }
-
-internal fun SkillContext.t(it: String, en: String) = if (lang.canonical == Lang.IT) it else en

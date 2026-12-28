@@ -19,9 +19,10 @@ import java.util.concurrent.TimeUnit
 /** Drains the outbox to pawn-server. Transient failures retry with exponential backoff. */
 class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        val bridge = applicationContext.pawn.bridge
+        val app = applicationContext.pawn
+        app.alerts.sync(minAgeMs = 60_000)
         return try {
-            bridge.upload()
+            app.bridge.upload()
             Result.success()
         } catch (e: PhoneBridgeException) {
             if (e.transient && runAttemptCount < MAX_ATTEMPTS) Result.retry() else Result.failure()

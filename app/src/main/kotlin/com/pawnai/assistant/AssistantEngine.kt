@@ -31,6 +31,8 @@ import com.pawnai.assistant.sdk.SkillContext
 import com.pawnai.assistant.sdk.SkillRegistry
 import com.pawnai.assistant.sdk.Speech
 import com.pawnai.assistant.sdk.TimerService
+import com.pawnai.assistant.skills.calls.CallDesk
+import com.pawnai.assistant.skills.calls.CallsSkill
 import com.pawnai.assistant.skills.clock.ClockSkill
 import com.pawnai.assistant.skills.core.CoreSkill
 import com.pawnai.assistant.skills.handsfree.HandsFreeSkill
@@ -88,6 +90,7 @@ class AssistantBrain(context: Context) {
         AmbientControl::class to app.ambient,
         SensorControl::class to app.sensors,
         MediaLibrary::class to app.library,
+        CallDesk::class to app.alerts,
         // "metti l'articolo sulle zebre" with nothing in the library: pawn-server's conversation searches.
         ConversationHandOff::class to ConversationHandOff { utterance, ctx ->
             if (BackendId.PAWN in brainSettings.current.chain && pawn.unavailable(ctx) == null) pawn.tryConverse(utterance, ctx) else null
@@ -107,6 +110,7 @@ class AssistantBrain(context: Context) {
             RadioSkill(app.playbackSettings, playback = app.playback),
             RecordingSkill(app.recorder, app.ambient),
             PlacesSkill(app.sensors),
+            CallsSkill(),
         ),
     )
     val llm: GemmaToolSelector? = GemmaToolSelector.modelFile(app).takeIf { it.exists() }
@@ -232,6 +236,7 @@ class AssistantBrain(context: Context) {
             runCatching { app.bridge.drainCommands() }
                 .onSuccess { if (it > 0) Log.i("PawnLink", "after turn: ran $it command(s) the server queued") }
                 .onFailure { Log.d("PawnLink", "after turn: ${it.message}") }
+            app.alerts.sync() // "ricordami…" may just have been said
         }
     }
 

@@ -1,0 +1,10 @@
+it | che riunioni ho oggi | calls.today
+it | quali call ho oggi | calls.today
+it | ho altre riunioni oggi? | calls.today
+en | what meetings do I have today | calls.today
+en | do I have any calls today? | calls.today
+it | preparami per la prossima call | calls.prep
+it | preparami per la prossima riunione | calls.prep
+it | quand'è la prossima riunione? | calls.prep
+en | brief me for the next call | calls.prep
+en | when is my next meeting | calls.prep

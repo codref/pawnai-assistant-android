@@ -63,6 +63,7 @@ dependencies {
     implementation(project(":skills:radio"))
     implementation(project(":skills:recording"))
     implementation(project(":skills:places"))
+    implementation(project(":skills:calls"))
     implementation(project(":recorder"))
     implementation(project(":sensors"))
     implementation(project(":phone-bridge"))

@@ -36,6 +36,8 @@ import com.pawnai.assistant.sdk.Lang
 import com.pawnai.assistant.sdk.TimerService
 import com.pawnai.assistant.session.CoreCue
 import com.pawnai.assistant.session.SessionState
+import com.pawnai.assistant.ui.alerts.CallCards
+import com.pawnai.assistant.ui.alerts.DueReminders
 import com.pawnai.assistant.ui.hud.HudButton
 import com.pawnai.assistant.ui.hud.HudChip
 import com.pawnai.assistant.ui.hud.HudIcon
@@ -69,6 +71,8 @@ data class ConsoleState(
     val languages: List<Lang>,
     val lang: Lang,
     val langLocked: Boolean,
+    /** Open reminders. */
+    val reminders: Int,
     val recording: Boolean,
     val ambient: Boolean,
     /** Location tracking is logging. */
@@ -153,6 +157,8 @@ fun ConsoleScreen(app: AppContainer, state: ConsoleState, on: ConsoleActions) {
         val maxStatus = (LocalConfiguration.current.screenHeightDp * 0.45f).dp
         val statusSize = if (turns.isEmpty()) Modifier.weight(1f) else Modifier.heightIn(max = maxStatus)
         Column(Modifier.fillMaxWidth().then(statusSize).verticalScroll(rememberScrollState())) {
+            CallCards(app)
+            DueReminders(app, onAll = { on.open(Dest.Reminders) })
             RecordingCard(app, onTranscript = { on.open(Dest.Transcript(it)) })
             AmbientCard(app)
             SensorCard(app, onOpen = { on.open(Dest.Places) })
@@ -256,6 +262,7 @@ private fun ControlDeck(state: ConsoleState, on: ConsoleActions) {
     ) {
         val blink = if (state.recording) rememberBlink().coerceAtLeast(0.55f) else 1f
         HudChip("REC", Pawn.Rec.copy(alpha = blink), filled = state.recording, icon = HudIcons.Record, onClick = on::record)
+        HudChip(if (state.reminders > 0) "REMINDERS ${state.reminders}" else "REMINDERS", if (state.reminders > 0) Pawn.Amber else Pawn.Muted, icon = HudIcons.Bell) { on.open(Dest.Reminders) }
         HudChip("AMBIENT", if (state.ambient) Pawn.Cyan else Pawn.Muted, filled = state.ambient, icon = HudIcons.Wave) { on.ambient(!state.ambient) }
         HudChip("PLACES", if (state.places) Pawn.Cyan else Pawn.Muted, filled = state.places, icon = HudIcons.Place) { on.open(Dest.Places) }
         HudChip("TAKES", Pawn.Cyan, icon = HudIcons.Rows) { on.open(Dest.Takes) }

@@ -255,3 +255,6 @@ data class FastMatch(val intentId: String, val slots: Map<String, Any> = emptyMa
 object BuiltinIntents {
     const val CANCEL = "core.cancel"
 }
+
+/** The Italian or the English wording, by the conversation's language. */
+fun SkillContext.t(it: String, en: String): String = if (lang.canonical == Lang.IT) it else en

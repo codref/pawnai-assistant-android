@@ -12,7 +12,6 @@ import android.content.Intent
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.util.Log
-import com.pawnai.assistant.AppContainer
 import com.pawnai.assistant.MainActivity
 import com.pawnai.assistant.pawn
 import com.pawnai.assistant.sdk.TimerEvent
@@ -471,7 +470,7 @@ class AndroidTimerService(context: Context) : TimerService {
 /** Exact-alarm fire + notification dismiss → [AndroidTimerService]. */
 class TimerAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val app = context.applicationContext as? AppContainer ?: return
+        val app = context.pawn
         val id = intent.getStringExtra(AndroidTimerService.EXTRA_ID) ?: return
         when (intent.action) {
             AndroidTimerService.ACTION_FIRE -> app.timers.onAlarm(id)
@@ -496,8 +495,9 @@ class TimerBootReceiver : BroadcastReceiver() {
             intent.action != Intent.ACTION_LOCKED_BOOT_COMPLETED &&
             intent.action != Intent.ACTION_MY_PACKAGE_REPLACED
         ) return
-        val app = context.applicationContext as? AppContainer ?: return
+        val app = context.pawn
         app.timers.rescheduleAll()
+        app.alerts.schedule()
         Log.i("AndroidTimer", "rescheduled after ${intent.action}")
     }
 }

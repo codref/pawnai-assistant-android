@@ -6,6 +6,7 @@ import android.content.ContextWrapper
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import com.pawnai.assistant.access.PhoneAccess
+import com.pawnai.assistant.alerts.AlertDesk
 import com.pawnai.assistant.audio.AudioRoutes
 import com.pawnai.assistant.audio.SessionPrefs
 import com.pawnai.assistant.bridge.AssistantLink
@@ -24,6 +25,7 @@ import com.pawnai.assistant.playback.MediaLinks
 import com.pawnai.assistant.playback.PlaybackHub
 import com.pawnai.assistant.playback.PlaybackSettings
 import com.pawnai.assistant.recording.AmbientHost
+import com.pawnai.assistant.recording.InsightsHost
 import com.pawnai.assistant.recording.LiveTranscript
 import com.pawnai.assistant.recording.RecorderHost
 import com.pawnai.assistant.recording.RecorderSettings
@@ -74,6 +76,9 @@ class AppContainer(application: Application) : ContextWrapper(application) {
     val ambient by lazy { AmbientHost(this) }
     val sensors by lazy { SensorHost(this) }
     val transcripts by lazy { LiveTranscript(this) }
+    val insights by lazy { InsightsHost(this) }
+    /** Reminders and call briefings this phone rings by itself. */
+    val alerts by lazy { AlertDesk(this) }
 
     // Phone bridge: opt-in context for pawn-server.
     val bridgeSettings by lazy { BridgeSettings(context) }

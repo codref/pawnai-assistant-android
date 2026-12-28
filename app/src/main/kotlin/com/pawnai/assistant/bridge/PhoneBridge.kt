@@ -3,6 +3,8 @@ package com.pawnai.assistant.bridge
 import android.content.Context
 import android.os.Build
 import android.util.Log
+import com.pawnai.assistant.alerts.AlertDesk
+import com.pawnai.assistant.pawn
 import com.pawnai.assistant.phonebridge.CommandRunner
 import com.pawnai.assistant.phonebridge.EventKind
 import com.pawnai.assistant.phonebridge.PhoneBridgeClient
@@ -110,8 +112,9 @@ class PhoneBridge(
     val distributor: String? get() = runCatching { UnifiedPush.getAckDistributor(app) }.getOrNull()
     val distributorsInstalled: Boolean get() = runCatching { UnifiedPush.getDistributors(app).isNotEmpty() }.getOrDefault(false)
 
-    /** Live tools the server may ask for: switched on, permitted, and the bridge is on. */
-    fun capabilities(): List<String> = tools.available().sorted()
+    /** Live tools the server may ask for (switched on, permitted, and the bridge is on), and whether this phone rings by itself. */
+    fun capabilities(): List<String> =
+        (tools.available() + listOfNotNull(AlertDesk.CAPABILITY.takeIf { settings.current.enabled && app.pawn.alerts.capable })).sorted()
 
     /** Fetch pending commands and answer each one (the server marks them delivered on fetch). */
     suspend fun drainCommands(): Int = commandLock.withLock {

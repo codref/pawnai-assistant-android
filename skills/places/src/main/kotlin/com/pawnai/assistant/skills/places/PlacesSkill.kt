@@ -18,6 +18,7 @@ import com.pawnai.assistant.sdk.SkillResult
 import com.pawnai.assistant.sdk.SlotType
 import com.pawnai.assistant.sdk.StatsRange
 import com.pawnai.assistant.sdk.intent
+import com.pawnai.assistant.sdk.t
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -357,5 +358,3 @@ class PlacesSkill(private val sensors: SensorControl? = null) : Skill {
         }
     }
 }
-
-internal fun SkillContext.t(it: String, en: String) = if (lang.canonical == Lang.IT) it else en

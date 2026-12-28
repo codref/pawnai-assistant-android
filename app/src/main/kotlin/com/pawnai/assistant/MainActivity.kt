@@ -13,6 +13,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.lifecycle.lifecycleScope
+import com.pawnai.assistant.alerts.AlertNotifications
 import com.pawnai.assistant.handsfree.HandsFree
 import com.pawnai.assistant.handsfree.WakeService
 import com.pawnai.assistant.platform.AndroidTimerService
@@ -44,6 +45,7 @@ class MainActivity : ComponentActivity(), MainActions {
     override fun onStart() {
         super.onStart()
         app.playback.watch(true)
+        app.alerts.syncSoon(minAgeMs = 60_000)
     }
 
     override fun onStop() {
@@ -79,6 +81,12 @@ class MainActivity : ComponentActivity(), MainActions {
         // From the Ambient tile when Android refused the microphone service from the background.
         if (intent.getBooleanExtra(EXTRA_AMBIENT_ON, false)) toggleAmbient(true)
         if (intent.getBooleanExtra(EXTRA_OPEN_PLAYER, false)) model.openPlayer++
+        if (intent.getBooleanExtra(AlertNotifications.EXTRA_REMINDERS, false)) model.nav.open(Dest.Reminders)
+        intent.getStringExtra(AlertNotifications.EXTRA_RECORD)?.let { key ->
+            intent.removeExtra(AlertNotifications.EXTRA_RECORD)
+            model.nav.home()
+            if (withMic()) lifecycleScope.launch { app.alerts.record(key) }
+        }
         intent.getStringExtra(AndroidTimerService.EXTRA_ID)?.takeIf { it.isNotBlank() }?.let { model.nav.open(Dest.Timer(it)) }
     }
 

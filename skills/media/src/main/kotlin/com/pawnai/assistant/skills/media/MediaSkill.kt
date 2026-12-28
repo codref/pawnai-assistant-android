@@ -19,6 +19,7 @@ import com.pawnai.assistant.sdk.SkillResult
 import com.pawnai.assistant.sdk.SlotType
 import com.pawnai.assistant.sdk.intent
 import com.pawnai.assistant.sdk.name
+import com.pawnai.assistant.sdk.t
 import com.pawnai.assistant.sdk.tidyTitle
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
@@ -299,8 +300,6 @@ class MediaSkill(
         private val NEEDS_MUSIC = setOf("media.shuffle", "media.repeat", "media.like", "media.speed", "media.sleep", "media.add")
     }
 }
-
-internal fun SkillContext.t(it: String, en: String) = if (lang.canonical == Lang.IT) it else en
 
 /** The Linux assistant's media fast-path rules, on normalised text. */
 object MediaRules {

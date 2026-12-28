@@ -54,6 +54,17 @@ class RecorderSettings(context: Context) {
 
     private fun readLive() = Live(prefs.getBoolean("live_default", false), prefs.getInt("live_chunk_seconds", 30))
 
+    /** Live insights: topics and cards on the recording card while a take runs. */
+    data class Insights(val on: Boolean = true, val wifiOnly: Boolean = true)
+    private val _insights = MutableStateFlow(Insights(prefs.getBoolean("insights", true), prefs.getBoolean("insights_wifi_only", true)))
+    val insights: StateFlow<Insights> = _insights.asStateFlow()
+
+    fun updateInsights(f: (Insights) -> Insights) {
+        val i = f(_insights.value)
+        prefs.edit().putBoolean("insights", i.on).putBoolean("insights_wifi_only", i.wifiOnly).apply()
+        _insights.value = i
+    }
+
     /** Default input gain for takes and ambient listening (the Console cards' knob starts from it). */
     private val _gain = MutableStateFlow(readGain())
     val gain: StateFlow<GainSetting> = _gain.asStateFlow()

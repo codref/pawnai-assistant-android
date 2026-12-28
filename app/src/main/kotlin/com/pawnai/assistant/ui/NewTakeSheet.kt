@@ -61,6 +61,8 @@ fun NewTakeSheet(app: AppContainer, onDismiss: () -> Unit, onStarted: () -> Unit
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val label = SessionNameGenerator.normalize(name)
+    // The call on now, or about to start: a take under its name is linked to it.
+    val call = remember { app.alerts.current() }
 
     // Does pawn-server already know this name? A take under it would be added to that session.
     LaunchedEffect(label) {
@@ -76,7 +78,10 @@ fun NewTakeSheet(app: AppContainer, onDismiss: () -> Unit, onStarted: () -> Unit
         busy = true; error = null
         scope.launch {
             try {
-                app.recorder.start(label.ifEmpty { null }, TakeOptions(live = live, chunkSeconds = if (live) chunk else null))
+                val mine = call?.takeIf { SessionNameGenerator.normalize(it.second.session) == label }
+                app.insights.event(mine?.second?.eventId.orEmpty())
+                val started = app.recorder.start(label.ifEmpty { null }, TakeOptions(live = live, chunkSeconds = if (live) chunk else null))
+                mine?.let { (alert, brief) -> app.alerts.linked(brief.eventId, started.label, alert.key) }
                 app.recorderSettings.updateLive { it.copy(byDefault = live, chunkSeconds = if (live) chunk else it.chunkSeconds) }
                 onStarted()
             } catch (e: RecorderException) {
@@ -102,6 +107,7 @@ fun NewTakeSheet(app: AppContainer, onDismiss: () -> Unit, onStarted: () -> Unit
                     Spacer(Modifier.width(6.dp))
                     HudIconButton(HudIcons.Refresh, "Another name") { name = SessionNameGenerator.generate() }
                 }
+                if (call != null) HudButton(call.second.title, quiet = true, icon = HudIcons.Calendar) { name = call.second.session }
                 if (label.isNotEmpty() && label != name.trim()) HudLabel("saved as $label", modifier = Modifier.padding(top = 3.dp), style = HudType.micro)
                 if (exists) HudText("“$label” already exists on the server: this take will be added to it.", color = Pawn.Amber, modifier = Modifier.padding(top = 3.dp), style = HudType.small)
 

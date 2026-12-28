@@ -32,6 +32,7 @@ import com.pawnai.assistant.runCommonCoreAction
 import com.pawnai.assistant.sdk.Lang
 import com.pawnai.assistant.sdk.LanguageControl
 import com.pawnai.assistant.session.SessionState
+import com.pawnai.assistant.ui.alerts.RemindersScreen
 import com.pawnai.assistant.ui.hud.HudScreen
 import com.pawnai.assistant.ui.hud.HudTabStrip
 import com.pawnai.assistant.ui.hud.LocalMotion
@@ -164,6 +165,7 @@ private fun Console(model: MainModel, actions: MainActions, onDeck: () -> Unit) 
     val recorder by app.recorder.status.collectAsState()
     val ambient by app.ambient.on.collectAsState()
     val sensors by app.sensors.settings.collectAsState()
+    val alerts by app.alerts.book.collectAsState()
     val stage = model.stageOverride ?: (stagePref && (handsFree || session != SessionState.Idle))
     if (model.newTake) NewTakeSheet(app, onDismiss = { model.newTake = false }, onStarted = { model.newTake = false })
 
@@ -171,6 +173,7 @@ private fun Console(model: MainModel, actions: MainActions, onDeck: () -> Unit) 
         turns = turns, session = session, stage = stage,
         isAssistant = model.isAssistant, handsFree = handsFree,
         languages = language.allowed, lang = language.current, langLocked = language.mode != LanguageControl.AUTO,
+        reminders = alerts.reminders.size,
         recording = recorder.recording, ambient = ambient, places = sensors.enabled,
     )
     val on = remember(model, actions) {
@@ -214,6 +217,7 @@ private fun Page(dest: Dest, model: MainModel, actions: MainActions) {
         is Dest.Timer -> TimerDetailScreen(timerId = dest.id, timers = app.timers, onGone = nav::home)
         is Dest.Transcript -> TranscriptScreen(app, dest.session)
         Dest.Takes -> TakeHistoryScreen(app, onTranscript = { nav.open(Dest.Transcript(it)) })
+        Dest.Reminders -> RemindersScreen(app, onBridge = { nav.open(Dest.Setting(SettingsPage.PHONE_BRIDGE)) }, onShown = nav::home)
         Dest.Places -> InsightsScreen(app, onSettings = { nav.open(Dest.Setting(SettingsPage.SENSORS)) })
         is Dest.Music -> ListPage(model.player, dest.source, nav)
         Dest.Search -> SearchPage(model.player, nav)

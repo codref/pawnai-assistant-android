@@ -74,6 +74,7 @@ class RecorderHost(private val app: AppContainer) : RecorderControl {
         val gainLabel = gain.setting.value.label()
         fun record(snap: RecordingSnapshot) = history.upsert(TakeRecord.of(snap, startedAt, gainLabel, dir.path))
         s.start()
+        app.insights.begin()
         tap.start()
         session = s
         capture = tap
@@ -85,6 +86,7 @@ class RecorderHost(private val app: AppContainer) : RecorderControl {
                 val boosted = gain.process(frame)
                 meter.push(boosted)
                 s.feed(boosted)
+                app.insights.feed(boosted)
             }
         }
         // The session updates its snapshot on every 40 ms frame (elapsed time, level): pass those on at most
@@ -108,6 +110,7 @@ class RecorderHost(private val app: AppContainer) : RecorderControl {
         val s = session ?: throw RecorderException(Reason.NOT_RECORDING)
         capture?.stop()
         pump?.cancel()
+        app.insights.end()
         val snap = s.stop()
         mirror?.cancel()
         publish(snap)
@@ -128,7 +131,7 @@ class RecorderHost(private val app: AppContainer) : RecorderControl {
 
     /** Forget a finished take (the Console card's ✕). */
     fun dismiss() {
-        if (session == null) _snapshot.value = null
+        if (session == null) { _snapshot.value = null; app.insights.drop() }
     }
 
     private fun publish(s: RecordingSnapshot) {

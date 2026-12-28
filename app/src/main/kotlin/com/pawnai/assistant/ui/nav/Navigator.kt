@@ -30,6 +30,7 @@ sealed interface Dest {
     data class Timer(val id: String) : Dest { override val title get() = "Timer" }
     data class Transcript(val session: String) : Dest { override val title get() = "Transcript" }
     data object Takes : Dest { override val title = "Recordings" }
+    data object Reminders : Dest { override val title = "Reminders" }
     data object Places : Dest { override val title = "Places" }
     /** A list of the library: an album, a playlist, a show… */
     data class Music(val source: Source) : Dest {

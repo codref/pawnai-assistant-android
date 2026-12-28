@@ -9,19 +9,17 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.AudioAttributes
 import com.pawnai.assistant.MainActivity
 import com.pawnai.assistant.access.ActionConfirmations
 import com.pawnai.assistant.pawn
 import com.pawnai.assistant.phonebridge.DeviceCommand
 import com.pawnai.assistant.phonebridge.LiveTools
 import com.pawnai.assistant.phonebridge.PhoneTools
+import com.pawnai.assistant.platform.sayAloud
 import com.pawnai.assistant.sdk.Lang
 import com.pawnai.assistant.sdk.Languages
 import com.pawnai.assistant.skills.media.MediaWire
-import com.pawnai.assistant.voice.VoiceOutput
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -148,22 +146,7 @@ class DeviceToolRunner(private val context: Context, private val settings: Bridg
         return buildJsonObject { put("op", op) }
     }
 
-    /** Through the user's voice chain, on the assistant audio path; returns once it was heard. */
-    private suspend fun speak(text: String) {
-        val app = context.pawn
-        val out = VoiceOutput(
-            app.voices, app.voiceSettings,
-            AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ASSISTANT)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                .build(),
-        )
-        try {
-            withTimeoutOrNull(SPEAK_MAX_MS) { out.enqueue(text, guessLang(text)).await() }
-        } finally {
-            out.shutdown()
-        }
-    }
+    private suspend fun speak(text: String) = context.pawn.sayAloud(text, guessLang(text), SPEAK_MAX_MS)
 
     private fun guessLang(text: String): Lang {
         val allowed = context.pawn.language.allowed()

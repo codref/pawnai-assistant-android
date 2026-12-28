@@ -149,5 +149,12 @@ fun RecordingSettingsScreen(app: AppContainer) {
             liveChunk = v
             v.toIntOrNull()?.takeIf { it in 10..300 }?.let { n -> settings.updateLive { it.copy(chunkSeconds = n) } }
         }
+
+        SectionHeader("Live insights")
+        HudText("While a take runs, pawn-server listens along and puts topics, open questions and commitments on the recording card. " +
+                "The recording never waits for it.", color = Pawn.Muted, style = HudType.small)
+        val insights by settings.insights.collectAsState()
+        toggle("Insights while recording", insights.on) { v -> settings.updateInsights { it.copy(on = v) } }
+        toggle("Only on Wi-Fi", insights.wifiOnly) { v -> settings.updateInsights { it.copy(wifiOnly = v) } }
     }
 }

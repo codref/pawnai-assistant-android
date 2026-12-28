@@ -68,6 +68,11 @@ data class TranscriptTurn(val label: String, val speaker: String?, val start: Do
 /** `GET /v1/sessions/{session}/transcript`: what has been transcribed so far. */
 data class SessionTranscript(val session: String, val duration: Double, val turns: List<TranscriptTurn>, val files: Int)
 
+/** [kind]: question | commitment | affirmation; [quote] = the words it came from. */
+data class LiveCard(val kind: String, val text: String, val why: String = "", val quote: String = "")
+
+data class LiveInsights(val summary: String, val topics: List<String>, val cards: List<LiveCard>)
+
 /**
  * Client for pawn-server `POST /v1/pawn/voice` (Server-Sent Events: progress / answer / error / done),
  * the same protocol as the Linux assistant's plugin. Blocking; call from an IO dispatcher.
@@ -156,6 +161,28 @@ class PawnServerClient(
         if (e.code == 404) false else throw e
     }
 
+    /** Planner events of an inclusive range of local dates (`YYYY-MM-DD`). */
+    fun events(from: String, to: String): List<JsonObject> =
+        (json("GET", "/v1/planner/events" + PawnHttp.query("from" to from, "to" to to), null)["data"] as? JsonArray)
+            ?.mapNotNull { it as? JsonObject }.orEmpty()
+
+    /** [session] is the recording of planner event [eventId]. */
+    fun linkEvent(eventId: String, session: String) {
+        json("POST", "/v1/planner/events/" + PawnHttp.enc(eventId) + "/link", buildJsonObject { put("session_id", session) })
+    }
+
+    /** Queue the agent run that writes the event's prep. */
+    fun prepareEvent(eventId: String) {
+        json("POST", "/v1/planner/events/" + PawnHttp.enc(eventId) + "/prep", JsonObject(emptyMap()))
+    }
+
+    /** What the last minute of a recording was about (`POST /v1/pawn/live/insights`). An empty [text] is refused with 422. */
+    fun insights(text: String, summary: String = "", shown: List<String> = emptyList(), eventId: String = "", language: String = ""): LiveInsights =
+        parseInsights(json("POST", "/v1/pawn/live/insights", buildJsonObject {
+            put("text", text); put("summary", summary); put("shown", JsonArray(shown.map(::JsonPrimitive)))
+            put("event_id", eventId); put("language", language)
+        }))
+
     private fun json(method: String, path: String, body: JsonObject?): JsonObject = mapped { http.json(method, path, token, body) }
 
     private inline fun <T> mapped(block: () -> T): T = try {
@@ -169,6 +196,14 @@ class PawnServerClient(
     }
 
     companion object {
+        fun parseInsights(o: JsonObject) = LiveInsights(
+            summary = o.str("summary").orEmpty(),
+            topics = (o["topics"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank) },
+            cards = (o["cards"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.mapNotNull { c ->
+                LiveCard(c.str("kind") ?: "affirmation", c.str("text")?.takeIf(String::isNotBlank) ?: return@mapNotNull null, c.str("why").orEmpty(), c.str("quote").orEmpty())
+            },
+        )
+
         /** A `/v1/sessions/{id}/transcript` body: turns in order, text joined from their segments. */
         fun parseTranscript(o: JsonObject, session: String): SessionTranscript {
             val names = (o["speakers"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }

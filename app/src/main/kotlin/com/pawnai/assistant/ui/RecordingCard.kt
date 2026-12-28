@@ -125,6 +125,8 @@ fun RecordingCard(app: AppContainer, onTranscript: (String) -> Unit, modifier: M
             }
         }
 
+        InsightsPanel(app, s.recording)
+
         // -- transcript
         if (s.live && canTranscript) {
             val following = s.recording || (s.published && pendingChunks(queued, app.transcripts.view(s.label).value) > 0)

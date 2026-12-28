@@ -11,6 +11,7 @@ import com.pawnai.assistant.sdk.SkillResult
 import com.pawnai.assistant.sdk.Speech
 import com.pawnai.assistant.sdk.ToolSchemas
 import com.pawnai.assistant.sdk.intent
+import com.pawnai.assistant.skills.calls.CallsSkill
 import com.pawnai.assistant.skills.clock.ClockSkill
 import com.pawnai.assistant.skills.core.CoreSkill
 import com.pawnai.assistant.skills.handsfree.HandsFreeSkill
@@ -62,9 +63,9 @@ class RouterTest {
         PhoneSkill(), PawnSkill(),
         NoteSkill(), LanguageSkill(),
         MediaSkill(), RadioSkill(),
-        RecordingSkill(), PlacesSkill(),
+        RecordingSkill(), PlacesSkill(), CallsSkill(),
     )
-    internal val fixtureFiles = listOf("core", "clock", "timer", "handsfree", "phone", "pawn", "note", "language", "media", "radio", "recording", "places")
+    internal val fixtureFiles = listOf("core", "clock", "timer", "handsfree", "phone", "pawn", "note", "language", "media", "radio", "recording", "places", "calls")
 
     @Test fun allFixturesTogetherHaveNoCrossSkillConflicts() =
         Fixtures.assertFastPath(allSkills(), fixtureFiles.flatMap { Fixtures.resource("fixtures/$it.fixtures") })

@@ -13,6 +13,7 @@ import com.pawnai.assistant.sdk.SkillResult
 import com.pawnai.assistant.sdk.SlotType
 import com.pawnai.assistant.sdk.Text
 import com.pawnai.assistant.sdk.intent
+import com.pawnai.assistant.sdk.t
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -253,5 +254,3 @@ class RadioSkill(
         fun key(name: String) = Text.normalize(name).removePrefix("radio ").trim()
     }
 }
-
-internal fun SkillContext.t(it: String, en: String) = if (lang.canonical == Lang.IT) it else en

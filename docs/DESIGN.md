@@ -14,7 +14,7 @@ brings its own shapes, sizes, colours, glyph icons or Material widgets.
 | Text input | `HudField`, `HudLine` (one line, done key), `HudPrompt` (the terminal line) |
 | Surface | `HudCard` (calls for attention), `hudPanel()`, `HudRow`, `HudSheet`, `HudDialog`, `HudMenu`, `HudScreen` |
 | Nothing to show | `HudState`, `HudLoading`: say what happened and what to do next |
-| Cover | `Cover`; without artwork, `CoverArt` draws the same scene as the portal |
+| Cover | `ui/player/Cover`; without artwork, `hud/CoverArt` draws the same scene as the portal |
 | Effect | `neonGlow`, `neonSweep` (something switched), `glitch`, `scanlines`, `coverBackdrop`, `Spectrum` |
 
 Rules:

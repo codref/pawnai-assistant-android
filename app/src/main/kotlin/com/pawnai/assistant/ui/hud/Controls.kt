@@ -417,10 +417,6 @@ fun HudTabStrip(labels: List<String>, position: () -> Float, onSelect: (Int) -> 
     }
 }
 
-/** The caret of a page's text input or a live marker: a small square dot. */
-@Composable
-fun HudDot(color: Color, modifier: Modifier = Modifier, size: Dp = 8.dp) = Box(modifier.size(size).background(color, HudTinyShape))
-
 
 /** A one-line field that hands its text over on the keyboard's done key. */
 @Composable

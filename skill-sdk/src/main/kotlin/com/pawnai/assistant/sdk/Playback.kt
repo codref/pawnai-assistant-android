@@ -90,8 +90,6 @@ data class PlaybackState(
     val speed: Float = 1f,
 ) {
     val playing get() = source != PlaybackSource.NONE
-    /** Live radio cannot be scrubbed or skipped. */
-    val canSeek get() = source == PlaybackSource.MEDIA
     /** Tracks after the current one. */
     val remaining get() = (total - index - 1).coerceAtLeast(0)
 }

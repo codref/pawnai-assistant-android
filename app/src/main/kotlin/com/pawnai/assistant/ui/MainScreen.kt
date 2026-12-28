@@ -190,6 +190,7 @@ private fun Console(model: MainModel, actions: MainActions, onDeck: () -> Unit) 
                     rec.live -> nav.open(Dest.Transcript(rec.label))
                 }
             }
+            override fun ask(text: String) = model.ask(text)
             override fun core(gesture: CoreGesture, stage: Boolean) {
                 val action = coreAction(gesture, app.session.state.value, stage)
                 if (app.runCommonCoreAction(context, action, model.console::say)) return

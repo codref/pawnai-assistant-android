@@ -70,6 +70,9 @@ class MainModel(application: Application) : AndroidViewModel(application) {
         override fun say(text: String, lang: Lang) = console.say(text, lang)
     }
 
+    /** One of the Console's suggestions was tapped. */
+    fun ask(text: String) { viewModelScope.launch { console.submit(text, app.language.prior(), speakReplies) } }
+
     fun saveServer(url: String, token: String?) {
         app.server.save(url, token)
         serverTest = "saved"

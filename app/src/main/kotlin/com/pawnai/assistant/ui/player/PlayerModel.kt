@@ -42,7 +42,6 @@ class Listing(val source: Source, private val model: PlayerModel) {
     private var loadedAt = 0L
 
     val more: Boolean get() = rows.size < total && !offline
-    val sortable: Boolean get() = source is Source.Shelf || source == Source.Downloaded
     /** Its order is the user's own. */
     val editable: Boolean get() = source is Source.List && !offline
     val seconds: Double get() = rows.sumOf { it.item.track.seconds ?: 0.0 }

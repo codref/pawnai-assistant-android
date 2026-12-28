@@ -4,7 +4,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.telephony.TelephonyManager
-import com.pawnai.assistant.AppContainer
 import com.pawnai.assistant.pawn
 import com.pawnai.assistant.phonebridge.EventKind
 

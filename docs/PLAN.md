@@ -1,27 +1,16 @@
-# Pawn Assistant for Android: native app, two modes, extensible skills
+# Pawn Assistant for Android: design and what is left
 
-## Context
-The Linux assistant (`pawnai-assistant`, Python) proved the concept:
-- Wake word ("hey pawn"), local speech-to-text, intents, a local LLM and Piper TTS.
-- Skills: clock, timer, radio, and pawn conversations with pawn-server.
-- A Phaser HUD.
-
-The Android version is a **new native app in a new repository**. It is designed for maximum
-usability and performance, not to recycle Linux code. It keeps the HUD's **look and feel**
-(presence animation, palette, card/widget style). The backend (on-device engines + pawn-server
-usage) is also free to be redesigned for performance.
+The mobile counterpart of the Linux [`pawnai-assistant`](../../pawnai-assistant): the same assistant on the
+same pawn-server, native and rebuilt for a phone. Sections 1 and 2 are the original design and still hold;
+the rest says how it is built now.
 
 Decisions:
-- **New repo:** `/home/operatore/git-codref/r-n-d/pawnai-assistant-android` (git init, own README).
-  Copy the Gradle/NDK/CMake setup from `pawnai-recorder/android/` (AGP 9, Kotlin 2.2, SDK 37).
-  minSdk **33**.
-- **Target:** recent flagship, 8 GB+ RAM.
-- **Compute:** local first, with pawn-server as a full alternative route.
-- **Hands-free:** a manual toggle. The battery cost is accepted.
-- **Two operating modes:** Speaker and Headphones (below).
-- Initial skills: core, clock, timer, pawn conversation. Radio was first out of scope; it is now
-  part of the upstream port (section 8).
-- **First-class priority:** a skill/tool SDK so the ecosystem grows progressively and reliably.
+- Android 13 and up (minSdk 33), a recent phone with 8 GB of RAM or more.
+- Local first, with pawn-server as the full alternative. Everything degrades: no server, an older server
+  and no network each leave a working app.
+- What both assistants do is defined once, in pawnai `contracts/`, and tested here from the synced copies.
+- Hands-free is a manual toggle; its battery cost is accepted.
+- Android Auto is out.
 
 ---
 
@@ -73,113 +62,58 @@ ring buffer, which feeds the wake detector, VAD and STT. No handing the mic back
   - Everything is streaming: STT partials → LLM tokens → sentence splitter → TTS queue.
 
 ## 3. Brain
-- **Router:**
-  1. Active conversation floor (a skill holding the session).
-  2. Skill fast-path matchers.
-  3. On-device LLM function calling.
-  4. Fallback: hand over to the pawn conversation.
-- **On-device LLM:** LiteRT-LM with Gemma 3 1B or Qwen2.5-1.5B int4 on the GPU. It picks tools by
-  **function calling, using the JSON schemas generated from the skill SDK** (below), and it rephrases
-  replies (optional, with guards that keep numbers and dates intact). The system prompt + tool schemas
-  are cached and prefilled once per change. Plan B: llama.cpp JNI + GBNF generated from the same schemas.
-- **Conversational backend:** pawn-server `/v1/pawn/voice` SSE (progress/answer/controls). Headphones
-  mode keeps a persistent conversation id for the session. The thinking cue is played locally.
-- **Full-access unlock:** `BiometricPrompt` + a Keystore key, replacing the spoken PIN.
 
-## 4. Skill & tool SDK (the extensibility core)
-Goal: adding a skill = one Kotlin module plus tests, with no changes to the core.
+`brain/Router` decides, in this order:
+1. The skill that holds the floor (a pawn conversation, a question it asked).
+2. **The length gate:** more than 12 words is content, unless it is dictation ("nota: …") or starts with an
+   opener a skill declares ("ti racconto …"). Content never reaches the command matchers.
+3. The skills' exact phrases.
+4. A skill's cue ("taimer") sends the sentence to the intent models: pawn-server's and Gemma on the phone.
+5. The user's reply chain, normally the pawn-server conversation.
 
-```kotlin
-interface Skill {
-  val id: String
-  val manifest: SkillManifest        // name, locales, permissions, settings schema
-  fun intents(): List<IntentSpec>    // phrases/regex per locale + typed slots (→ fast path)
-  fun tools(): List<ToolSpec>        // JSON-schema'd functions (→ LLM function calling)
-  suspend fun handle(call: Invocation, ctx: SkillContext): SkillResult
-}
-```
-- `SkillContext` gives:
-  - `speak()` / `say(stream)`, and `ui.card(...)` (typed Compose cards: countdown, chat, list,
-    keypad…).
-  - `holdFloor(listenMs)` for conversational skills, and `announce()` for proactive alerts.
-  - DataStore-scoped settings, secrets, network, clock and scheduling.
-- **Declarative intents.** Phrases plus a typed slot DSL (int, duration, enum, free text) produce
-  three things automatically: the fast-path matcher, the LLM tool schema, and the test fixtures.
-- **Skill test kit.** A JVM harness runs YAML utterance fixtures (`"metti un timer di 5 minuti"` →
-  `timer.set{seconds=300}`) through the fast path and, in instrumented tests, through the LLM. This
-  makes skill development reliable and regression-proof.
-- **Remote tools (progressive ecosystem).** An optional **MCP client** can attach tools hosted on
-  pawn-server or other MCP servers. They appear as `ToolSpec`s to the router, so new capabilities
-  arrive without an app release. The on-device skill registry is compile-time (Hilt multibinding);
-  remote tools are discovered at runtime.
-- **Initial skills:**
-  - `core`: cancel, greeting, help/what-can-you-do (generated from the manifests).
-  - `clock`
-  - `timer`: app-owned countdowns (AlarmManager + HUD + Alexa-like voice control).
-  - `pawn`: conversation floor, SSE, biometric unlock.
+`TurnLog` writes which rule decided. Full access to pawn's tools needs a fingerprint or the screen lock.
 
-## 5. UI: same look and feel, native performance
-- Compose throughout. The **presence animation is re-drawn on Compose Canvas** with the same states
-  (idle/stir/listening/thinking/speaking), palette and motion as the Phaser HUD. Port the palette,
-  timings and shapes from `pawnai-assistant/static/` (`presence.js`, CSS).
-- Surfaces:
-  - `VoiceInteractionSession` overlay (assistant role: gesture, lock screen) with skill cards.
-  - Full-screen "session" activity for Headphones mode, with the transcript.
-  - Persistent notification with controls (mute, push-to-talk, end), and a Quick Settings tile.
-- Onboarding: assistant role request, mic/notification permissions, battery-optimisation exemption,
-  model download (in-app downloader into `filesDir`), and pawn-server URL/token (Keystore).
+## 4. Skills
 
-## 6. Repo / module layout
-```
-pawnai-assistant-android/
-  app/            Compose app shell, onboarding, settings, tile, session activity
-  assistant/      VoiceInteractionService + Session, mode manager, foreground service
-  audio/          capture ring buffer, routes/BT/SCO, AEC source selection, player, beeps
-  speech/         wake (ORT), VAD (Silero), STT + TTS interfaces and engines
-  brain/          router, LiteRT-LM engine, rephrasing, pawn-server client
-  skill-sdk/      Skill API, slot DSL, schema generator, test kit
-  skills/core, skills/clock, skills/timer, skills/pawn
-  native/         CMake: whisper.cpp (optional), llama.cpp (plan B)
-```
+One JVM module each, no Android: `Skill` with declarative intents that feed the phrase matcher, the tool
+schema and the validation. Platform access goes through `SkillContext.services`. The README says how to write
+one.
 
-## 7. Phases
-1. **Spike on the target phone:**
-   - `EXTRA_AUDIO_SOURCE` with the on-device recognizer.
-   - AEC barge-in quality in Speaker mode.
-   - Microphone quality over BT SCO vs LE Audio.
-   - LiteRT-LM function-calling latency and accuracy.
-   - Battery cost of hands-free, per hour.
-2. Repo scaffold, skill SDK + test kit, core/clock/timer skills (JVM tests only).
-3. Audio pipeline + VAD + STT + TTS, then Speaker mode end to end via the assistant gesture and tile.
-4. Hands-free wake toggle (foreground service).
-5. Headphones mode: route detection, persistent session, barge-in, pawn conversation floor,
-   biometric unlock.
-6. On-device LLM function calling + rephrasing.
-7. Presence animation / look-and-feel port. Remote MCP tools.
+## 5. App
 
-## 8. Upstream port (pawnai-assistant, December 2026)
-Features the Linux assistant gained after this plan, ported in phases:
-1. `pawn.read` ("leggimelo tutto") and language switching (`language.set`, persisted language,
-   sticky detection).
-2. Remote models from pawn-server's edge endpoints: intent backend, ASR, reply phrasing, per-role
-   model picker.
-3. Easier audio device selection: an explicit route picker (phone, wired, USB, each BT device, Auto).
-4. Library playback (`media.*`, `media_play` / `media_control` device tools) and TuneIn radio
-   (`radio.*`) on Media3.
-5. Session recording to S3 + PawnQueue `transcribe-diarize` jobs (code from pawnai-recorder/android).
-6. Ambient recording: VAD-segmented conversation candidates, edge coherence check, upload.
+- `AppContainer` holds everything with the life of the process, built on first use. `Context.pawn` reaches it.
+- `MainActivity` does only what needs an activity. `MainModel` keeps the state; `ui/nav` is a typed back stack.
+- `ui/hud` is the only source of styling ([DESIGN.md](DESIGN.md)), enforced by `DesignRulesTest`.
+- `PawnHttp` (skill-sdk) is the only HTTP client. The phone talks to `/v1/devices/{id}/…` with its own token,
+  and to the assistant routes with the shared one.
 
-Not ported: browse, the HUD/Electron shell, the PulseAudio combined sink, screenshots, wake-word
-training.
+## 6. Parts with their own document
+
+- The player: [PLAYER.md](PLAYER.md).
+- Quick drops and reminders by voice: [QUICK_DROP.md](QUICK_DROP.md).
+- On the server's side: pawnai `docs/PHONE_BRIDGE.md`, `docs/LIBRARY.md`, `docs/VOICE_PROTOCOL.md`,
+  `docs/ASSISTANTS.md`.
+
+## 7. Left to do
+
+- In-app download of the on-device models (Gemma, the Kokoro voice); today a script pushes them.
+- Long-session tests on real headsets: a 30-minute conversation on wired and on Bluetooth, with a call in the
+  middle.
+- Tools offered by pawn-server at run time (MCP), so new capabilities need no app release.
+
+Not planned: the laptop-only features (browse, screenshots, combined sinks) and wake-word training, which
+stays on the laptop.
 
 ## Verification
-- `./gradlew test`: skill fixtures (IT/EN), slot parsing, schema generation, router precedence.
-- `./gradlew connectedAndroidTest`: LLM tool-selection accuracy on the fixture set, STT on recorded
-  WAVs (reuse the Linux `debug/audio` dumps), and wake false-accept/false-reject rates on the same dumps.
-- Manual on device:
-  - Speaker mode: wake → command → reply, and barge-in while the reply is playing.
-  - Headphones mode: a 30-min conversation with the screen off, on wired and on BT headsets.
-  - A call interrupts the session and it resumes.
-  - Timer fires after a reboot.
-  - Assistant gesture works over the lock screen.
-  - Battery drain per hour with hands-free on.
+
+- `./gradlew test`: phrases in both languages, router order, long speech, queue rules, alerts, insights, design
+  rules, and the shared contracts.
+- `pawnai/scripts/sync-contracts.sh --check`: the copies are the server's.
+- On a phone:
+  - An album survives killing the app: same queue, same second.
+  - Start on the phone, go on in the portal, and back. Skip from the portal with ntfy stopped.
+  - Download a playlist, go offline, reorder, reconnect.
+  - A voice session in the middle of a track ducks it and gives it back.
+  - A reminder rings with the app swiped away; a timer rings after a reboot.
+  - Talk for a minute with pauses: Pawn gets all of it.
+  - Record three minutes: insight cards appear and the take is complete.

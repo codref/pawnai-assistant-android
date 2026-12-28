@@ -5,66 +5,56 @@ A native Android voice assistant. It is the mobile counterpart of the Linux
 integration rather than translated from Python. The full design (modes, platform limits,
 phases) is in [docs/PLAN.md](docs/PLAN.md).
 
-## Status
+## What it does
 
-**Done**
-- **Phase 1 (spike):** measurements and decisions are in [docs/SPIKE-RESULTS.md](docs/SPIKE-RESULTS.md).
-- **Phase 2:** the skill SDK, the router, and the `core`, `clock` and `timer` skills.
-- **Phase 3, Speaker mode, end to end:**
-  - Sessions start from the Console ring, the Quick Settings tile (also over the lock screen) or the
-    assistant gesture, which opens an overlay over any app.
-  - Audio is one echo-cancelled capture. Silero VAD handles endpointing and barge-in, and the
-    on-device recognizer is fed our own audio.
-  - Requests go to the fast path, then to Gemma 4 E2B (with a warm conversation) when the model is in
-    `files/models`.
-  - Replies are spoken with follow-up turns and a thinking cue.
-- **Voice:** the Voice tab orders three engines, each with its own voice and tuning:
-  - pawn-server Kokoro.
-  - Google TTS.
-  - Kokoro on the phone (sherpa-onnx). Run `scripts/fetch-voice.sh` to download it and push the model.
+- **Talks.** From the Console ring, the assistant gesture, the Quick Settings tile (also over the lock
+  screen), the headset button or "hey pawn". Exact commands are answered at once on the phone; the rest
+  goes to pawn-server, the on-device Gemma or the server's small models, in the order you pick
+  (Settings → **Brain**). With a headset it is a conversation: no wake word between turns, and speaking
+  interrupts it.
+- **Listens at length.** Speech is not cut off at a fixed length, and more than twelve words is
+  something you say, not a command. "Ti racconto una cosa" makes Pawn only listen, until "ho finito" or
+  until you answer yes to "È tutto?".
+- **Plays.** Your Pawn library, podcasts, narrated articles and radio, with one queue shared with the
+  portal and the laptop. See [docs/PLAYER.md](docs/PLAYER.md).
+- **Reminds.** Reminders and call briefings ring as alarms of the phone's own, with no connection too.
+- **Records.** Takes and ambient conversations, with a live transcript and live insights.
+- **Knows where you are, if you let it.** See "Phone bridge".
 
-  Pawn uses the first engine that can speak and falls back to the next when it can't.
+What works against which server: an older pawn-server without the device player and alert routes is
+noticed, and the app keeps a queue of its own and leaves reminders out. Redeploy pawn-server to get them.
 
-- **Phase 5 (in test): Headphones mode.**
-  - Choose the session style on the Console: Auto (a conversation when a headset is connected),
-    Speaker, or Conversation.
-  - A conversation needs no wake word between turns. The recognizer opens only when the VAD hears
-    speech.
-  - A pawn-server conversation holds the floor from the first word, while exact local commands
-    still run locally.
-  - Barge-in is quicker on headphones, and saying "stop" or "basta" over a reply only silences it.
-  - Headset button: press to interrupt or talk, double or long press to end. The notification has
-    the same actions.
-  - The session ends on "abbiamo finito", the headset disconnecting, or 10 minutes of silence.
-  - A phone call pauses the conversation (mic and speaker released) and it resumes when the call
-    ends, keeping the conversation and full access. A call over an hour ends the session.
-  - "Sblocca le sessioni" asks for a fingerprint, face or screen lock, then gives pawn-server full
-    access for a few minutes. "Blocca le sessioni", the end of the conversation or the timeout lock
-    it again.
-  - Audio routes:
-    - Wired or USB headset: normal mode with full-band playback.
-    - Bluetooth: the headset mic over SCO / LE Audio, or the phone mic with A2DP playback.
+The design and what is left are in [docs/PLAN.md](docs/PLAN.md), the look in
+[docs/DESIGN.md](docs/DESIGN.md), the early measurements in
+[docs/SPIKE-RESULTS.md](docs/SPIKE-RESULTS.md).
 
-**Next**
-- **Phase 4:** a hands-free "hey pawn" toggle.
-- **Phase 5:** on-device tests of Headphones mode (a 30-minute conversation on wired and BT, a call
-  mid-conversation), then mark it done.
-- In-app model download and the full presence animation.
-- **Upstream port** (`docs/PLAN.md` section 8): `pawn.read` and language switching, remote models
-  (edge intent, ASR, phrasing), an audio route picker, library playback and radio, and session recording are
-  in (device checks pending). Next: ambient recording.
+## Voices and audio
+
+- **Voices** (Settings → **Voice**): pawn-server's Kokoro, Google TTS and Kokoro on the phone, in your order.
+  Pawn uses the first that can speak. `scripts/fetch-voice.sh` downloads the phone's Kokoro voice and pushes it.
+- **On-device model:** Gemma 4 E2B is used when it is in `files/models`.
+- **Session style** (Settings → **Audio & session**): Auto (a conversation when a headset is connected),
+  Speaker, or Conversation. A conversation ends on "abbiamo finito", when the headset disconnects, or after
+  10 minutes of silence. A phone call pauses it.
+- **Headset button:** press to interrupt or talk, double or long press to end.
+- **Routes:** wired and USB headsets play full band. On Bluetooth, use the headset's microphone (SCO / LE
+  Audio) or the phone's with A2DP playback.
+- **Full access:** "sblocca le sessioni" asks for a fingerprint, face or the screen lock, then gives Pawn its
+  tools for a few minutes. "Blocca le sessioni", the end of the conversation or the timeout locks it again.
 
 ## Modules
 
 | Module | Kind | Purpose |
 |---|---|---|
-| `skill-sdk` | JVM | Skill API, intent/slot DSL, template matcher, number/duration parsing (IT/EN), tool-schema generation |
+| `skill-sdk` | JVM | Skill API, the HTTP client (`PawnHttp`), intent/slot DSL, template matcher, number/duration parsing (IT/EN), tool-schema generation |
 | `skill-testkit` | JVM | `FakeSkillContext`, utterance fixtures runner |
 | `brain` | JVM | `Router`: conversation floor → fast path → reply chain (pawn-server / Gemma, user-ordered). Utterances that carry a skill's `cues` ("timer", "sveglia") ask Gemma for a local tool before pawn gets them |
-| `skills/*` | JVM | One module per skill (`core`, `clock`, `timer`, `handsfree`, `pawn`, `phone`, `language`, `media`, `radio`, `recording`) |
-| `recorder` | JVM | Session and ambient recording: time-based chunks, notes, S3 upload and PawnQueue `transcribe-diarize` jobs (pawnai-recorder's contract); the ambient segmenter, candidates and coherence check |
+| `skills/*` | JVM | One module per skill (`core`, `clock`, `timer`, `handsfree`, `pawn`, `phone`, `language`, `media`, `radio`, `recording`, `places`, `calls`) |
+| `recorder` | JVM | Session and ambient recording: time-based chunks, notes, S3 upload and PawnQueue `transcribe-diarize` jobs (pawnai-recorder's contract); the ambient segmenter, candidates and coherence check; the live insights engine |
+| `player` | JVM | The queue: reducer, sync rules with the server, what is kept on disk, crossfade and sleep timer rules |
+| `sensors` | JVM | Places, steps and the location log |
 | `edge` | JVM | pawn-server edge models: `EdgeClient` (intent, phrase, ASR, warm), `RemoteGate` per-role breaker, `RemoteToolSelector`, `Phraser` with the fact guard |
-| `phone-bridge` | JVM | pawn-server `/v1/devices/*` client, event and command DTOs, `CommandRunner`, presence, wake clips/models |
+| `phone-bridge` | JVM | pawn-server `/v1/devices/*` client, event and command DTOs, `CommandRunner`, presence, wake clips/models, the alert book |
 | `app` | Android | Compose app, platform services (TTS, timers, the Media3 player), phone-bridge collectors |
 
 Skills are plain Kotlin with no Android dependency. Platform access goes through
@@ -147,34 +137,35 @@ said, conversations included, never the replies. It is never uploaded and is cap
 - `scripts/export-intent-catalog.sh` refreshes the prompt and schema that pawnai's
   `scripts/eval_intents.py` uses. Run it after changing a skill's intents.
 
+## Reminders and calls
+
+A push may never reach a phone that kills background apps, so the phone copies what is coming from
+pawn-server (`GET /v1/devices/{id}/alerts`: at app start, after a turn, and every 15 minutes with the
+bridge on) and sets exact alarms (`app/.../alerts/AlertDesk.kt`). When one goes off it asks the server
+whether another device took it; with no answer in 4 seconds it rings.
+
+- "Ricordami di chiamare Anna alle 17", "remind me to…". The Console's **REMINDERS** page lists them,
+  with done, 10 minutes, an hour, tomorrow at 9. What you do offline is sent at the next sync.
+- Ten minutes before a call: a notification and a Console card with the countdown, people, topics, open
+  promises and notes. **Join** opens the link. **Record** starts a take named `Title YYYY-MM-DD` and
+  links it to the event.
+- "Che riunioni ho oggi?", "preparami per la prossima call" (writes the notes when there are none).
+- They are also said aloud, never while recording, on a phone call or with the phone silenced. Both
+  switches are on the REMINDERS page.
+
 ## Library playback and radio
 
-One Media3 player (`app/.../playback/PlaybackHub.kt`) plays either the Pawn library or a radio
-station, never both. It shows a notification and lock-screen controls, and a now-playing card on
-the Console. It ducks to a sixth of its volume while Pawn listens, thinks or speaks. Set the
-volume, radio presets, default station and preferred country in Settings → **Playback**.
+[docs/PLAYER.md](docs/PLAYER.md) describes the player. By voice:
 
-- **Library** (`media.*`, needs the phone registered on the Phone bridge page):
-  - Ask for it by voice: "metti la mia musica", "fammi ascoltare l'ultimo articolo", "riproduci la
-    collezione jazz", "metti l'articolo sul nucleare".
-  - Control it: "pausa", "riprendi", "salta", "indietro di trenta secondi", "cosa sto ascoltando",
-    "ferma la riproduzione".
-  - Queue it: "metti in coda la collezione jazz", "aggiungi la mia musica alla coda", "metti So
-    What subito dopo", "play Kind of Blue next".
-  - Browse it on the Player page's **LIBRARY** tab. It shows what you left halfway, the Listen and
-    Music shelves, the collections (Pawn's playlists, ordered in the portal) and a search. Tap a
-    row to play from there, `⤵` to play it next, `+` to add it to the queue. An article that isn't
-    narrated yet says *narrate & play* and joins the queue when it's ready. Browsing is read-only
-    (`GET /v1/devices/{id}/media/library` and `/media/items`); uploads and collections are managed
-    in the Pawn portal.
-  - When nothing in the library matches, the request goes to the pawn-server conversation.
-  - Progress goes to the server every 15 s and on pause, skip, stop and finish.
-  - With the **Play from your library** and **Control library playback** live tools on,
-    pawn-server can push `media_play` / `media_control`.
-- **Radio** (`radio.*`, TuneIn):
-  - "metti radio deejay" or "accendi la radio" (plays the last station, else the default).
-  - "che canzone è", "spegni la radio".
-  - A station name needs a hint ("radio", "fm") or a preset.
+- "metti la mia musica", "riproduci la collezione jazz", "fammi ascoltare l'ultimo articolo", "metti
+  l'articolo sul nucleare"; when nothing in the library matches, Pawn searches.
+- "metti in pausa", "riprendi", "salta", "indietro di un minuto", "cosa sto ascoltando", "mi piace questa
+  canzone", "metti in ordine casuale", "ripeti questa canzone", "velocità uno e mezzo", "spegni la musica
+  tra venti minuti", "riproduci qui" (what another device is playing).
+- "metti in coda la collezione jazz", "metti So What subito dopo", "aggiungi questa canzone alla playlist
+  relax".
+- "metti radio deejay", "accendi la radio" (the last station, else the default), "che canzone è". A
+  station name needs a hint ("radio", "fm") or a preset.
 - A bare "stop" / "basta" stops playback when nothing else claims it.
 
 ## Session recording
@@ -198,9 +189,14 @@ Stop and Save chunk.
   PawnQueue topic (`audio-chunks`):
   - by default, one job when the take ends, carrying every note;
   - or one job per chunk;
-  - then `analyze` if it is switched on.
+  - the job that closes the take also starts its analysis on the server.
 - **Build dependency:** `pawn-queue` comes from the sibling `../pawnai-sqs/kotlin` checkout through a
   composite build.
+
+- **Live insights** (Settings → **Recording**, on by default and on Wi-Fi only): 20–30 s pieces of the
+  take are transcribed by pawn-server, and about once a minute it returns the topics and at most one
+  card: a question to ask, a promise made, something agreed. Pin a card to keep it as a note of the
+  recording. When the server is slow the oldest audio is skipped; the recording is never affected.
 
 ## Ambient recording
 

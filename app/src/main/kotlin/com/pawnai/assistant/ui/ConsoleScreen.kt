@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.pawnai.assistant.AppContainer
@@ -49,6 +50,7 @@ import com.pawnai.assistant.ui.hud.HudTinyShape
 import com.pawnai.assistant.ui.hud.HudToggle
 import com.pawnai.assistant.ui.hud.HudType
 import com.pawnai.assistant.ui.hud.NeonTitle
+import com.pawnai.assistant.ui.hud.SectionHeader
 import com.pawnai.assistant.ui.hud.Pawn
 import com.pawnai.assistant.ui.hud.Space
 import com.pawnai.assistant.ui.hud.hudFrame
@@ -90,6 +92,8 @@ interface ConsoleActions {
     /** Start a take, or show the one running. */
     fun record()
     fun core(gesture: CoreGesture, stage: Boolean)
+    /** Send [text] as if it were typed. */
+    fun ask(text: String)
 }
 
 /** The voice console: presence ring, controls, status cards and the shared turn history. Typing lives on the Pawn deck ([com.pawnai.assistant.ui.pawn.PawnDeck]). */
@@ -162,6 +166,7 @@ fun ConsoleScreen(app: AppContainer, state: ConsoleState, on: ConsoleActions) {
             RecordingCard(app, onTranscript = { on.open(Dest.Transcript(it)) })
             AmbientCard(app)
             SensorCard(app, onOpen = { on.open(Dest.Places) })
+            if (turns.isEmpty() && session == SessionState.Idle && !state.recording) TryAsking(state.lang, on::ask)
         }
         if (!state.isAssistant) {
             HudButton("Set Pawn as the phone's assistant (long-press home / power)", color = Pawn.Amber, quiet = true, onClick = on::setAssistant)
@@ -268,6 +273,22 @@ private fun ControlDeck(state: ConsoleState, on: ConsoleActions) {
         HudChip("TAKES", Pawn.Cyan, icon = HudIcons.Rows) { on.open(Dest.Takes) }
     }
 }
+
+/** An idle console says what it can do; a tap asks it. */
+@Composable
+private fun TryAsking(lang: Lang, onAsk: (String) -> Unit) = Column(Modifier.padding(top = Space.l)) {
+    SectionHeader("try")
+    (if (lang.canonical == Lang.IT) TRY_IT else TRY_EN).forEach { line ->
+        Row(Modifier.fillMaxWidth().heightIn(min = Space.touch).clickable(role = Role.Button) { onAsk(line) }, verticalAlignment = Alignment.CenterVertically) {
+            HudIcon(HudIcons.Chevron, null, tint = Pawn.CyanDim, size = 12.dp)
+            Spacer(Modifier.width(Space.s))
+            HudText(line, color = Pawn.Muted)
+        }
+    }
+}
+
+private val TRY_IT = listOf("Che riunioni ho oggi?", "Metti la mia musica", "Ti racconto una cosa", "Che cosa sai fare?")
+private val TRY_EN = listOf("What meetings do I have today?", "Play my music", "Let me tell you something", "What can you do?")
 
 @Composable
 fun TurnCard(

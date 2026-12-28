@@ -79,12 +79,10 @@ object HudIcons {
     val Trash by icon("trash", "M4 7H20M9 7V4H15V7M6 7L7 20H17L18 7M10 11V16M14 11V16")
     val Edit by icon("edit", "M5 19V15L15 5L19 9L9 19ZM12.5 7.5L16.5 11.5")
     val Drag by icon("drag", "M5 9H19M5 15H19")
-    val Copy by icon("copy", "M8 8H17L20 11V20H8ZM16 8V4H4V16H8")
     val Quote by icon("quote", "M5 7H10V12L7 17M14 7H19V12L16 17")
     val Pin by icon("pin", "M8 4H16M9 4V10L6 13H18L15 10V4M12 13V20")
     val Send by icon("send", fill = "M4 4L21 12L4 20L7 12Z")
     val Slash by icon("slash", "M15 4L9 20")
-    val Undo by icon("undo", "M8 5L4 9L8 13M4 9H16L20 13V16L17 19H9")
     val Refresh by icon("refresh", "M19 9L16 5H9L5 9V14M5 15L8 19H15L19 15V10M19 5V9H15M5 19V15H9")
 
     // Voice, phone and state

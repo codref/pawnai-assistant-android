@@ -1,7 +1,7 @@
 # Phase 1 spike results
 
 Device: Xiaomi Redmi Note 11 Pro+ 5G (MediaTek Dimensity 920, 7.3 GB RAM), Android 13 / API 33, MIUI.
-Probes live in `app/src/main/kotlin/com/pawnai/assistant/spike/`. Run them from the Spike tab, or with
+Probes live in `app/src/debug/kotlin/com/pawnai/assistant/spike/`. Run them in a debug build from Settings › Diagnostics, or with
 `adb shell am start -n com.pawnai.assistant/.MainActivity --es probe stt|echo|bargein|all`.
 
 ## On-device STT with our own audio (`EXTRA_AUDIO_SOURCE`): works

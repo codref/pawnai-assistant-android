@@ -26,3 +26,14 @@ Rules:
 
 Fonts (all OFL): Orbitron for titles and numbers (`licenses/Orbitron-OFL.txt`), Share Tech Mono for labels,
 JetBrains Mono for everything read.
+
+## On paper
+
+Pawn Reader has its own set, `reader/src/main/kotlin/com/pawnai/reader/ui/paper/`: the HUD's shapes, icons and faces
+printed black on white. `PaperRulesTest` fails the build when something there moves, scrolls or comes from Material.
+
+- Glow becomes hatching or an inverted block; a chosen thing is black, a disabled one a thin grey line.
+- Lists turn pages (`Turner`). No ripple, scrim or animation: on e-ink they only smear.
+- Colour never carries meaning. Greys are for hairlines (`Mist`) and explanations (`Ash`).
+- `CoverScene` draws the portal's cover scene as a woodcut; the same words give the same skyline.
+- Articles are set in Literata (`licenses/Literata-OFL.txt`) or JetBrains Mono, a little heavier than on a screen.

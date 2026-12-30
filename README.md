@@ -55,6 +55,8 @@ The design and what is left are in [docs/PLAN.md](docs/PLAN.md), the look in
 | `sensors` | JVM | Places, steps and the location log |
 | `edge` | JVM | pawn-server edge models: `EdgeClient` (intent, phrase, ASR, warm), `RemoteGate` per-role breaker, `RemoteToolSelector`, `Phraser` with the fact guard |
 | `phone-bridge` | JVM | pawn-server `/v1/devices/*` client, event and command DTOs, `CommandRunner`, presence, wake clips/models, the alert book |
+| `reader-core` | JVM | Pawn Reader without Android: articles, anchors, pen marks, keys, store and sync |
+| `reader` | Android | Pawn Reader, a separate app for BOOX e-readers ([docs/READER.md](docs/READER.md)) |
 | `app` | Android | Compose app, platform services (TTS, timers, the Media3 player), phone-bridge collectors |
 
 Skills are plain Kotlin with no Android dependency. Platform access goes through

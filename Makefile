@@ -3,6 +3,7 @@
 #   make            build the sideload debug APK, install it and open the app
 #   make install    build + install only
 #   make test       all JVM tests
+#   make reader     build, install and open Pawn Reader on an e-reader
 #   make logs       follow the app's logcat
 #
 # Options: FLAVOR=play  BUILD=release  SERIAL=<adb serial> (when several devices are attached)
@@ -20,7 +21,9 @@ cap     = $(shell echo $(1) | sed 's/./\U&/')
 VARIANT := $(call cap,$(FLAVOR))$(call cap,$(BUILD))
 APK     := app/build/outputs/apk/$(FLAVOR)/$(BUILD)/app-$(FLAVOR)-$(BUILD).apk
 
-.PHONY: all push apk install run device test logs uninstall clean
+READER_APK := reader/build/outputs/apk/debug/reader-debug.apk
+
+.PHONY: all push apk install run device test logs uninstall clean reader reader-test
 
 all: push
 
@@ -42,6 +45,15 @@ device:
 
 test:
 	$(GRADLE) test
+
+## Pawn Reader (docs/READER.md): build, install and open it on the attached e-reader.
+reader: device
+	$(GRADLE) :reader:assembleDebug
+	$(ADBS) install -r $(READER_APK)
+	$(ADBS) shell am start -n com.pawnai.reader/.MainActivity
+
+reader-test:
+	$(GRADLE) :reader-core:test :reader:testDebugUnitTest
 
 logs: device
 	$(ADBS) logcat --pid=$$($(ADBS) shell pidof -s $(PKG))

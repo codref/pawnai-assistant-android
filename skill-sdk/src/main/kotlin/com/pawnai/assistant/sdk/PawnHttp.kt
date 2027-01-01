@@ -55,6 +55,9 @@ class PawnHttp(
 ) {
     constructor(baseUrl: String, connectMs: Int = 5_000, readMs: Int = 15_000) : this({ baseUrl }, connectMs, readMs)
 
+    /** Last touch on each connection before it opens: certificate pinning, for one. */
+    var prepare: (HttpURLConnection) -> Unit = {}
+
     val configured: Boolean get() = baseUrl().isNotBlank()
 
     /** Server-relative links → absolute on this server. */
@@ -101,6 +104,7 @@ class PawnHttp(
                 setRequestProperty("Accept", accept)
                 setRequestProperty("User-Agent", USER_AGENT)
                 if (token.isNotBlank()) setRequestProperty("Authorization", "Bearer $token")
+                prepare(this)
                 if (body != null) {
                     doOutput = true
                     contentType?.let { setRequestProperty("Content-Type", it) }

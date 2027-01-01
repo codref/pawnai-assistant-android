@@ -41,6 +41,8 @@ include(":sensors")
 include(":phone-bridge")
 include(":player")
 include(":app")
+include(":reader-core")
+include(":reader")
 
 // PawnQueue (S3-backed job queue) from the sibling pawnai-sqs checkout, as pawnai-recorder uses it.
 includeBuild("../pawnai-sqs/kotlin") {

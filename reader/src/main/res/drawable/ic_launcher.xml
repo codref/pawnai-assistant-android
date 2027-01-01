@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A page with a clipped corner, a marked line and a margin trace. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
+    <path android:fillColor="#FFFFFF" android:strokeColor="#000000" android:strokeWidth="2.4" android:pathData="M8,4 H32 L40,12 V44 H16 L8,36 Z" />
+    <path android:fillColor="#000000" android:pathData="M13,17 H27 V21 H13 Z" />
+    <path android:strokeColor="#000000" android:strokeWidth="1.8" android:pathData="M13,11 H25 M13,26 H27 M13,31 H27 M13,36 H22 M32,16 V26 L35,29 V38" />
+    <path android:fillColor="#000000" android:pathData="M33,38 h4 v4 h-4 Z" />
+</vector>

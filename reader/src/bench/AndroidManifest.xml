@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity android:name=".PenBench" android:exported="true" android:label="Pen bench" />
+        <activity android:name=".VaultBench" android:exported="true" android:label="Vault bench" />
+        <activity android:name=".BookBench" android:exported="true" android:label="Book bench" />
+    </application>
+</manifest>

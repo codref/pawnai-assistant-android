@@ -6,6 +6,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.graphics.RectF
 import android.os.SystemClock
@@ -23,9 +25,9 @@ import com.pawnai.reader.core.Kind
 import com.pawnai.reader.core.Marker
 import com.pawnai.reader.core.PageLine
 import com.pawnai.reader.core.Placed
+import com.pawnai.reader.core.Printed
 import com.pawnai.reader.core.Scene
 import com.pawnai.reader.core.Stroke
-import com.pawnai.reader.core.Style
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
@@ -45,6 +47,8 @@ class PageView(context: Context, private val epd: EpdDriver, private val fonts: 
         /** The post-it of [note], which may be new. */
         fun slip(note: Annotation)
         fun link(href: String)
+        /** A touch in the middle of the page, on nothing in particular. */
+        fun middle()
         fun touched()
     }
 
@@ -65,7 +69,7 @@ class PageView(context: Context, private val epd: EpdDriver, private val fonts: 
     /** Clean refresh after this many turns. */
     var cleanEvery = 6
 
-    private var laid: Laid? = null
+    private var laid: Leaves? = null
     private var page = 0
     private var marks: List<Annotation> = emptyList()
     private var scene: Scene? = null
@@ -88,12 +92,12 @@ class PageView(context: Context, private val epd: EpdDriver, private val fonts: 
     private val nib = Nib(this, epd, this)
     private val located = HashMap<String, Pair<Any?, IntRange?>>()
 
-    fun show(l: Laid, index: Int, annotations: List<Annotation>) {
+    fun show(l: Leaves, index: Int, annotations: List<Annotation>) {
         val turned = l !== laid || index != page
         // The page shows its own edits at once; painting them again would only keep the panel busy.
         if (!turned && kept.associateBy { it.id } == annotations.associateBy { it.id }) return
         if (l !== laid) located.clear()
-        laid = l; page = index.coerceIn(0, max(0, l.pages.size - 1)); kept = annotations
+        laid = l; page = index.coerceIn(0, max(0, l.count - 1)); kept = annotations
         if (turned) sweep = null
         marks = wiped()
         if (turned) nib.rest() // another page: the panel's own ink belongs to the last one
@@ -133,87 +137,83 @@ class PageView(context: Context, private val epd: EpdDriver, private val fonts: 
         canvas.drawColor(WHITE)
         doors.clear()
         val l = laid
-        if (l == null || l.pages.isEmpty()) { scene = null; invalidate(); return }
+        if (l == null || l.count == 0) { scene = null; invalidate(); return }
         val s = place(l)
         scene = s
-        for (p in s.marks) if (!p.annotation.noteOnly) p.words.forEach(::highlight)
-        text(l)
-        edge(l)
-        for (p in s.marks) note(p, l)
+        val g = l.geometry(page)
+        if (l is PrintedLeaves) l.paint(page, canvas)
+        for (p in s.marks) if (!p.annotation.noteOnly) p.words.forEach { highlight(it, over = l is PrintedLeaves) }
+        if (l is Laid) { text(l); edge(l) }
+        for (p in s.marks) note(p, g, l is PrintedLeaves)
         // While the panel draws the pen's line, a frame of ours would cut into it. The nib shows the page after.
         @Suppress("DEPRECATION") // still what narrows the refresh on e-ink
         if (!nib.inking && !held) { if (only != null) invalidate(only) else invalidate() }
     }
 
     /** Lines and marks of this page, in dp, for the pen. */
-    private fun place(l: Laid): Scene {
-        val g = l.geometry
-        val lines = ArrayList<PageLine>()
-        for (r in l.pages[page].rows) {
-            val lay = l.layouts[r.row.block]
-            val b = l.article.blocks[r.row.block]
-            if (lay == null || b.kind == Kind.IMAGE || b.text.isEmpty()) continue
-            val n = lay.getLineForOffset(r.row.start)
-            val left = l.left(r.row.block)
-            val top = g.pad + r.top
-            var end = r.row.end
-            while (end > r.row.start && b.text[end - 1].isWhitespace()) end--
-            if (end == r.row.start) continue
-            lines += PageLine(
-                r.row.block, r.row.start, end,
-                Box((left + lay.getLineLeft(n)) / d, top / d, (left + lay.getLineRight(n)) / d, (top + r.row.height) / d),
-                (top + lay.getLineBaseline(n) - lay.getLineTop(n)) / d,
-            ) { x -> lay.getOffsetForHorizontal(n, x * d - left).coerceIn(r.row.start, end) }
-        }
+    private fun place(l: Leaves): Scene {
+        val g = l.geometry(page)
+        val lines = l.lines(page)
+        val printed = l.printed(page)
         val box = Box(g.textLeft / d, g.pad / d, (g.textLeft + g.textWidth) / d, (g.height - g.pad) / d)
-        val all = marks.mapNotNull { place(it, l.article, lines, g) }
+        val all = marks.mapNotNull { place(it, l, lines, g, printed) }
         // Beside handwriting a chip shrinks to its sign.
         val placed = all.map { p ->
-            val chip = p.ink?.takeIf { p.slip } ?: return@map p
+            val chip = p.ink?.takeIf { p.chip } ?: return@map p
             if (all.any { it.margin?.touches(chip) == true }) p.copy(ink = chip.copy(right = chip.left + SIGN)) else p
         }
-        return Scene(lines, box, g.marginLeft / d, g.marginWidth / d, placed)
+        return Scene(lines, box, g.marginLeft / d, g.marginWidth / d, placed, printed)
     }
 
-    private fun place(a: Annotation, article: Article, lines: List<PageLine>, g: Geometry): Placed? {
-        val range = located.getOrPut(a.id) { a.anchor to locate(article, a) }.let { if (it.first == a.anchor) it.second else locate(article, a).also { r -> located[a.id] = a.anchor to r } } ?: return null
+    private fun place(a: Annotation, l: Leaves, lines: List<PageLine>, g: Geometry, printed: Printed?): Placed? {
+        val article = l.article
+        val range = located.getOrPut(a.id) { a.anchor to locate(article, a) }.let { if (it.first == a.anchor) it.second else locate(article, a).also { r -> located[a.id] = a.anchor to r } }
         val words = ArrayList<Box>()
         var starts = false
-        for (ln in lines) {
+        if (range != null) for (ln in lines) {
             val at = article.blocks[ln.block].toDisplay(range.first, range.last + 1)
             val from = max(at.first, ln.start)
             val to = min(at.last + 1, ln.end)
             if (at.isEmpty() || from >= to) continue
             if (words.isEmpty()) starts = article.blocks[ln.block].root[from] <= range.first + 1
-            val lay = laid!!.layouts[ln.block]!!
-            val left = laid!!.left(ln.block)
-            val x0 = left + lay.getPrimaryHorizontal(from)
-            val x1 = if (to >= ln.end) ln.box.right * d else left + lay.getPrimaryHorizontal(to)
-            words += Box(min(x0, x1) / d, ln.box.top, max(x0, x1) / d, ln.box.bottom)
+            val (x0, x1) = l.span(page, ln, from, to)
+            words += Box(x0 / d, ln.box.top, x1 / d, ln.box.bottom)
         }
-        if (words.isEmpty()) return null
+        val mine = a.printed && printed != null && a.anchor?.pdfPage == printed.page
+        if (words.isEmpty() && !mine) return null
+        if (mine) {
+            // It stands where it was written, even when its words begin on the page before.
+            val ink = Scene.origin(printed, 0f, a, 0f).box(a.ink!!.box!!)
+            return Placed(a, words.firstOrNull()?.top ?: ink.top, words, ink, starts = true, chip = false)
+        }
+        // Written on a post-it, or in this PDF's other view: here it is a sign in the margin.
+        val chip = a.ink != null && (a.slip || a.printed || printed != null)
         var top = words[0].top
-        val ink = if (!starts) null else if (a.ink?.slip == true) Box(g.marginLeft / d, top + 2, (g.marginLeft + g.marginWidth) / d, top + max(22f, min(30f, words[0].height - 2)))
+        val ink = if (!starts) null else if (chip) Box(g.marginLeft / d, top + 2, (g.marginLeft + g.marginWidth) / d, top + max(22f, min(30f, words[0].height - 2)))
         else a.ink?.box?.let { b ->
             // A note written lower than the page now ends moves up as a whole.
             top += min(0f, (g.height / d - 4) - (top + b.bottom)).coerceAtLeast(-(top + b.top).coerceAtLeast(0f))
             Box(b.left + g.marginLeft / d, b.top + top, b.right + g.marginLeft / d, b.bottom + top)
         }
-        return Placed(a, top, words, ink, starts)
+        return Placed(a, top, words, ink, starts, chip)
     }
 
     private fun locate(article: Article, a: Annotation): IntRange? = a.anchor?.let { Anchoring.locate(article.text, it) }?.let { it.start until it.end }
 
     /** Halftone and a rule under it: a highlight that survives a panel with sixteen greys. */
-    private fun highlight(w: Box) {
-        val r = RectF(w.left * d, w.top * d + 2 * d, w.right * d, w.bottom * d - 2 * d)
+    private fun highlight(w: Box, over: Boolean) {
+        // Printed lines stand close, so there the box is the line itself.
+        val r = if (over) RectF(w.left * d, w.top * d, w.right * d, w.bottom * d) else RectF(w.left * d, w.top * d + 2 * d, w.right * d, w.bottom * d - 2 * d)
         canvas.save()
         canvas.clipRect(r)
+        // On a printed page the letters are there already: they stay black.
+        if (over) line.xfermode = MULTIPLY
         line.color = HATCH; line.strokeWidth = 1.2f * d
         var x = r.left - r.height()
         while (x < r.right) { canvas.drawLine(x, r.bottom, x + r.height(), r.top, line); x += 4.5f * d }
         canvas.restore()
-        line.color = BLACK; line.strokeWidth = 1.6f * d
+        line.xfermode = null
+        line.color = BLACK; line.strokeWidth = (if (over) 1.1f else 1.6f) * d
         canvas.drawLine(r.left, r.bottom, r.right, r.bottom, line)
     }
 
@@ -290,21 +290,25 @@ class PageView(context: Context, private val epd: EpdDriver, private val fonts: 
         canvas.drawRect(m - 2 * d, y - 7 * d, m + 2 * d, y - 3 * d, fill)
     }
 
-    private fun note(p: Placed, l: Laid) {
+    private fun note(p: Placed, g: Geometry, printed: Boolean) {
         val a = p.annotation
-        val g = l.geometry
         for (w in p.words) if (!a.noteOnly) doors += Door(px(w), a.id)
-        if (a.noteOnly) bracket(p, g)
+        if (a.noteOnly && p.words.isNotEmpty() && !(printed && a.printed)) bracket(p, g)
         if (!p.starts) return
-        var bottom = p.words[0].top * d
+        var bottom = (p.words.firstOrNull()?.top ?: p.top) * d
         val at = p.ink?.let(::px)
         if (at != null) {
-            if (p.slip) chip(a, at) else for (s in a.ink!!.strokes) nib.draw(canvas, s, g.marginLeft, p.top * d)
+            if (p.chip) chip(a, at) else {
+                val o = scene!!.origin(a, p.top)
+                for (s in a.ink!!.strokes) nib.draw(canvas, s.scaled(o.scale), o.x * d, o.y * d)
+            }
             bottom = at.bottom
-            doors += Door(at, a.id, p.slip)
+            doors += Door(at, a.id, a.slip)
         }
         if (a.ink == null && a.body.isNotBlank()) {
+            // Beside a wide page there is no room for words.
             val w = (g.marginWidth - 8 * d).toInt()
+            if (w < 60 * d) { val r = RectF(g.marginLeft, bottom, g.marginLeft + SIGN * d, bottom + 20 * d); chip(a, r); doors += Door(r, a.id); return }
             val t = a.body.replace(Regex("\\s+"), " ")
             val lay = StaticLayout.Builder.obtain(t, 0, t.length, small, w).setMaxLines(4).setEllipsize(TextUtils.TruncateAt.END).setIncludePad(false).build()
             canvas.save(); canvas.translate(g.marginLeft + 6 * d, bottom); lay.draw(canvas); canvas.restore()
@@ -321,7 +325,7 @@ class PageView(context: Context, private val epd: EpdDriver, private val fonts: 
             else -> return
         }
         // A chip has a neighbour on the next line: it carries its state itself.
-        if (!p.slip) tag(state, g.marginLeft, min(bottom + 4 * d, g.height - 20 * d), a.id)
+        if (!p.chip) tag(state, if (a.printed && at != null) at.left else g.marginLeft, min(bottom + 4 * d, g.height - 20 * d), a.id)
     }
 
     private fun px(b: Box) = RectF(b.left * d, b.top * d, b.right * d, b.bottom * d)
@@ -496,7 +500,7 @@ class PageView(context: Context, private val epd: EpdDriver, private val fonts: 
     }
 
     /** Where the trace between text and margin runs, in px. */
-    val trace: Float get() = laid?.geometry?.let { g -> if (g.marginRight) g.marginLeft - 7 * d else g.marginLeft + g.marginWidth + 7 * d } ?: 0f
+    val trace: Float get() = laid?.geometry(page)?.let { g -> if (g.marginRight) g.marginLeft - 7 * d else g.marginLeft + g.marginWidth + 7 * d } ?: 0f
 
     /** Ties [a] to [count] lines from its first; 0 means the lines its margin ink stands beside. */
     fun cover(a: Annotation, count: Int): Annotation {
@@ -556,18 +560,12 @@ class PageView(context: Context, private val epd: EpdDriver, private val fonts: 
             if (door.slip) kept.firstOrNull { it.id == door.id }?.let { host?.slip(it) } else host?.open(door.id)
             return
         }
-        linkAt(x, y)?.let { host?.link(it); return }
+        laid?.link(page, x, y)?.let { host?.link(it); return }
         when {
             x < width * 0.3f -> host?.turn(-1)
             x > width * 0.55f -> host?.turn(1)
+            else -> host?.middle()
         }
-    }
-
-    private fun linkAt(x: Float, y: Float): String? {
-        val l = laid ?: return null
-        val on = scene?.lines?.firstOrNull { x / d in it.box.left..it.box.right && y / d in it.box.top..it.box.bottom } ?: return null
-        val at = on.charAt(x / d)
-        return l.article.blocks[on.block].spans.firstOrNull { it.style == Style.LINK && it.href.startsWith("http") && at in it.start until it.end }?.href
     }
 
     private companion object {
@@ -579,5 +577,6 @@ class PageView(context: Context, private val epd: EpdDriver, private val fonts: 
         const val HOLD_MS = 500L
         /** A folded post-it's sign, in dp. */
         const val SIGN = 24f
+        val MULTIPLY = PorterDuffXfermode(PorterDuff.Mode.MULTIPLY)
     }
 }

@@ -3,11 +3,14 @@ package com.pawnai.reader.core
 import com.pawnai.assistant.sdk.HttpAnswer
 import com.pawnai.assistant.sdk.PawnHttp
 import com.pawnai.assistant.sdk.list
+import com.pawnai.assistant.sdk.obj
 import com.pawnai.assistant.sdk.str
 import com.pawnai.assistant.sdk.strings
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonPrimitive
 
 data class Paired(val deviceId: String, val token: String)
 data class Voice(val id: String, val label: String)
@@ -31,6 +34,16 @@ open class ReaderApi(private val http: PawnHttp, private val paired: Paired) {
     open fun audio(id: String): HttpAnswer = http.open("GET", base + one(id) + "/audio", paired.token, readMs = 60_000, accept = "audio/*")
     open fun narrate(id: String, lang: String, voice: String) {
         post(one(id) + "/narrate", JsonObject(mapOf("lang" to JsonPrimitive(lang), "voice" to JsonPrimitive(voice))))
+    }
+    /** Part → hash of the text Pawn holds. */
+    open fun bookParts(id: String): Map<Int, String> =
+        get("/books/${PawnHttp.enc(id)}/parts").obj("parts").orEmpty().entries.mapNotNull { (k, v) -> k.toIntOrNull()?.let { it to v.jsonPrimitive.content } }.toMap()
+    open fun putBookPart(id: String, part: Int, markdown: String, pageStarts: List<Int>) {
+        val body = buildMap<String, JsonElement> {
+            put("markdown", JsonPrimitive(markdown))
+            if (pageStarts.isNotEmpty()) put("page_starts", JsonArray(pageStarts.map(::JsonPrimitive)))
+        }
+        http.json("PUT", "$base/books/${PawnHttp.enc(id)}/parts/$part", paired.token, JsonObject(body), 60_000)
     }
     open fun search(words: String): List<String> = get("/search" + PawnHttp.query("q" to words)).strings("ids")
     open fun boards(): List<Pair<String, String>> = get("/boards").list("boards").map { it.str("name").orEmpty() to it.str("title").orEmpty() }

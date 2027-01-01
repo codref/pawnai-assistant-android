@@ -57,6 +57,7 @@ dependencies {
     implementation(libs.tink.android)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.session)
+    implementation(libs.pdfium.android)
     testImplementation(libs.junit)
     testImplementation(libs.assertj)
 }

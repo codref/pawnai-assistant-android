@@ -5,28 +5,49 @@ import com.pawnai.assistant.sdk.str
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.floatOrNull
+import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * A quote with some text around it, and where it was. The portal's own selector
  * (portal/src/lib/anchoring.ts): both sides must find the same words, which the golden cases in
  * contracts/reader/anchors.json check.
  */
-data class TextAnchor(val exact: String, val prefix: String, val suffix: String, val start: Int, val end: Int) {
+data class TextAnchor(
+    val exact: String, val prefix: String, val suffix: String, val start: Int, val end: Int,
+    /** In a book: the part [start] and [end] count from, and its name for people. */
+    val part: Int? = null, val label: String = "",
+    /** Ink on a printed page: the page (from 0) and the point, in the page's own units, it is drawn from. */
+    val pdfPage: Int? = null, val pdfX: Float = 0f, val pdfY: Float = 0f,
+) {
     fun toJson() = JsonObject(
-        mapOf(
-            "exact" to JsonPrimitive(exact), "prefix" to JsonPrimitive(prefix), "suffix" to JsonPrimitive(suffix),
-            "start" to JsonPrimitive(start), "end" to JsonPrimitive(end),
-        ),
+        buildMap {
+            put("exact", JsonPrimitive(exact)); put("prefix", JsonPrimitive(prefix)); put("suffix", JsonPrimitive(suffix))
+            put("start", JsonPrimitive(start)); put("end", JsonPrimitive(end))
+            part?.let { put("part", JsonPrimitive(it)) }
+            if (label.isNotEmpty()) put("label", JsonPrimitive(label))
+            pdfPage?.let { put("pdf_page", JsonPrimitive(it)); put("pdf_at", JsonArray(listOf(JsonPrimitive(pdfX), JsonPrimitive(pdfY)))) }
+        },
     )
+
+    /** The words alone, when the ink on the printed page is gone. */
+    fun wordsOnly(): TextAnchor = if (pdfPage == null) this else copy(pdfPage = null, pdfX = 0f, pdfY = 0f)
 
     companion object {
         const val CONTEXT = 32
 
         fun of(o: JsonObject?): TextAnchor? {
-            val exact = o?.str("exact") ?: return null
-            return TextAnchor(exact, o.str("prefix").orEmpty(), o.str("suffix").orEmpty(), o.int("start") ?: 0, o.int("end") ?: 0)
+            val page = o?.int("pdf_page")
+            // A scan has no words: the page alone says where.
+            val exact = o?.str("exact") ?: if (page != null) "" else return null
+            val at = (o["pdf_at"] as? JsonArray)?.map { it.jsonPrimitive.floatOrNull ?: 0f }.orEmpty()
+            return TextAnchor(
+                exact, o.str("prefix").orEmpty(), o.str("suffix").orEmpty(), o.int("start") ?: 0, o.int("end") ?: 0,
+                o.int("part"), o.str("label").orEmpty(), page, at.getOrElse(0) { 0f }, at.getOrElse(1) { 0f },
+            )
         }
 
         /** Anchor on [start, end) of [text], without blanks at the ends; null when nothing is left. */

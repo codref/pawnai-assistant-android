@@ -7,6 +7,7 @@ import com.pawnai.assistant.sdk.obj
 import com.pawnai.assistant.sdk.str
 import com.pawnai.assistant.sdk.strings
 import java.io.IOException
+import java.util.zip.ZipException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -21,7 +22,7 @@ data class Policy(
 )
 
 data class Progress(val step: Step, val done: Int = 0, val total: Int = 0) {
-    enum class Step { SENDING, LISTING, READING, AUDIO }
+    enum class Step { SENDING, LISTING, BOOKS, READING, AUDIO }
 }
 
 data class Report(
@@ -40,11 +41,19 @@ class NotPaired : IOException("this reader is not paired")
  * One sync, always in the same order: send what was written here, then take what changed there, then fill the
  * vault. Each step is safe to repeat, so a sync cut anywhere is finished by the next one.
  */
-class Sync(private val store: Store, private val files: VaultFiles, private val api: ReaderApi, private val policy: Policy = Policy()) {
+class Sync(
+    private val store: Store, private val files: VaultFiles, private val api: ReaderApi, private val policy: Policy = Policy(),
+    /** Opens the file of a book, to read out the text Pawn is missing. */
+    private val openBook: (Book) -> BookFile? = { null },
+) {
 
     fun run(cancelled: () -> Boolean = { false }, onProgress: (Progress) -> Unit = {}): Report = try {
         var r = send(Report(), onProgress)
+        val could = store.books.possible
         r = pull(r, onProgress)
+        // Pawn has just learned about books: what waited for that goes now.
+        if (!could && store.books.possible) r = send(r, onProgress)
+        if (!cancelled()) r = sendBooks(r, cancelled, onProgress)
         if (cancelled()) r else fill(r, cancelled, onProgress)
     } catch (e: HttpFailure) {
         throw if (e.code == 401) NotPaired() else e
@@ -69,7 +78,7 @@ class Sync(private val store: Store, private val files: VaultFiles, private val 
                 if (res.bool("ok") == true) {
                     store.settled(p, res.obj("annotation"))
                     r = r.copy(sent = r.sent + 1)
-                } else if (p.op == Store.PUT || p.op == Store.DELETE) {
+                } else if (p.op in setOf(Store.PUT, Store.DELETE, Store.CHAT, BookStore.PUT)) {
                     store.refuse(p.seq, res.str("error").orEmpty())
                     r = r.copy(refused = r.refused + 1)
                 } else {
@@ -98,24 +107,54 @@ class Sync(private val store: Store, private val files: VaultFiles, private val 
             r = r.copy(removed = r.removed + 1)
         }
 
+        // Before the marks: those of a book that is gone there stay here.
+        store.books.pawnHas(if ("books" in manifest) manifest.revs("books").keys else null)
         val marks = manifest.revs("annotations")
         val marksHere = store.annotationRevs()
         for (part in marks.filter { (id, rev) -> marksHere[id] != rev }.keys.chunked(BATCH)) {
-            api.annotations(part).forEach(store::putAnnotation)
+            api.annotations(part).filterNot { store.books.keptOut(it.str("item_id").orEmpty()) }.forEach(store::putAnnotation)
             r = r.copy(marks = r.marks + part.size)
         }
-        (marksHere.keys - marks.keys).forEach(store::dropAnnotation)
+        (marksHere.keys - marks.keys - store.books.localMarks()).forEach(store::dropAnnotation)
+        return r
+    }
+
+    /** The text of linked books, part by part. One cut off goes on where it stopped: Pawn says what it has. */
+    private fun sendBooks(start: Report, cancelled: () -> Boolean, onProgress: (Progress) -> Unit): Report {
+        var r = start
+        if (!store.books.possible) return r
+        for (book in store.books.unsent()) try {
+            openBook(book)?.use { f ->
+                val have = api.bookParts(book.id)
+                val n = book.card.parts.size
+                for (i in 0 until n) {
+                    if (cancelled()) return r
+                    onProgress(Progress(Progress.Step.BOOKS, i, n))
+                    val text = f.markdown(i)
+                    if (have[i] != Books.textHash(text)) api.putBookPart(book.id, i, text, f.pageStarts(i))
+                }
+                store.books.sent(book.id)
+            }
+        } catch (e: HttpFailure) {
+            if (e.kind != HttpFailure.Kind.STATUS || e.code == 401) throw e
+            r = r.copy(failed = r.failed + 1)
+        } catch (e: UnreadableBook) {
+            r = r.copy(failed = r.failed + 1)
+        } catch (e: ZipException) {
+            r = r.copy(failed = r.failed + 1)
+        }
         return r
     }
 
     private fun fill(start: Report, cancelled: () -> Boolean, onProgress: (Progress) -> Unit): Report {
         var r = start
         val all = store.items(Shelf.ALL)
-        val texts = all.filter { it.stale || (!it.onDevice && policy.autoDownload && it.status != "archived") }
+        val texts = all.filter { it.stale || (!it.onDevice && policy.autoDownload && !it.listOnly && it.status != "archived") }
         val audio = all.filter { it.hasAudio && it.savedAudio != it.audioRev && (it.audioHere || store.meta(wantAudio(it.id)) == "1") }
         var n = 0
         for ((step, list) in listOf(Progress.Step.READING to texts, Progress.Step.AUDIO to audio)) for (item in list) {
             if (cancelled()) return r
+            if (store.item(item.id)?.let { it.removed || it.listOnly } != false) continue
             if (files.used() > policy.capBytes) return r.copy(full = true)
             onProgress(Progress(step, ++n, texts.size + audio.size))
             r = try {
@@ -143,6 +182,7 @@ class Sync(private val store: Store, private val files: VaultFiles, private val 
             if (e.kind != HttpFailure.Kind.STATUS || e.code == 401) throw e
         }
         store.putArticle(id, ArticleText(o.str("markdown").orEmpty(), o.str("notes").orEmpty(), o.str("narration").orEmpty()), item.str("text_rev").orEmpty())
+        dropIfUnwanted(id)
     }
 
     fun downloadAudio(id: String, onBytes: (Long) -> Unit = {}) {
@@ -150,6 +190,12 @@ class Sync(private val store: Store, private val files: VaultFiles, private val 
         val name = api.audio(id).use { files.write(id, it.body, onBytes) }
         store.putAudio(id, name, rev)?.let(files::delete)
         store.setMeta(wantAudio(id), "")
+        dropIfUnwanted(id)
+    }
+
+    /** The user may take an article off the reader while it is on its way here. */
+    private fun dropIfUnwanted(id: String) {
+        if (store.item(id)?.let { it.removed || it.listOnly } == true) store.forgetArticle(id).forEach(files::delete)
     }
 
     private fun JsonObject.revs(key: String): Map<String, String> = obj(key).orEmpty().mapValues { it.value.jsonPrimitive.contentOrNull.orEmpty() }

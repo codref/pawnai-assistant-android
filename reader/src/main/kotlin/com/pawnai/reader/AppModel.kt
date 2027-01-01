@@ -16,7 +16,10 @@ import com.pawnai.assistant.sdk.HttpFailure
 import com.pawnai.assistant.sdk.PawnHttp
 import com.pawnai.reader.audio.Narrator
 import com.pawnai.reader.core.Annotation
+import com.pawnai.reader.core.Book
+import com.pawnai.reader.core.Books
 import com.pawnai.reader.core.Edit
+import com.pawnai.reader.core.Found
 import com.pawnai.reader.core.Item
 import com.pawnai.reader.core.NotPaired
 import com.pawnai.reader.core.Paired
@@ -24,18 +27,25 @@ import com.pawnai.reader.core.Policy
 import com.pawnai.reader.core.Progress
 import com.pawnai.reader.core.ReaderApi
 import com.pawnai.reader.core.Report
+import com.pawnai.reader.core.Sort
 import com.pawnai.reader.core.Store
 import com.pawnai.reader.core.Sync
 import com.pawnai.reader.core.Tls
+import com.pawnai.reader.core.UnreadableBook
 import com.pawnai.reader.core.VaultBroken
+import com.pawnai.reader.core.Volume
 import com.pawnai.reader.core.WrongSecret
 import com.pawnai.reader.core.PinLock
+import com.pawnai.reader.library.Covers
+import com.pawnai.reader.library.OpenBook
+import com.pawnai.reader.library.Shelves
 import com.pawnai.reader.page.Fonts
 import com.pawnai.reader.page.EpdDriver
 import com.pawnai.reader.page.PageStyle
 import com.pawnai.reader.vault.FingerSensor
 import com.pawnai.reader.vault.Opened
 import com.pawnai.reader.vault.Vault
+import java.io.File
 import java.time.Instant
 import javax.crypto.Cipher
 import kotlinx.coroutines.CoroutineScope
@@ -54,9 +64,14 @@ sealed interface Screen {
     data object Vault : Screen
     /** [annotation]: open at this mark. */
     data class Reader(val id: String, val annotation: String = "") : Screen
+    /** A book of the device: by its id, or by its file while it was never opened. */
+    data class Book(val key: String, val annotation: String = "") : Screen
     data object Marks : Screen
     data object Settings : Screen
 }
+
+/** The main screen's three sides: what happened last, Pawn's library, this device's own files. */
+enum class Tab { HOME, PAWN, DEVICE }
 
 data class Prefs(
     val style: PageStyle = PageStyle(), val autoDownload: Boolean = true, val capGb: Int = 4, val idleMinutes: Int = 5, val cleanEvery: Int = 6,
@@ -65,6 +80,8 @@ data class Prefs(
     val wideNotes: Boolean = true,
     /** Wrong PINs before only the passphrase helps. */
     val pinTries: Int = PinLock.TRIES,
+    /** The order of the shelves. */
+    val sort: Sort = Sort.NEWEST,
 )
 
 /** The app's state and everything it does. Lives as long as the process: that is what keeps the PIN enough. */
@@ -96,6 +113,17 @@ class AppModel(private val app: Context) {
     var fingerSet by mutableStateOf(false)
         private set
     var screen by mutableStateOf<Screen>(Screen.Vault)
+        private set
+    /** Stays while something is open: Back returns to it. */
+    var tab by mutableStateOf(Tab.HOME)
+    /** The app may look at the device's files. */
+    var filesAllowed by mutableStateOf(false)
+        private set
+    var scanning by mutableStateOf(false)
+        private set
+    private var scannedAt = 0L
+    /** The server's Pawn is a version without books. */
+    var pawnTooOld by mutableStateOf(false)
         private set
     /** Grows when the vault's content changed. */
     var revision by mutableIntStateOf(0)
@@ -244,6 +272,7 @@ class AppModel(private val app: Context) {
         if (vault.fingerLost) { vault.fingerLost = false; toast = "The fingerprints on this device changed. Turn the finger on again in Settings." }
         revision++
         narrator.vaultOpened()
+        lookForBooks()
         ticker = scope.launch { while (isActive) { sync(); delay(15 * 60_000L) } }
     }
 
@@ -258,6 +287,8 @@ class AppModel(private val app: Context) {
         ticker?.cancel(); soon?.cancel(); syncing?.cancel()
         progress = null
         pictures.clear()
+        covers.clear()
+        scannedAt = 0
         toast = ""
         // After the edits already on their way to the store.
         scope.launch(disk) { vault.lock() }
@@ -299,11 +330,39 @@ class AppModel(private val app: Context) {
         syncSoon(20_000)
     }
 
+    /** Off this reader, not out of Pawn. */
+    fun remove(item: Item) {
+        if (narrator.item == item.id) narrator.stop()
+        write { o -> o.store.remove(item.id).forEach(o.files::delete) }
+        toast = "Removed from this reader"
+    }
+
+    /** The row's checkbox: the article's text on this device, or only its line on the list. */
+    fun keepHere(item: Item, yes: Boolean) {
+        if (!yes) {
+            if (narrator.item == item.id) narrator.stop()
+            write { o -> o.store.unload(item.id).forEach(o.files::delete) }
+            toast = "Off this device. Tick it to fetch it again"
+            return
+        }
+        toast = "Fetching it"
+        scope.launch { toast = fetch(item) ?: "On this device" }
+    }
+
+    fun restore(item: Item) {
+        write { it.store.restore(item.id) }
+        toast = "Back on its shelf"
+        syncSoon(1_000)
+    }
+
     fun change(p: Prefs) {
         prefs = p
         vault.tries = p.pinTries
         write(refresh = false) { writePrefs(it.store, p) }
     }
+
+    suspend fun reduced(id: String): Boolean = read { it.store.reduced(id) } == true
+    fun reduce(id: String, on: Boolean) = write(refresh = false) { it.store.setReduced(id, on) }
 
     suspend fun annotations(item: String): List<Annotation> = read { it.store.annotations(item) }.orEmpty()
 
@@ -317,6 +376,86 @@ class AppModel(private val app: Context) {
         val raw = o.files.read(item, name)
         BitmapFactory.decodeByteArray(raw, 0, raw.size)
     }.getOrNull()?.also { synchronized(pictures) { pictures[name] = it } }
+
+    // ── the device's own books ───────────────────────────────────────────────
+
+    /** Looks for files that came, moved or went. Not again within a few minutes, unless [now]. */
+    fun lookForBooks(now: Boolean = false) {
+        filesAllowed = Shelves.allowed(app)
+        if (gate != Gate.OPEN || !filesAllowed || scanning) return
+        if (!now && scannedAt > 0 && SystemClock.elapsedRealtime() - scannedAt < 10 * 60_000L) return
+        val o = vault.opened ?: return
+        scanning = true
+        scope.launch {
+            try {
+                val (found, facts) = withContext(Dispatchers.IO) { Shelves.scan(app) to Shelves.facts(app) }
+                if (found != null && vault.opened === o) withContext(disk) { if (vault.opened === o) { o.store.books.scanned(found); o.store.books.facts(facts) } }
+                scannedAt = SystemClock.elapsedRealtime()
+            } finally {
+                scanning = false
+            }
+            revision++
+        }
+    }
+
+    /** Opens a book of this device. The first time its file is read once, to know it again and to divide it. */
+    suspend fun openBook(key: String): OpenBook {
+        val o = vault.opened ?: throw UnreadableBook("The vault is locked.")
+        return withContext(Dispatchers.IO) {
+            val books = o.store.books
+            val path = if (Books.isBook(key)) books.get(key)?.path.orEmpty() else key
+            val f = File(path)
+            if (path.isEmpty() || !f.isFile) throw UnreadableBook("The file of this book is no longer on this device. Your marks are still here.")
+            val id = books.idAt(Found(path, f.length(), f.lastModified())).ifEmpty { Books.idOf(f) }
+            // The device's own reader may have gone on in this book since the last look at its library.
+            val fact = Shelves.facts(app).filter { it.path == path }
+            if (fact.isNotEmpty()) withContext(disk) { books.facts(fact) }
+            val file = OpenBook.file(app, path, books.get(id)?.card)
+            try {
+                OpenBook(withContext(disk) { books.opened(path, id, file.card) }, file)
+            } catch (e: Throwable) {
+                file.close()
+                throw e
+            }
+        }
+    }
+
+    suspend fun book(id: String): Book? = read { it.store.books.get(id) }
+
+    fun keepOut(id: String, on: Boolean) {
+        write { it.store.books.keepOut(id, on) }
+        if (!on) syncSoon(1_000)
+    }
+
+    /** A chat in the portal about an article, a book, a chapter or a mark. */
+    fun discuss(id: String, annotation: String = "", part: Int? = null) {
+        val o = vault.opened ?: return
+        scope.launch {
+            val may = withContext(disk) { o.store.discuss(id, annotation, part) }
+            toast = when {
+                !may -> "You keep this book out of Pawn"
+                paired && online -> "The chat opens in Pawn's portal"
+                else -> "The chat opens in Pawn's portal after the next sync"
+            }
+            revision++
+            if (may) syncSoon(500)
+        }
+    }
+
+    private val covers = object : LinkedHashMap<String, Bitmap?>(32, 0.75f, true) {
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Bitmap?>) = size > 80
+    }
+
+    /** The covers of [list], small; a book without one is left out. All at once: the panel should not follow each. */
+    suspend fun covers(list: List<Volume>, width: Int): Map<String, Bitmap> = withContext(Dispatchers.IO) {
+        buildMap {
+            for (v in list) if (v.here) {
+                val seen = synchronized(covers) { if (v.path in covers) covers[v.path] to true else null to false }
+                val b = if (seen.second) seen.first else runCatching { Covers.of(app, v, width) }.getOrNull().also { synchronized(covers) { covers[v.path] = it } }
+                if (b != null) put(v.key, b)
+            }
+        }
+    }
 
     // ── server ───────────────────────────────────────────────────────────────
 
@@ -393,7 +532,7 @@ class AppModel(private val app: Context) {
             val problem = withContext(Dispatchers.IO) {
                 try {
                     val metrics = app.resources.displayMetrics
-                    val report = Sync(o.store, o.files, a, Policy(p.autoDownload, p.capGb.toLong() shl 30, minOf(metrics.widthPixels, 1400))).run({ !me.isActive }) { step ->
+                    val report = Sync(o.store, o.files, a, Policy(p.autoDownload, p.capGb.toLong() shl 30, minOf(metrics.widthPixels, 1400)), openBook = { b -> runCatching { OpenBook.file(app, b.path, b.card) }.getOrNull() }).run({ !me.isActive }) { step ->
                         // The panel cannot follow every article: once in two seconds is plenty.
                         val t = SystemClock.elapsedRealtime()
                         if (t - shown > 2_000) { shown = t; scope.launch { if (me.isActive) { progress = step; revision++ } } }
@@ -410,7 +549,7 @@ class AppModel(private val app: Context) {
             if (gate != Gate.OPEN) return@launch
             syncError = problem?.let { explain(it) }.orEmpty()
             if (problem is NotPaired) paired = false
-            if (problem == null) lastSync = Instant.now().toString()
+            if (problem == null) { lastSync = Instant.now().toString(); pawnTooOld = read { it.store.books.tooOld } ?: false }
             revision++
             if (again) { again = false; syncSoon(500) }
         }
@@ -431,7 +570,7 @@ class AppModel(private val app: Context) {
         val o = vault.opened ?: return "The vault is locked."
         val a = api() ?: return "Pair with Pawn to get this article."
         return withContext(Dispatchers.IO) {
-            try { Sync(o.store, o.files, a).download(item.id); null } catch (e: Exception) { explain(e) }
+            try { o.store.wanted(item.id); Sync(o.store, o.files, a).download(item.id); null } catch (e: Exception) { explain(e) }
         }.also { revision++ }
     }
 
@@ -454,12 +593,13 @@ class AppModel(private val app: Context) {
             m("auto") != "false", m("cap").toIntOrNull() ?: d.capGb, m("idle").toIntOrNull() ?: d.idleMinutes, m("clean").toIntOrNull() ?: d.cleanEvery,
             m("lang"), m("voice"), m("speed").toFloatOrNull() ?: 1f, m("wide_notes") != "false",
             m("pin_tries").toIntOrNull()?.takeIf { it in PinLock.CHOICES } ?: d.pinTries,
+            Sort.entries.firstOrNull { it.name == m("sort") } ?: d.sort,
         )
     }
 
     private fun writePrefs(s: Store, p: Prefs) = mapOf(
         "size" to p.style.size, "mono" to p.style.mono, "margin_right" to p.style.marginRight, "margin" to p.style.margin, "auto" to p.autoDownload,
-        "cap" to p.capGb, "idle" to p.idleMinutes, "clean" to p.cleanEvery, "lang" to p.lang, "voice" to p.voice, "speed" to p.speed, "wide_notes" to p.wideNotes, "pin_tries" to p.pinTries,
+        "cap" to p.capGb, "idle" to p.idleMinutes, "clean" to p.cleanEvery, "lang" to p.lang, "voice" to p.voice, "speed" to p.speed, "wide_notes" to p.wideNotes, "pin_tries" to p.pinTries, "sort" to p.sort.name,
     ).forEach { (k, v) -> s.setMeta("pref.$k", v.toString()) }
 
     private companion object {

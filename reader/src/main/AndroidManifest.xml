@@ -7,7 +7,14 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- The device's own books, read where they are. Android 10 asks for the first, later ones for the second.
+         Asked for when the user opens that shelf, not before. -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-feature android:name="android.hardware.fingerprint" android:required="false" />
+
+    <!-- BOOX's own library: titles, authors and what was read there. Read only. -->
+    <queries><provider android:authorities="com.onyx.content.database.ContentProvider" /></queries>
 
     <!-- Nothing leaves the vault by itself: no cloud backup, no device transfer. Cleartext is for a home
          server without TLS, and the app asks before it uses it. -->
@@ -20,6 +27,7 @@
         android:dataExtractionRules="@xml/no_backup"
         android:usesCleartextTraffic="true"
         android:largeHeap="true"
+        android:requestLegacyExternalStorage="true"
         android:theme="@style/Reader">
 
         <activity

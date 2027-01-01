@@ -11,12 +11,17 @@ import android.text.style.MetricAffectingSpan
 import com.pawnai.reader.R
 import com.pawnai.reader.core.Article
 import com.pawnai.reader.core.Block
+import com.pawnai.reader.core.Box
+import com.pawnai.reader.core.Epub
 import com.pawnai.reader.core.Kind
 import com.pawnai.reader.core.Page
+import com.pawnai.reader.core.PageLine
 import com.pawnai.reader.core.Paginator
+import com.pawnai.reader.core.Printed
 import com.pawnai.reader.core.Row
 import com.pawnai.reader.core.Style
 import java.util.Locale
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -32,25 +37,96 @@ class Fonts(context: Context) {
 }
 
 /** The page in pixels: text column and writing margin. */
-class Geometry(val width: Int, val height: Int, val density: Float, style: PageStyle) {
-    val pad = 18 * density
-    private val outer = 26 * density
-    private val gutter = 18 * density
-    private val edge = 12 * density
-    val marginWidth = style.margin * density
-    val textWidth = (width - outer - gutter - marginWidth - edge).toInt()
-    val textLeft = if (style.marginRight) outer else edge + marginWidth + gutter
-    val marginLeft = if (style.marginRight) outer + textWidth + gutter else edge
-    val marginRight = style.marginRight
+class Geometry(
+    val width: Int, val height: Int, val density: Float, val pad: Float,
+    val textLeft: Float, val textWidth: Int, val marginLeft: Float, val marginWidth: Float, val marginRight: Boolean,
+) {
     val textHeight = height - 2 * pad
+
+    companion object {
+        operator fun invoke(width: Int, height: Int, density: Float, style: PageStyle): Geometry {
+            val outer = 26 * density
+            val gutter = 18 * density
+            val edge = 12 * density
+            val margin = style.margin * density
+            val text = (width - outer - gutter - margin - edge).toInt()
+            return Geometry(
+                width, height, density, 18 * density, if (style.marginRight) outer else edge + margin + gutter, text,
+                if (style.marginRight) outer + text + gutter else edge, margin, style.marginRight,
+            )
+        }
+    }
+}
+
+/** What the page view shows: an article set for this screen, or the pages of a PDF as they were printed. */
+interface Leaves {
+    val article: Article
+    val count: Int
+    fun geometry(page: Int): Geometry
+    /** Where a page starts in the article, and the page that shows a place of it. */
+    fun offset(page: Int): Int
+    fun pageOf(offset: Int): Int
+    /** How long it is, in what [offset] counts. */
+    val total: Int get() = article.text.length
+    /** The lines of a page in dp, for the pen. */
+    fun lines(page: Int): List<PageLine>
+    /** Left and right of display chars [from, to) of a line, in px. */
+    fun span(page: Int, line: PageLine, from: Int, to: Int): Pair<Float, Float>
+    fun printed(page: Int): Printed? = null
+    /** Where a tap at a place in px leads. */
+    fun link(page: Int, x: Float, y: Float): String? = null
 }
 
 /** A laid out article: a layout per text block, and the pages. */
-class Laid(val article: Article, val geometry: Geometry, val style: PageStyle, val layouts: List<StaticLayout?>, val indents: List<Float>, val pages: List<Page>) {
+class Laid(override val article: Article, val geometry: Geometry, val style: PageStyle, val layouts: List<StaticLayout?>, val indents: List<Float>, val pages: List<Page>) : Leaves {
+    override val count get() = pages.size
+    override fun geometry(page: Int) = geometry
     fun left(block: Int) = geometry.textLeft + indents[block]
-    /** Where page [i] starts in the article. */
-    fun offset(i: Int): Int = pages[i].rows.firstOrNull { article.blocks[it.row.block].root.isNotEmpty() }?.row
-        ?.let { article.blocks[it.block].root.getOrElse(it.start) { 0 } } ?: if (i == 0) 0 else offset(i - 1)
+
+    override fun offset(page: Int): Int = pages[page].rows.firstOrNull { article.blocks[it.row.block].root.isNotEmpty() }?.row
+        ?.let { article.blocks[it.block].root.getOrElse(it.start) { 0 } } ?: if (page == 0) 0 else offset(page - 1)
+    override fun pageOf(offset: Int) = Paginator.pageOf(pages, article, offset)
+
+    override fun lines(page: Int): List<PageLine> {
+        val d = geometry.density
+        val out = ArrayList<PageLine>()
+        for (r in pages[page].rows) {
+            val lay = layouts[r.row.block]
+            val b = article.blocks[r.row.block]
+            if (lay == null || b.kind == Kind.IMAGE || b.text.isEmpty()) continue
+            val n = lay.getLineForOffset(r.row.start)
+            val left = left(r.row.block)
+            val top = geometry.pad + r.top
+            var end = r.row.end
+            while (end > r.row.start && b.text[end - 1].isWhitespace()) end--
+            if (end == r.row.start) continue
+            out += PageLine(
+                r.row.block, r.row.start, end,
+                Box((left + lay.getLineLeft(n)) / d, top / d, (left + lay.getLineRight(n)) / d, (top + r.row.height) / d),
+                (top + lay.getLineBaseline(n) - lay.getLineTop(n)) / d,
+            ) { x -> lay.getOffsetForHorizontal(n, x * d - left).coerceIn(r.row.start, end) }
+        }
+        return out
+    }
+
+    override fun span(page: Int, line: PageLine, from: Int, to: Int): Pair<Float, Float> {
+        val lay = layouts[line.block]!!
+        val left = left(line.block)
+        val x0 = left + lay.getPrimaryHorizontal(from)
+        val x1 = if (to >= line.end) line.box.right * geometry.density else left + lay.getPrimaryHorizontal(to)
+        return min(x0, x1) to max(x0, x1)
+    }
+
+    override fun link(page: Int, x: Float, y: Float): String? {
+        val d = geometry.density
+        val on = lines(page).firstOrNull { y / d in it.box.top..it.box.bottom } ?: return null
+        // A footnote's number is smaller than a finger: the nearest link within reach counts.
+        return article.blocks[on.block].spans.filter { it.style == Style.LINK && (it.href.startsWith("http") || it.href.startsWith(Epub.SCHEME)) && it.start < on.end && on.start < it.end }
+            .map { s -> s.href to span(page, on, max(s.start, on.start), min(s.end, on.end)).let { (l, r) -> max(0f, max(l - x, x - r)) } }
+            .filter { it.second < REACH * d }.minByOrNull { it.second }?.first
+    }
+
+    private companion object { const val REACH = 14f }
 }
 
 class Typesetter(private val fonts: Fonts) {

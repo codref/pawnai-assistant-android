@@ -19,6 +19,8 @@ awsSdkKotlin = "1.4.74"
 osmdroid = "6.1.20"
 coil = "3.1.0"
 commonmark = "0.33.0"
+jsoup = "1.24.1"
+pdfium = "1.0.32"
 bouncycastle = "1.87"
 tink = "1.24.0"
 sqlcipher = "4.22.0"
@@ -60,6 +62,8 @@ commonmark = { module = "org.commonmark:commonmark", version.ref = "commonmark" 
 commonmark-tables = { module = "org.commonmark:commonmark-ext-gfm-tables", version.ref = "commonmark" }
 commonmark-strikethrough = { module = "org.commonmark:commonmark-ext-gfm-strikethrough", version.ref = "commonmark" }
 commonmark-autolink = { module = "org.commonmark:commonmark-ext-autolink", version.ref = "commonmark" }
+pdfium-android = { module = "io.legere:pdfiumandroid", version.ref = "pdfium" }
+jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
 bouncycastle = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncycastle" }
 tink-jvm = { module = "com.google.crypto.tink:tink", version.ref = "tink" }
 tink-android = { module = "com.google.crypto.tink:tink-android", version.ref = "tink" }

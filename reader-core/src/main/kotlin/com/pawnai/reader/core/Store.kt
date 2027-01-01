@@ -22,7 +22,18 @@ interface Db : AutoCloseable {
 /** An edit waiting for the server. [seq] changes when a newer edit replaces it. */
 data class Pending(val seq: Long, val op: String, val key: String, val body: JsonObject, val error: String = "")
 
-enum class Shelf { UNREAD, DEVICE, ANNOTATED, READ, ALL }
+/** [REMOVED]: what the user took off this reader. No other shelf shows those. */
+enum class Shelf { UNREAD, DEVICE, ANNOTATED, READ, ALL, REMOVED }
+
+enum class Sort {
+    /** Saved last, first. */
+    NEWEST,
+    LAST_READ,
+    /** Finished ones, then those begun, the furthest read first. */
+    READ_FIRST,
+    /** Not begun, then those begun, then finished ones. */
+    UNREAD_FIRST,
+}
 
 /**
  * Everything the reader keeps, in one encrypted database: the list, the articles, the marks, and the edits the
@@ -36,28 +47,55 @@ class Store(private val db: Db, private val clock: () -> String) {
             SCHEMA.forEach { db.exec(it) }
             db.exec("PRAGMA user_version = 1")
         }
+        if (version < 2) db.transaction {
+            db.exec("ALTER TABLE items ADD COLUMN removed INTEGER NOT NULL DEFAULT 0")
+            db.exec("PRAGMA user_version = 2")
+        }
+        if (version < 3) db.transaction {
+            db.exec("ALTER TABLE items ADD COLUMN list_only INTEGER NOT NULL DEFAULT 0")
+            db.exec("PRAGMA user_version = 3")
+        }
+        if (version < 4) db.transaction {
+            BookStore.SCHEMA.forEach { db.exec(it) }
+            db.exec("PRAGMA user_version = 4")
+        }
+        if (version < 5) db.transaction {
+            BookStore.PLACES.forEach { db.exec(it) }
+            db.exec("PRAGMA user_version = 5")
+        }
     }
+
+    /** The device's own files. */
+    val books = BookStore(this, db, clock)
 
     // ── items ──
 
-    fun items(shelf: Shelf, collection: String = ""): List<Item> {
+    fun items(shelf: Shelf, collection: String = "", sort: Sort = Sort.NEWEST): List<Item> {
         val where = when (shelf) {
             Shelf.UNREAD -> "i.status NOT IN ('read', 'archived')"
             Shelf.DEVICE -> "i.saved_text <> ''"
             Shelf.ANNOTATED -> "EXISTS (SELECT 1 FROM annotations a WHERE a.item_id = i.id)"
             Shelf.READ -> "i.status = 'read'"
-            Shelf.ALL -> "1 = 1"
-        }
-        return if (collection.isEmpty()) select("WHERE $where ORDER BY i.saved_at DESC, i.id")
+            Shelf.ALL, Shelf.REMOVED -> "1 = 1"
+        } + " AND i.removed = " + if (shelf == Shelf.REMOVED) 1 else 0
+        val newest = if (collection.isEmpty()) select("WHERE $where ORDER BY i.saved_at DESC, i.id")
         else select("WHERE $where AND i.collection = ? ORDER BY i.saved_at DESC, i.id", collection)
+        // Sorting keeps the order of equals: the newest first among them.
+        return when (sort) {
+            Sort.NEWEST -> newest
+            Sort.LAST_READ -> newest.sortedByDescending { it.lastRead }
+            Sort.READ_FIRST -> newest.sortedWith(compareByDescending<Item> { it.readShare }.thenByDescending { it.lastRead })
+            Sort.UNREAD_FIRST -> newest.sortedBy { it.readShare }
+        }
     }
 
     fun item(id: String): Item? = select("WHERE i.id = ?", id).firstOrNull()
 
-    fun byIds(ids: List<String>): List<Item> = ids.mapNotNull(::item)
+    /** Those of [ids] that are on a shelf here, in that order. */
+    fun byIds(ids: List<String>): List<Item> = ids.mapNotNull(::item).filter { !it.removed }
 
     fun collections(): List<Pair<String, Int>> =
-        db.query("SELECT collection, COUNT(*) FROM items WHERE collection <> '' GROUP BY collection ORDER BY collection") { it.text(0) to it.long(1).toInt() }
+        db.query("SELECT collection, COUNT(*) FROM items WHERE collection <> '' AND removed = 0 GROUP BY collection ORDER BY collection") { it.text(0) to it.long(1).toInt() }
 
     fun revs(): Map<String, String> = db.query("SELECT id, rev FROM items") { it.text(0) to it.text(1) }.toMap()
 
@@ -77,12 +115,15 @@ class Store(private val db: Db, private val clock: () -> String) {
         for (t in listOf("articles", "files", "annotations")) db.exec("DELETE FROM $t WHERE item_id = ?", id)
         db.exec("DELETE FROM items WHERE id = ?", id)
         db.exec("DELETE FROM search WHERE id = ?", id)
+        setReduced(id, false)
         gone
     }
 
     fun setStatus(id: String, status: String) = db.transaction {
         val o = json(id) ?: return@transaction
-        write(id, o.with("status", JsonPrimitive(status)))
+        // As the server does it, so that the order by reading is right before the next sync.
+        val at = if (status == "unread") "" else o.str("read_at").orEmpty().ifEmpty { if (status == "read") clock() else "" }
+        write(id, o.with("status", JsonPrimitive(status)).with("read_at", JsonPrimitive(at)))
         queue("item.status", id, mapOf("item_id" to JsonPrimitive(id), "status" to JsonPrimitive(status)))
     }
 
@@ -112,8 +153,8 @@ class Store(private val db: Db, private val clock: () -> String) {
     }
 
     private fun select(tail: String, vararg args: Any?): List<Item> = db.query(
-        "SELECT i.json, i.saved_text, i.saved_audio, (SELECT COUNT(*) FROM annotations a WHERE a.item_id = i.id) FROM items i $tail", *args,
-    ) { Item.of(PawnHttp.parse(it.text(0)), it.text(1), it.text(2), it.long(3).toInt()) }
+        "SELECT i.json, i.saved_text, i.saved_audio, (SELECT COUNT(*) FROM annotations a WHERE a.item_id = i.id), i.removed, i.list_only FROM items i $tail", *args,
+    ) { Item.of(PawnHttp.parse(it.text(0)), it.text(1), it.text(2), it.long(3).toInt(), it.long(4) != 0L, it.long(5) != 0L) }
 
     // ── articles and files ──
 
@@ -137,6 +178,33 @@ class Store(private val db: Db, private val clock: () -> String) {
         gone
     }
 
+    /**
+     * Takes an article off this reader for good: no shelf, search or list of marks shows it and no sync fetches it.
+     * Its row stays, or the next sync would take it for a new one, and so do its marks, which are Pawn's too: those
+     * not sent yet still go up. Returns the files to delete.
+     */
+    fun remove(id: String): List<String> = db.transaction {
+        db.exec("UPDATE items SET removed = 1 WHERE id = ?", id)
+        setMeta(Sync.wantAudio(id), "")
+        setReduced(id, false)
+        forgetArticle(id)
+    }
+
+    /** Back on its shelves; its text comes with the next sync, or when it is opened. */
+    fun restore(id: String) = db.exec("UPDATE items SET removed = 0, list_only = 0 WHERE id = ?", id)
+
+    /** Keeps an article on the list only: its text leaves, and a sync does not fetch it. Returns the files to delete. */
+    fun unload(id: String): List<String> = db.transaction {
+        db.exec("UPDATE items SET list_only = 1 WHERE id = ?", id)
+        setMeta(Sync.wantAudio(id), "")
+        forgetArticle(id)
+    }
+
+    /** The user wants its text here again: this download, or the next sync's, may keep it. */
+    fun wanted(id: String) = db.exec("UPDATE items SET list_only = 0 WHERE id = ?", id)
+
+    fun removedCount(): Int = db.query("SELECT COUNT(*) FROM items WHERE removed = 1") { it.long(0).toInt() }.first()
+
     /** Address → file name of the pictures, and "audio" → the narration. */
     fun files(id: String): Map<String, String> = db.query("SELECT src, name FROM files WHERE item_id = ?", id) { it.text(0) to it.text(1) }.toMap()
 
@@ -159,7 +227,16 @@ class Store(private val db: Db, private val clock: () -> String) {
 
     fun annotations(itemId: String): List<Annotation> = marks("WHERE a.item_id = ? ORDER BY a.created_at, a.id", itemId)
     fun annotation(id: String): Annotation? = marks("WHERE a.id = ?", id).firstOrNull()
-    fun recentAnnotations(limit: Int = 300): List<Annotation> = marks("ORDER BY a.created_at DESC, a.id LIMIT ?", limit)
+    fun recentAnnotations(limit: Int = 300): List<Annotation> =
+        marks("WHERE a.item_id NOT IN (SELECT id FROM items WHERE removed = 1) ORDER BY a.created_at DESC, a.id LIMIT ?", limit)
+    /** Per document: when it was last marked and last answered. */
+    fun markTimes(): Map<String, MarkTimes> = db.query("SELECT item_id, created_at, json FROM annotations") { Triple(it.text(0), it.text(1), PawnHttp.parse(it.text(2))) }
+        .groupBy { it.first }.mapValues { (_, list) ->
+            val made = list.maxOf { it.second }
+            val answers = list.filter { !it.third.str("answer_md").isNullOrBlank() }.map { it.third.str("updated_at") ?: it.second }
+            val answered = answers.maxOrNull().orEmpty()
+            MarkTimes(made, list.count { it.second.take(10) == made.take(10) }, answered, answers.count { it.take(10) == answered.take(10) })
+        }
     fun annotationRevs(): Map<String, String> = db.query("SELECT id, rev FROM annotations") { it.text(0) to it.text(1) }.toMap()
 
     private fun marks(tail: String, vararg args: Any?): List<Annotation> = db.query(
@@ -171,9 +248,15 @@ class Store(private val db: Db, private val clock: () -> String) {
         val old = annotation(a.id)
         val was = pending(a.id).firstOrNull { it.op == PUT }
         val json = annotationJson(a.copy(createdAt = a.createdAt.ifEmpty { clock() }, rev = old?.rev.orEmpty()))
-        store(a.id, a.itemId, old?.rev.orEmpty(), a.createdAt.ifEmpty { clock() }, json)
+        val out = Books.isBook(a.itemId) && !books.admit(a.itemId)
+        store(a.id, a.itemId, if (out) "" else old?.rev.orEmpty(), a.createdAt.ifEmpty { clock() }, json)
         // The text the server last had: what a later merge compares with, however many edits pile up here.
-        val base = was?.body?.str("base_body") ?: old?.body.orEmpty()
+        val base = was?.body?.str("base_body") ?: if (old?.rev.isNullOrEmpty()) "" else old.body
+        if (!out) queuePut(a, base)
+        index(a.itemId)
+    }
+
+    internal fun queuePut(a: Annotation, base: String) {
         queue(
             PUT, a.id,
             mapOf(
@@ -182,7 +265,23 @@ class Store(private val db: Db, private val clock: () -> String) {
                 "strokes" to (a.ink?.toJson() ?: JsonNull),
             ),
         )
-        index(a.itemId)
+        // A chat asked for about this mark comes after it.
+        pending(a.id).firstOrNull { it.op == CHAT }?.let { queue(CHAT, a.id, it.body) }
+    }
+
+    /**
+     * Opens a chat about an article, a book, or a mark in it, in the portal: now, or with the next sync. False when
+     * the user keeps the book out of Pawn.
+     */
+    fun discuss(itemId: String, annotationId: String = "", part: Int? = null): Boolean = db.transaction {
+        if (Books.isBook(itemId) && !books.admit(itemId)) return@transaction false
+        val body = buildMap<String, JsonElement> {
+            put("item_id", JsonPrimitive(itemId))
+            if (annotationId.isNotEmpty()) put("annotation_id", JsonPrimitive(annotationId))
+            part?.let { put("part", JsonPrimitive(it)) }
+        }
+        queue(CHAT, annotationId.ifEmpty { itemId }, body)
+        true
     }
 
     fun delete(id: String) = db.transaction {
@@ -192,7 +291,9 @@ class Store(private val db: Db, private val clock: () -> String) {
         db.exec("DELETE FROM outbox WHERE key = ?", id)
         // A put may be on its way right now, so the server is told even about a mark it should not know.
         val base = was?.body?.str("base_body") ?: old.body
-        queue(DELETE, id, mapOf("id" to JsonPrimitive(id), "base_body" to JsonPrimitive(base)))
+        // Pawn never knew the marks of a book it does not have.
+        val told = !Books.isBook(old.itemId) || books.get(old.itemId)?.linked != false
+        if (told) queue(DELETE, id, mapOf("id" to JsonPrimitive(id), "item_id" to JsonPrimitive(old.itemId), "base_body" to JsonPrimitive(base)))
         index(old.itemId)
     }
 
@@ -239,13 +340,22 @@ class Store(private val db: Db, private val clock: () -> String) {
 
     // ── outbox ──
 
-    private fun queue(op: String, key: String, body: Map<String, JsonElement>) {
+    /** The marks of [item] are no longer in Pawn. */
+    internal fun forgetRevs(item: String) = annotations(item).forEach { store(it.id, item, "", it.createdAt, annotationJson(it.copy(rev = ""))) }
+
+    /** Nothing about [item] is to be sent any more. */
+    internal fun dropQueued(item: String) =
+        db.exec("DELETE FROM outbox WHERE key = ? OR key IN (SELECT id FROM annotations WHERE item_id = ?) OR json LIKE ?", item, item, "%\"item_id\":\"$item\"%")
+
+    internal fun queue(op: String, key: String, body: Map<String, JsonElement>) {
         db.exec("DELETE FROM outbox WHERE op = ? AND key = ?", op, key)
         db.exec("INSERT INTO outbox (op, key, json, error) VALUES (?, ?, ?, '')", op, key, JsonObject(body + ("op" to JsonPrimitive(op))).toString())
     }
 
     /** Edits to send, oldest first. */
-    fun outbox(limit: Int = 100): List<Pending> = waiting("WHERE error = '' ORDER BY seq LIMIT ?", limit)
+    fun outbox(limit: Int = 100): List<Pending> = waiting("WHERE error = '' ${if (books.possible) "" else "AND NOT ($BOOKISH)"} ORDER BY seq LIMIT ?", limit)
+    /** Edits that wait for a newer Pawn, which knows books. */
+    fun held(): Int = if (books.possible) 0 else db.query("SELECT COUNT(*) FROM outbox WHERE $BOOKISH") { it.long(0).toInt() }.first()
     /** Edits the server refused. They stay until the user decides. */
     fun refused(): List<Pending> = waiting("WHERE error <> '' ORDER BY seq")
     fun unsent(): Int = db.query("SELECT COUNT(*) FROM outbox") { it.long(0).toInt() }.first()
@@ -259,6 +369,7 @@ class Store(private val db: Db, private val clock: () -> String) {
     fun discardRefused() = db.transaction {
         for (p in refused()) {
             if (p.op == PUT) db.exec("DELETE FROM annotations WHERE id = ? AND rev = ''", p.key)
+            if (p.op == BookStore.PUT) books.unlinked(p.key)
             sent(p.seq)
         }
     }
@@ -269,10 +380,16 @@ class Store(private val db: Db, private val clock: () -> String) {
 
     // ── search ──
 
-    private fun index(id: String) {
+    internal fun index(id: String) {
         db.exec("DELETE FROM search WHERE id = ?", id)
+        val notes by lazy { annotations(id).joinToString("\n") { a -> "${a.anchor?.exact.orEmpty()} ${a.body}" } }
+        if (Books.isBook(id)) {
+            // Not its text: that stays in the file.
+            val card = books.get(id)?.card ?: return
+            db.exec("INSERT INTO search (id, title, body, notes) VALUES (?, ?, '', ?)", id, card.title + "\n" + card.author, notes)
+            return
+        }
         val it = item(id) ?: return
-        val notes = annotations(id).joinToString("\n") { a -> "${a.anchor?.exact.orEmpty()} ${a.body}" }
         db.exec(
             "INSERT INTO search (id, title, body, notes) VALUES (?, ?, ?, ?)",
             id, listOf(it.title, it.site, it.author, it.tags.joinToString(" "), it.summary).joinToString("\n"), article(id)?.markdown.orEmpty(), notes,
@@ -280,14 +397,20 @@ class Store(private val db: Db, private val clock: () -> String) {
     }
 
     /** Best matches first; every word must appear, the last one may be unfinished. */
-    fun search(words: String): List<Item> {
+    fun search(words: String): List<Item> = byIds(searchIds(words))
+
+    internal fun searchIds(words: String): List<String> {
         val terms = words.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
         if (terms.isEmpty()) return emptyList()
         val match = terms.joinToString(" ") { "\"$it\"*" }
-        return byIds(db.query("SELECT id FROM search WHERE search MATCH ? ORDER BY bm25(search, 0, 8.0, 1.0, 4.0) LIMIT 200", match) { it.text(0) })
+        return db.query("SELECT id FROM search WHERE search MATCH ? AND id NOT IN (SELECT id FROM items WHERE removed = 1) ORDER BY bm25(search, 0, 8.0, 1.0, 4.0) LIMIT 200", match) { it.text(0) }
     }
 
     // ── settings and secrets ──
+
+    /** This article or book is read with nothing but its page on the screen. Only this device's business. */
+    fun reduced(id: String): Boolean = meta("reduced:$id") == "1"
+    fun setReduced(id: String, on: Boolean) = if (on) setMeta("reduced:$id", "1") else db.exec("DELETE FROM meta WHERE k = ?", "reduced:$id")
 
     fun meta(key: String): String = db.query("SELECT v FROM meta WHERE k = ?", key) { it.text(0) }.firstOrNull().orEmpty()
     fun setMeta(key: String, value: String) = db.exec("INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)", key, value)
@@ -298,6 +421,9 @@ class Store(private val db: Db, private val clock: () -> String) {
         const val AUDIO = "audio"
         const val PUT = "annotation.put"
         const val DELETE = "annotation.delete"
+        const val CHAT = "chat.open"
+        /** What only a Pawn that knows books understands. */
+        private const val BOOKISH = "op IN ('${BookStore.PUT}', '$CHAT') OR json LIKE '%\"item_id\":\"${Books.PREFIX}%'"
         private val SCHEMA = listOf(
             "CREATE TABLE items (id TEXT PRIMARY KEY, rev TEXT NOT NULL, json TEXT NOT NULL, status TEXT NOT NULL, collection TEXT NOT NULL, " +
                 "saved_at TEXT NOT NULL, saved_text TEXT NOT NULL DEFAULT '', saved_audio TEXT NOT NULL DEFAULT '')",

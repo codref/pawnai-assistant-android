@@ -54,6 +54,7 @@ class PenBench : ComponentActivity() {
                     override fun open(annotation: String) { Log.i("PenBench", "open ${annotation.take(4)}") }
                     override fun slip(note: Annotation) { slip = note }
                     override fun link(href: String) = Unit
+                    override fun middle() = Unit
                     override fun touched() = Unit
                 }
                 AndroidView({ view }, Modifier.fillMaxSize()) { it.show(laid, page, marks) }

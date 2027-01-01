@@ -2,11 +2,13 @@ package com.pawnai.reader.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -62,10 +64,11 @@ import com.pawnai.reader.ui.paper.Turner
 import com.pawnai.reader.ui.paper.tap
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class Panel { NONE, CONTENTS, LETTERS, LISTEN, NOTE, LINK }
+private enum class Panel { NONE, CONTENTS, LETTERS, LISTEN, NOTE, LINK, TALK }
 
 @Composable
 fun ReaderScreen(model: AppModel, at: Screen.Reader) {
@@ -81,6 +84,9 @@ fun ReaderScreen(model: AppModel, at: Screen.Reader) {
     var place by remember(at.id) { mutableIntStateOf(-1) }
     var marks by remember(at.id) { mutableStateOf<List<Annotation>>(emptyList()) }
     var panel by remember { mutableStateOf(Panel.NONE) }
+    /** The way through the article is open, since page [before]. */
+    var guide by remember(at.id) { mutableStateOf(false) }
+    var before by remember(at.id) { mutableIntStateOf(0) }
     var note by remember { mutableStateOf("") }
     var link by remember { mutableStateOf("") }
     /** The open post-it: a kept note, or one that is new until something is written. */
@@ -88,6 +94,10 @@ fun ReaderScreen(model: AppModel, at: Screen.Reader) {
     var picking by remember { mutableStateOf(false) }
     var writeOnly by remember { mutableStateOf(false) }
     var erasing by remember { mutableStateOf(false) }
+    /** Only the page and a thin line: kept for each article. [shown]: the controls lie over that page for a moment. */
+    var reduced by remember(at.id) { mutableStateOf(false) }
+    var shown by remember(at.id) { mutableStateOf(false) }
+    var ghosts by remember { mutableStateOf(false) }
     val files = remember(at.id) { mutableMapOf<String, String>() }
     val view = remember(at.id) { PageView(context, model.epd, model.fonts) }
 
@@ -96,6 +106,8 @@ fun ReaderScreen(model: AppModel, at: Screen.Reader) {
         item = it
         marks = model.annotations(at.id)
         if (article != null) return@LaunchedEffect
+        // Before the first page is set, or it would be set twice.
+        reduced = model.reduced(at.id)
         if (!it.onDevice) { error = ""; model.fetch(it)?.let { e -> error = e; return@LaunchedEffect } }
         val text = model.read { o -> files.putAll(o.store.files(at.id)); o.store.article(at.id) } ?: return@LaunchedEffect
         val parsed = withContext(Dispatchers.Default) { Article.parse(text.markdown) }
@@ -111,7 +123,9 @@ fun ReaderScreen(model: AppModel, at: Screen.Reader) {
     fun turn(by: Int) {
         val l = laid ?: return
         val next = (page + by).coerceIn(0, l.pages.size - 1)
-        if (next == page) return
+        // Past the end: there is nothing more to read, so what else can be done comes up.
+        if (next == page) { if (by > 0) shown = true; return }
+        if (!guide) shown = false
         page = next
         slip = null
         place = l.offset(next)
@@ -131,61 +145,98 @@ fun ReaderScreen(model: AppModel, at: Screen.Reader) {
             override fun open(annotation: String) { note = annotation; panel = Panel.NOTE }
             override fun slip(note: Annotation) { slip = note; picking = false; erasing = false }
             override fun link(href: String) { link = href; panel = Panel.LINK }
+            override fun middle() { if (guide) { guide = false; shown = false } else if (reduced) shown = !shown }
             override fun touched() = model.touched()
         }
         onDispose { model.onTurn = null; view.host = null; model.syncSoon(1_500) }
     }
 
+    fun guide(on: Boolean) { slip = null; guide = on; shown = on; before = page }
+    fun reduce(on: Boolean) { guide(false); reduced = on; ghosts = true; model.reduce(at.id, on) }
+    // Whatever comes up over the page takes the place of the controls.
+    LaunchedEffect(panel, slip) { if (panel != Panel.NONE || slip != null) shown = false }
+    LaunchedEffect(laid) { if (ghosts) { delay(200); ghosts = false; model.epd.clean(view) } }
+    BackHandler(reduced && shown) { shown = false }
+    BackHandler(guide) { guide(false) }
+    BackHandler(panel != Panel.NONE) { panel = Panel.NONE }
+
     Box(Modifier.fillMaxSize().background(Paper.Sheet)) {
-        Column {
-            PaperBar(item?.site?.ifBlank { null } ?: "Article", onBack = { model.go(Screen.Vault) }) {
-                IconButton(Icon.Pen, "Handwriting only", invert = true, on = writeOnly) { writeOnly = !writeOnly; erasing = false; picking = false }
-                IconButton(Icon.Eraser, "Eraser", invert = true, on = erasing) { erasing = !erasing; writeOnly = false; picking = false }
-                IconButton(Icon.Slip, "Post-it: then touch a line", invert = true, on = picking) { picking = !picking; erasing = false; writeOnly = false }
-                IconButton(Icon.Undo, "Undo the last mark", invert = true) { slip = null; view.undo() }
-                IconButton(Icon.Speaker, "Listen", invert = true, on = model.narrator.item == at.id && model.narrator.playing) { panel = Panel.LISTEN }
-                IconButton(Icon.Letters, "Text and page", invert = true) { panel = Panel.LETTERS }
-                IconButton(Icon.Contents, "Contents", invert = true) { panel = Panel.CONTENTS }
-            }
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                val w = constraints.maxWidth
-                val h = constraints.maxHeight
-                val style = model.prefs.style
-                LaunchedEffect(article, style, w, h) {
-                    val a = article ?: return@LaunchedEffect
-                    val l = withContext(Dispatchers.Default) {
-                        Typesetter(model.fonts).lay(a, Geometry(w, h, density, style), style, item?.let { lang }.orEmpty()) { src ->
-                            files[src]?.let { f -> model.picture(at.id, f) }?.let { b -> b.width to b.height }
-                        }
+        ReadingFrame(
+            reduced, shown,
+            bar = {
+                PaperBar(item?.site?.ifBlank { null } ?: "Article", onBack = { model.go(Screen.Vault) }) {
+                    IconButton(Icon.Pen, "Handwriting only", invert = true, on = writeOnly) { shown = false; writeOnly = !writeOnly; erasing = false; picking = false }
+                    IconButton(Icon.Eraser, "Eraser", invert = true, on = erasing) { shown = false; erasing = !erasing; writeOnly = false; picking = false }
+                    IconButton(Icon.Slip, "Post-it: then touch a line", invert = true, on = picking) { shown = false; picking = !picking; erasing = false; writeOnly = false }
+                    IconButton(Icon.Undo, "Undo the last mark", invert = true) { slip = null; view.undo() }
+                    IconButton(Icon.Chat, "Discuss in Pawn", invert = true) { panel = Panel.TALK }
+                    IconButton(Icon.Speaker, "Listen", invert = true, on = model.narrator.item == at.id && model.narrator.playing) { panel = Panel.LISTEN }
+                    IconButton(Icon.Letters, "Text and page", invert = true) { panel = Panel.LETTERS }
+                    IconButton(Icon.Contents, "Contents", invert = true) { panel = Panel.CONTENTS }
+                    IconButton(if (reduced) Icon.Full else Icon.Reduce, if (reduced) "Full view" else "Reduce the view", invert = true) { reduce(!reduced) }
+                }
+            },
+            foot = {
+                laid?.let { l ->
+                    val last = page == l.pages.size - 1
+                    if (last && item?.status == "unread") Row(Modifier.fillMaxWidth().padding(Space.s), horizontalArrangement = Arrangement.Center) {
+                        PaperButton("Done: mark as read", filled = true, icon = Icon.Check) { model.write { it.store.setStatus(at.id, "read") }; model.syncSoon(3_000); model.go(Screen.Vault) }
                     }
-                    laid = l
-                    page = if (place >= a.text.length) l.pages.size - 1 else Paginator.pageOf(l.pages, a, place)
-                }
-                if (error.isNotEmpty()) Nothing("Not on this device", error)
-                else if (laid == null) Nothing(if (article == null) "Fetching" else "Setting the page", item?.title.orEmpty())
-                else AndroidView({ view }, Modifier.fillMaxSize()) { v ->
-                    v.writeOnly = writeOnly
-                    v.erasing = erasing
-                    v.picking = picking
-                    v.marker?.wide = model.prefs.wideNotes
-                    v.cleanEvery = model.prefs.cleanEvery
-                    laid?.let { v.show(it, page, marks) }
-                }
-                slip?.takeIf { laid != null }?.let { s ->
-                    val kept = marks.firstOrNull { it.id == s.id }
-                    SlipLayer(
-                        view, model.epd, kept ?: s, onNote = { slip = it }, onTouched = model::touched,
-                        onDetails = if (kept != null) ({ slip = null; note = s.id; panel = Panel.NOTE }) else null, onClose = { slip = null },
+                    Meter((page + 1f) / l.pages.size, Modifier.height(5.dp))
+                    val title = item?.title.orEmpty()
+                    Turner(
+                        page, l.pages.size, middle = "PAGE ${page + 1} / ${l.pages.size}    ${percent(page + 1, l.pages.size)}", under = title.uppercase(),
+                        open = guide, onMiddle = { guide(!guide) }, onTurn = ::turn,
                     )
                 }
-            }
-            laid?.let { l ->
-                val last = page == l.pages.size - 1
-                if (last && item?.status == "unread") Row(Modifier.fillMaxWidth().padding(Space.s), horizontalArrangement = Arrangement.Center) {
-                    PaperButton("Done: mark as read", filled = true, icon = Icon.Check) { model.write { it.store.setStatus(at.id, "read") }; model.syncSoon(3_000); model.go(Screen.Vault) }
+            },
+            line = {
+                laid?.let { l -> ThinLine(page + 1, l.pages.size, listOfNotNull(toolSign(writeOnly, erasing, picking) { writeOnly = false; erasing = false; picking = false })) { guide(true) } }
+            },
+            navigator = if (!guide) null else ({
+                laid?.let { l ->
+                    val ticks = remember(l) { l.article.toc.map { t -> Tick(l.pages.indexOfFirst { p -> p.rows.any { it.row.block == t.block } }.coerceAtLeast(0) + 1, t.title, t.level - 1) } }
+                    val at = remember(l, marks) { marks.mapNotNull { a -> a.anchor?.let { Anchoring.locate(l.article.text, it) }?.let { l.pageOf(it.start) + 1 } }.sorted() }
+                    fun to(p: Int?): (() -> Unit)? = p?.let { { turn(it - 1 - page) } }
+                    Navigator(
+                        page + 1, l.pages.size, ticks.lastOrNull { it.page <= page + 1 }?.title.orEmpty(), ticks, at,
+                        chapters = Steps(to(ticks.lastOrNull { it.page <= page }?.page), to(ticks.firstOrNull { it.page > page + 1 }?.page)),
+                        marked = Steps(to(at.lastOrNull { it <= page }), to(at.firstOrNull { it > page + 1 })), inner = null,
+                        place = if (before != page) "Back to ${before + 1}" to { turn(before - page) } else null,
+                        onGo = { turn(it - 1 - page) }, onContents = { guide(false); panel = Panel.CONTENTS }, onClose = { guide(false) },
+                    )
                 }
-                Meter((page + 1f) / l.pages.size, Modifier.height(5.dp))
-                Turner(page, l.pages.size, onTurn = ::turn)
+            }),
+        ) {
+            val w = constraints.maxWidth
+            val h = constraints.maxHeight
+            val style = model.prefs.style
+            LaunchedEffect(article, style, w, h) {
+                val a = article ?: return@LaunchedEffect
+                val l = withContext(Dispatchers.Default) {
+                    Typesetter(model.fonts).lay(a, Geometry(w, h, density, style), style, item?.let { lang }.orEmpty()) { src ->
+                        files[src]?.let { f -> model.picture(at.id, f) }?.let { b -> b.width to b.height }
+                    }
+                }
+                laid = l
+                page = if (place >= a.text.length) l.pages.size - 1 else Paginator.pageOf(l.pages, a, place)
+            }
+            if (error.isNotEmpty()) Nothing("Not on this device", error)
+            else if (laid == null) Nothing(if (article == null) "Fetching" else "Setting the page", item?.title.orEmpty())
+            else AndroidView({ view }, Modifier.fillMaxSize()) { v ->
+                v.writeOnly = writeOnly
+                v.erasing = erasing
+                v.picking = picking
+                v.marker?.wide = model.prefs.wideNotes
+                v.cleanEvery = model.prefs.cleanEvery
+                laid?.let { v.show(it, page, marks) }
+            }
+            slip?.takeIf { laid != null }?.let { s ->
+                val kept = marks.firstOrNull { it.id == s.id }
+                SlipLayer(
+                    view, model.epd, kept ?: s, onNote = { slip = it }, onTouched = model::touched,
+                    onDetails = if (kept != null) ({ slip = null; note = s.id; panel = Panel.NOTE }) else null, onClose = { slip = null },
+                )
             }
         }
         val close = { panel = Panel.NONE }
@@ -193,6 +244,10 @@ fun ReaderScreen(model: AppModel, at: Screen.Reader) {
             Panel.NONE -> Unit
             Panel.CONTENTS -> ContentsSheet(laid, page, item, close) { p -> close(); turn(p - page) }
             Panel.LETTERS -> LettersSheet(model.prefs, close, model::change)
+            Panel.TALK -> Sheet("Discuss", close) {
+                PaperText("Opens a chat about this article in Pawn's portal, where you can go on at a keyboard.")
+                PaperButton("Discuss this article", filled = true, icon = Icon.Chat) { close(); model.discuss(at.id) }
+            }
             Panel.LISTEN -> item?.let { ListenSheet(model, it, close) }
             Panel.NOTE -> marks.firstOrNull { it.id == note }?.let { a ->
                 NoteSheet(model, a, view, close, onSlip = { close(); slip = a }) { e -> view.host?.edit(e); if (e is Edit.Drop) close() }
@@ -229,7 +284,7 @@ private fun ContentsSheet(l: Laid?, page: Int, item: Item?, onClose: () -> Unit,
 }
 
 @Composable
-private fun LettersSheet(p: Prefs, onClose: () -> Unit, onChange: (Prefs) -> Unit) = Sheet("Text and page", onClose) {
+internal fun LettersSheet(p: Prefs, onClose: () -> Unit, onChange: (Prefs) -> Unit) = Sheet("Text and page", onClose) {
     PaperText("SIZE", PaperType.micro)
     Choice(listOf(15f, 16.5f, 18f, 20f, 23f, 27f).mapIndexed { i, s -> s to "${i + 1}" }, p.style.size) { onChange(p.copy(style = p.style.copy(size = it))) }
     PaperText("FACE", PaperType.micro)
@@ -246,18 +301,19 @@ private fun LettersSheet(p: Prefs, onClose: () -> Unit, onChange: (Prefs) -> Uni
 }
 
 /** One mark: its passage, what Pawn read in the handwriting, the answer to a "?", and where it can go. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun NoteSheet(model: AppModel, a: Annotation, view: PageView, onClose: () -> Unit, onSlip: () -> Unit, onEdit: (Edit) -> Unit) = Sheet(if (a.noteOnly) "Note" else "Highlight", onClose) {
+internal fun NoteSheet(model: AppModel, a: Annotation, view: PageView, onClose: () -> Unit, onSlip: () -> Unit, onEdit: (Edit) -> Unit) = Sheet(if (a.noteOnly) "Note" else "Highlight", onClose) {
     var text by remember(a.id) { mutableStateOf(a.body) }
     var boards by remember { mutableStateOf<List<Pair<String, String>>?>(null) }
     val scope = rememberCoroutineScope()
-    a.anchor?.let { PaperText("“${it.exact}”", PaperType.lead, lines = 5) }
+    a.anchor?.exact?.ifBlank { null }?.let { PaperText("“$it”", PaperType.lead, lines = 5) }
     // Only where the note starts on this page: elsewhere its lines are out of sight.
     view.lines(a)?.let { lines ->
         if (a.noteOnly) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
             PaperText("BELONGS TO ${linesText(lines.first)}", PaperType.micro, Modifier.weight(1f))
             LineStepper(lines) { view.cover(a, it) }
-            if (a.ink?.slip == false) PaperButton("Beside it") { view.cover(a, 0) }
+            if (a.ink != null && !a.slip) PaperButton("Beside it") { view.cover(a, 0) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
             PaperButton(if (a.ink == null) "Post-it" else "Write more", icon = Icon.Slip, onTap = onSlip)
@@ -279,11 +335,12 @@ private fun NoteSheet(model: AppModel, a: Annotation, view: PageView, onClose: (
         "queued", "working" -> PaperText("Pawn is working on your question.", PaperType.micro)
         "failed" -> PaperText("Pawn could not answer. Change the question to ask again.", PaperType.micro)
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalArrangement = Arrangement.spacedBy(Space.s)) {
         PaperButton("Save", filled = true, enabled = text != a.body) { onEdit(Edit.Put(a.copy(body = text.trim(), inkState = if (a.ink != null && text.isNotBlank()) "done" else a.inkState))); model.syncSoon(1_000); onClose() }
         PaperButton("Board", icon = Icon.Board, enabled = a.rev.isNotEmpty() && model.online) {
             scope.launch { boards = withContext(Dispatchers.IO) { runCatching { model.api()?.boards() }.getOrNull() }.orEmpty() }
         }
+        PaperButton("Discuss", icon = Icon.Chat) { model.discuss(a.itemId, a.id); onClose() }
         PaperButton("Delete", icon = Icon.Trash) { onEdit(Edit.Drop(a.id)) }
     }
     boards?.let { list ->
@@ -301,7 +358,7 @@ private fun ListenSheet(model: AppModel, item: Item, onClose: () -> Unit) = Shee
     var wanted by remember { mutableStateOf(false) }
     LaunchedEffect(model.revision) { wanted = model.read { it.store.meta(Sync.wantAudio(item.id)) } == "1" }
     // While Pawn is making it, look again now and then.
-    LaunchedEffect(wanted, item.audioHere) { while (wanted && !item.audioHere) { kotlinx.coroutines.delay(20_000); model.sync() } }
+    LaunchedEffect(wanted, item.audioHere) { while (wanted && !item.audioHere) { delay(20_000); model.sync() } }
     if (item.audioHere) {
         val mine = n.item == item.id
         val at = if (mine) n.position else item.playPosition.toFloat()

@@ -9,6 +9,8 @@ dependencies {
     implementation(libs.commonmark.tables)
     implementation(libs.commonmark.strikethrough)
     implementation(libs.commonmark.autolink)
+    // XHTML inside EPUB files.
+    implementation(libs.jsoup)
     implementation(libs.bouncycastle)
     // The app brings tink-android, which holds the same classes.
     compileOnly(libs.tink.jvm)

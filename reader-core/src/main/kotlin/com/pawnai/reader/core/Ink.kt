@@ -40,6 +40,8 @@ class Stroke(val points: FloatArray) {
 
     fun moved(dx: Float, dy: Float) = Stroke(FloatArray(points.size) { points[it] + when (it % 3) { 0 -> dx; 1 -> dy; else -> 0f } })
 
+    fun scaled(k: Float) = if (k == 1f) this else Stroke(FloatArray(points.size) { if (it % 3 == 2) points[it] else points[it] * k })
+
     /** True when ([px], [py]) is within [reach] of the line. */
     fun near(px: Float, py: Float, reach: Float): Boolean {
         if (!box.grown(reach).touches(Box(px, py, px, py))) return false
@@ -116,12 +118,15 @@ sealed interface Mark {
  * a flat stroke along a text line highlights those words; a tall one at the text's edge highlights those lines;
  * everything else is a note. All limits are in dp, so they hold on any panel.
  */
-class Recognizer(private val lines: List<PageLine>, private val text: Box, /** The margin is right of the text. */ private val marginRight: Boolean) {
+class Recognizer(
+    private val lines: List<PageLine>, private val text: Box, /** The margin is right of the text. */ private val marginRight: Boolean,
+    /** A page as it was printed: there may be columns, each with edges of its own. */ private val printed: Boolean = false,
+) {
 
     fun read(s: Stroke, writing: Boolean = false): Mark {
         if (!writing) underline(s)?.let { return it }
         if (!writing) bar(s)?.let { return it }
-        return Mark.Writing(nearest(s.box.midY))
+        return Mark.Writing(nearest(s.box.midY, (s.box.left + s.box.right) / 2))
     }
 
     private fun underline(s: Stroke): Mark.Highlight? {
@@ -142,13 +147,17 @@ class Recognizer(private val lines: List<PageLine>, private val text: Box, /** T
         val b = s.box
         val edge = if (marginRight) text.right else text.left
         if (b.height < 22f || b.width > max(7f, b.height * 0.18f) || s.length > b.height * 1.4f) return null
-        if (abs((b.left + b.right) / 2 - edge) > 26f) return null
-        val hit = lines.filter { it.box.midY in b.top..b.bottom }
-        if (hit.isEmpty() || b.height < hit.first().box.height * 1.1f) return null
+        val x = (b.left + b.right) / 2
+        if (!printed && abs(x - edge) > 26f) return null
+        val hit = lines.filter { it.box.midY in b.top..b.bottom && (!printed || abs(x - it.box.left) < 16f || abs(x - it.box.right) < 16f) }
+        if (hit.isEmpty() || b.height < hit.first().box.height * (if (printed) 1.8f else 1.1f)) return null
         return Mark.Highlight(hit.first(), hit.first().start, hit.last(), hit.last().end)
     }
 
-    fun nearest(y: Float): PageLine? = lines.minByOrNull { if (y in it.box.top..it.box.bottom) 0f else min(abs(y - it.box.top), abs(y - it.box.bottom)) }
+    /** The line at this height; of two beside each other, the one closer to [x]. */
+    fun nearest(y: Float, x: Float): PageLine? = lines.minWithOrNull(
+        compareBy<PageLine> { if (y in it.box.top..it.box.bottom) 0f else min(abs(y - it.box.top), abs(y - it.box.bottom)) }.thenBy { max(0f, max(it.box.left - x, x - it.box.right)) },
+    )
 }
 
 object Passage {

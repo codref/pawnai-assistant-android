@@ -208,10 +208,23 @@ fun Sheet(title: String, onClose: () -> Unit, content: @Composable ColumnScope.(
 
 /** Page buttons under a list. Lists turn pages: nothing scrolls on e-ink. */
 @Composable
-fun Turner(page: Int, pages: Int, modifier: Modifier = Modifier, middle: String = "", onTurn: (Int) -> Unit) {
+fun Turner(
+    page: Int, pages: Int, modifier: Modifier = Modifier, middle: String = "", under: String = "", open: Boolean = false, onMiddle: (() -> Unit)? = null,
+    back: Pair<String, () -> Unit>? = null, onTurn: (Int) -> Unit,
+) {
     Row(modifier.fillMaxWidth().height(56.dp).drawBehind { drawLine(Paper.Ink, Offset.Zero, Offset(size.width, 0f), 1.6.dp.toPx()) }, verticalAlignment = Alignment.CenterVertically) {
         IconButton(Icon.Back, "Previous page", Modifier.padding(start = Space.s), enabled = page > 0) { onTurn(-1) }
-        PaperText(middle.ifEmpty { "${page + 1} / ${maxOf(1, pages)}" }, PaperType.label, Modifier.weight(1f), lines = 1, align = TextAlign.Center)
+        // The way back to a place that was left, where the thumb is.
+        if (back != null) PaperButton(back.first, icon = Icon.Undo, onTap = back.second)
+        val text = middle.ifEmpty { "${page + 1} / ${maxOf(1, pages)}" }
+        if (onMiddle == null) PaperText(text, PaperType.label, Modifier.weight(1f), lines = 1, align = TextAlign.Center)
+        else Row(Modifier.weight(1f).height(56.dp).tap("Go to a page or chapter", onTap = onMiddle), horizontalArrangement = Arrangement.spacedBy(Space.m, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.background(if (open) Paper.Ink else Paper.Sheet, SmallCut).padding(Space.xs)) { PaperIcon(Icon.Ruler, color = if (open) Paper.Sheet else Paper.Ink) }
+            Column(Modifier.weight(1f, fill = false)) {
+                PaperText(text, PaperType.label, lines = 1)
+                if (under.isNotEmpty()) PaperText(under, PaperType.micro, lines = 1)
+            }
+        }
         IconButton(Icon.Next, "Next page", Modifier.padding(end = Space.s), enabled = page < pages - 1) { onTurn(1) }
     }
 }

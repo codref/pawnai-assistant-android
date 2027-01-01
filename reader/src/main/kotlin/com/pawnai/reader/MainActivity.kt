@@ -26,7 +26,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.PlatformTextInputMethodRequest
+import com.pawnai.reader.ui.BookScreen
 import com.pawnai.reader.ui.CoverPage
+import com.pawnai.reader.ui.DeviceScreen
+import com.pawnai.reader.ui.DeviceState
+import com.pawnai.reader.ui.HomeScreen
+import com.pawnai.reader.ui.HomeState
 import com.pawnai.reader.ui.MarksScreen
 import com.pawnai.reader.ui.PassphraseScreen
 import com.pawnai.reader.ui.PinScreen
@@ -73,7 +78,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         model.front = true
-        if (model.gate == Gate.OPEN) { model.covered = false; model.touched() }
+        if (model.gate == Gate.OPEN) { model.covered = false; model.touched(); model.lookForBooks() }
     }
 
     override fun onUserInteraction() = model.touched()
@@ -91,6 +96,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun Root(model: AppModel) {
     val vault = remember { VaultState() }
+    val home = remember { HomeState() }
+    val device = remember { DeviceState() }
     // Our own idle lock must come before the device's sleep: it paints the cover, sleep would keep the page. And a
     // sleeping BOOX silences the narration.
     val view = LocalView.current
@@ -109,9 +116,14 @@ private fun Root(model: AppModel) {
                 Gate.PIN -> PinScreen(model)
                 Gate.OPEN -> if (model.covered) CoverPage() else {
                     val s = model.screen
-                    BackHandler(s != Screen.Vault) { model.go(Screen.Vault) }
+                    BackHandler(s != Screen.Vault || model.tab != Tab.HOME) { if (s == Screen.Vault) model.tab = Tab.HOME else model.go(Screen.Vault) }
                     when (s) {
-                        Screen.Vault -> VaultScreen(model, vault)
+                        Screen.Vault -> when (model.tab) {
+                            Tab.HOME -> HomeScreen(model, home)
+                            Tab.PAWN -> VaultScreen(model, vault)
+                            Tab.DEVICE -> DeviceScreen(model, device)
+                        }
+                        is Screen.Book -> BookScreen(model, s)
                         is Screen.Reader -> ReaderScreen(model, s)
                         Screen.Marks -> MarksScreen(model)
                         Screen.Settings -> SettingsScreen(model)

@@ -38,7 +38,7 @@ class JdbcDb : Db {
 }
 
 /** A small Pawn: items, marks, and the server's own merge rule. */
-class FakePawn : ReaderApi(PawnHttp("http://unused"), Paired("d", "t")) {
+open class FakePawn : ReaderApi(PawnHttp("http://unused"), Paired("d", "t")) {
     val items = linkedMapOf<String, String>()
     val text = mutableMapOf<String, String>()
     val images = mutableMapOf<String, ByteArray?>()
@@ -261,6 +261,103 @@ class SyncTest {
         assertThat(store.search("marco").map { it.id }).containsExactly("b")
         assertThat(store.search("title b").map { it.id }).containsExactly("b")
         for (q in listOf("\"", "* OR", "a:b", "(", "", "NEAR(")) store.search(q)
+    }
+
+    @Test fun `what is removed here stays away, whatever the server sends, until it is brought back`() {
+        pawn.item("a", body = "Alpha ![x](https://e.example/1.png)", more = ",\"collection\":\"PQC\""); pawn.item("b")
+        pawn.images["https://e.example/1.png"] = byteArrayOf(1)
+        sync.run()
+        store.edit(note("n1", "mine")); store.setMeta(Sync.wantAudio("a"), "1")
+        store.remove("a").forEach(files::delete)
+        assertThat(dir.listFiles()).hasSize(1) // b's picture
+        assertThat(store.article("a")).isNull()
+        for (s in Shelf.entries - Shelf.REMOVED) assertThat(store.items(s).map { it.id }).doesNotContain("a")
+        assertThat(store.items(Shelf.REMOVED).map { it.id }).containsExactly("a")
+        assertThat(store.removedCount()).isEqualTo(1)
+        assertThat(store.collections()).isEmpty()
+        assertThat(store.search("title a")).isEmpty()
+        assertThat(store.byIds(listOf("a", "b")).map { it.id }).containsExactly("b")
+        assertThat(store.recentAnnotations()).isEmpty()
+        // Changed there, with a narration: still nothing comes down, but the waiting mark goes up.
+        val before = pawn.fetched
+        pawn.audio["a"] = byteArrayOf(9)
+        pawn.item("a", rev = "2", more = ",\"has_audio\":true,\"audio_rev\":\"s1\"")
+        sync.run()
+        assertThat(pawn.fetched).isEqualTo(before)
+        assertThat(pawn.items).containsKey("a")
+        assertThat(pawn.marks).containsKey("n1")
+        assertThat(store.item("a")!!.removed).isTrue()
+        store.restore("a"); sync.run()
+        assertThat(store.item("a")!!.let { it.onDevice to it.removed }).isEqualTo(true to false)
+        assertThat(store.annotations("a").map { it.id }).containsExactly("n1")
+        // Deleted in Pawn: it leaves the shelf of removed ones too.
+        store.remove("a").forEach(files::delete); pawn.items.remove("a"); pawn.marks.clear(); sync.run()
+        assertThat(store.removedCount()).isZero()
+    }
+
+    @Test fun `an article removed while it is being fetched leaves nothing behind`() {
+        val slow = object : FakePawn() {
+            override fun image(id: String, src: String, width: Int, gray: Boolean) = super.image(id, src, width, gray).also { store.remove(id).forEach(files::delete) }
+        }
+        slow.item("a"); slow.images["https://e.example/1.png"] = byteArrayOf(1)
+        Sync(store, files, slow).run()
+        assertThat(store.article("a")).isNull()
+        assertThat(store.item("a")!!.onDevice).isFalse()
+        assertThat(dir.listFiles()).isEmpty()
+    }
+
+    @Test fun `an article kept on the list only is not fetched until it is wanted`() {
+        pawn.item("a", body = "Alpha ![x](https://e.example/1.png)"); pawn.images["https://e.example/1.png"] = byteArrayOf(1)
+        sync.run()
+        store.edit(note("n1", "mine"))
+        store.unload("a").forEach(files::delete)
+        assertThat(dir.listFiles()).isEmpty()
+        pawn.item("a", rev = "2", body = "Alpha two"); sync.run()
+        assertThat(pawn.fetched).isEqualTo(1)
+        assertThat(store.items(Shelf.UNREAD).single().let { Triple(it.id, it.onDevice, it.marks) }).isEqualTo(Triple("a", false, 1))
+        assertThat(store.items(Shelf.DEVICE)).isEmpty()
+        store.wanted("a"); sync.run()
+        assertThat(store.article("a")!!.markdown).isEqualTo("Alpha two")
+        // Unticked while it is on its way.
+        store.unload("a").forEach(files::delete); store.wanted("a")
+        val slow = object : FakePawn() { override fun article(id: String) = super.article(id).also { store.unload(id) } }
+        slow.item("a"); slow.images["https://e.example/1.png"] = byteArrayOf(1)
+        Sync(store, files, slow).download("a")
+        assertThat(store.article("a")).isNull()
+        assertThat(dir.listFiles()).isEmpty()
+        // Removed and brought back: that is wanting it.
+        store.remove("a"); store.restore("a")
+        assertThat(store.item("a")!!.listOnly).isFalse()
+    }
+
+    @Test fun `sorted by reading`() {
+        for ((i, id) in listOf("new", "begun", "far", "done").withIndex()) pawn.item(id, rev = "${9 - i}")
+        sync.run()
+        store.setReadPos("far", 80, 100); store.setStatus("done", "read"); store.setReadPos("begun", 10, 100)
+        fun by(s: Sort) = store.items(Shelf.ALL, sort = s).map { it.id }
+        assertThat(by(Sort.NEWEST)).containsExactly("new", "begun", "far", "done")
+        assertThat(by(Sort.LAST_READ)).containsExactly("begun", "done", "far", "new")
+        assertThat(by(Sort.READ_FIRST)).containsExactly("done", "far", "begun", "new")
+        assertThat(by(Sort.UNREAD_FIRST)).containsExactly("new", "begun", "far", "done")
+    }
+
+    @Test fun `a vault from before removing keeps its articles`() {
+        val db = JdbcDb()
+        Store(db) { "" }.putItem(PawnHttp.parse("""{"id":"a","rev":"1","status":"unread"}"""))
+        for (t in listOf("books", "shelf")) db.exec("DROP TABLE $t")
+        db.exec("ALTER TABLE items DROP COLUMN list_only"); db.exec("ALTER TABLE items DROP COLUMN removed"); db.exec("PRAGMA user_version = 1")
+        assertThat(Store(db) { "" }.items(Shelf.ALL).map { it.id }).containsExactly("a")
+    }
+
+    @Test fun `each document remembers whether only its page is shown`() {
+        pawn.item("a"); pawn.item("b"); sync.run()
+        assertThat(store.reduced("a")).isFalse
+        store.setReduced("a", true); store.setReduced("b", true); store.setReduced("book:1", true)
+        store.setReduced("b", false)
+        assertThat(listOf("a", "b", "book:1").map(store::reduced)).containsExactly(true, false, true)
+        assertThat(store.unsent()).isZero // no business of Pawn's
+        store.remove("a")
+        assertThat(store.reduced("a")).isFalse
     }
 
     @Test fun `shelves`() {

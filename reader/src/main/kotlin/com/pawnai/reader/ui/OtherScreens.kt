@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import com.pawnai.reader.AppModel
 import com.pawnai.reader.Screen
 import com.pawnai.reader.core.Annotation
+import com.pawnai.reader.core.Books
 import com.pawnai.reader.core.KeyFile
 import com.pawnai.reader.core.Pending
 import com.pawnai.reader.core.PinLock
@@ -69,7 +70,7 @@ fun MarksScreen(model: AppModel) {
     val turn = { by: Int -> page = (page + by).coerceIn(0, pages - 1) }
     DisposableEffect(Unit) { model.onTurn = turn; onDispose { model.onTurn = null } }
     LaunchedEffect(model.revision) {
-        marks = model.read { o -> val titles = HashMap<String, String>(); o.store.recentAnnotations().map { a -> a to titles.getOrPut(a.itemId) { o.store.item(a.itemId)?.title.orEmpty() } } }
+        marks = model.read { o -> val titles = HashMap<String, String>(); o.store.recentAnnotations().map { a -> a to titles.getOrPut(a.itemId) { if (Books.isBook(a.itemId)) o.store.books.title(a.itemId) else o.store.item(a.itemId)?.title.orEmpty() } }.filter { it.second.isNotEmpty() } }
     }
     Column(Modifier.fillMaxSize().background(Paper.Sheet)) {
         PaperBar("Marks", onBack = { model.go(Screen.Vault) })
@@ -80,14 +81,14 @@ fun MarksScreen(model: AppModel) {
             LaunchedEffect(all.size, per) { pages = (all.size + per - 1) / per; page = page.coerceIn(0, pages - 1) }
             Column {
                 for ((a, title) in all.drop(page * per).take(per)) Row(
-                    Modifier.fillMaxWidth().height(MARK).tap(title) { model.go(Screen.Reader(a.itemId, a.id)) }
+                    Modifier.fillMaxWidth().height(MARK).tap(title) { model.go(if (Books.isBook(a.itemId)) Screen.Book(a.itemId, a.id) else Screen.Reader(a.itemId, a.id)) }
                         .drawBehind { drawLine(Paper.Mist, Offset(16.dp.toPx(), size.height), Offset(size.width - 16.dp.toPx(), size.height), 1.dp.toPx()) }.padding(horizontal = Space.l, vertical = Space.m),
                     horizontalArrangement = Arrangement.spacedBy(Space.l),
                 ) {
                     PaperIcon(if (a.ink != null) Icon.Pen else Icon.Marks, size = 22.dp)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        PaperText(a.body.ifBlank { "“${a.anchor?.exact.orEmpty()}”" }, if (a.body.isBlank()) PaperType.lead else PaperType.body, lines = 2)
-                        PaperText(title, PaperType.micro, lines = 1)
+                        PaperText(a.body.ifBlank { a.anchor?.exact?.ifBlank { null }?.let { "“$it”" } ?: "Handwriting on page ${(a.anchor?.pdfPage ?: 0) + 1}" }, if (a.body.isBlank()) PaperType.lead else PaperType.body, lines = 2)
+                        PaperText(listOf(title, a.anchor?.label.orEmpty()).filter { it.isNotEmpty() }.joinToString(" / "), PaperType.micro, lines = 1)
                     }
                     PaperText(if (a.pending) "TO SEND" else if (a.answer.isNotBlank()) "ANSWERED" else "", PaperType.micro)
                 }
